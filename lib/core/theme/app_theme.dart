@@ -32,19 +32,6 @@ class AppTheme {
     return _base(scheme, AppColors.bg, AppColors.text);
   }
 
-  static ThemeData light() {
-    const scheme = ColorScheme.light(
-      primary: AppColors.mintDeep,
-      onPrimary: Colors.white,
-      secondary: Color(0xFFB96A16),
-      onSecondary: Colors.white,
-      surface: AppColors.lightSurface,
-      onSurface: AppColors.lightText,
-      error: Color(0xFFB3261E),
-    );
-    return _base(scheme, AppColors.lightBg, AppColors.lightText);
-  }
-
   static ThemeData _base(ColorScheme scheme, Color scaffold, Color text) {
     final isDark = scheme.brightness == Brightness.dark;
     final base = ThemeData(

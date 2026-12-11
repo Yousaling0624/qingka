@@ -27,6 +27,17 @@ class AppDatabase extends _$AppDatabase {
   @override
   int get schemaVersion => 1;
 
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) async => m.createAll(),
+    onUpgrade: (m, from, to) async {
+      // v1 是初始 schema，没有历史迁移步骤。
+      // 提升 schemaVersion 时必须在这里补上 from -> to 的增量迁移；
+      // 抛错比静默使用缺少列/表的旧库更安全。
+      throw UnsupportedError('缺少数据库迁移：v$from -> v$to');
+    },
+  );
+
   Future<void> seedIfNeeded() async {
     final count = await foods.count().getSingle();
     if (count > 0) return;
