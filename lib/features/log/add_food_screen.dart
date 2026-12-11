@@ -97,8 +97,12 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                     GlassIconButton(
                       icon: Icons.camera_alt_rounded,
                       tooltip: '拍照识别',
-                      onTap: () =>
-                          context.push('/photo?meal=${widget.mealType}'),
+                      onTap: () {
+                        final day = Uri.encodeComponent(
+                          widget.day.toIso8601String(),
+                        );
+                        context.push('/photo?meal=${widget.mealType}&day=$day');
+                      },
                     ),
                   ],
                 ),
@@ -214,8 +218,14 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: FilledButton.icon(
-                        onPressed: () =>
-                            context.push('/photo?meal=${widget.mealType}'),
+                        onPressed: () {
+                          final day = Uri.encodeComponent(
+                            widget.day.toIso8601String(),
+                          );
+                          context.push(
+                            '/photo?meal=${widget.mealType}&day=$day',
+                          );
+                        },
                         style: FilledButton.styleFrom(
                           minimumSize: const Size(0, 46),
                         ),

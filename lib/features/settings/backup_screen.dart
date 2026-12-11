@@ -78,7 +78,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     final ok = await confirmAction(
       context,
       title: '导入并覆盖本机数据？',
-      message: '当前资料、目标、记录、体重和设置会被备份内容替换。API Key 不在备份里，导入后需要重新填写。',
+      message:
+          '当前资料、目标、饮食记录、体重、健康缓存、食物库、断食记录和设置会被备份内容替换。API Key 不在备份里，导入后需要重新填写。',
       confirmLabel: '导入',
       destructive: true,
     );
@@ -219,7 +220,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                           ),
                           const SizedBox(height: 8),
                           const Text(
-                            '包含个人资料、每日目标、饮食记录、体重、健康缓存、设置和食物库。AI API Key 不会写入备份。',
+                            '包含个人资料、每日目标、饮食记录、体重、健康缓存、食物库、断食记录和设置。AI API Key 不会写入备份。',
                             style: TextStyle(
                               fontSize: 10.5,
                               color: AppColors.muted,

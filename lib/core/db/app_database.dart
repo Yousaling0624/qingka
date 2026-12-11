@@ -267,16 +267,46 @@ class AppDatabase extends _$AppDatabase {
 
   // ---------- maintenance ----------
 
-  Future<void> clearAllData() async {
+  Future<void> clearAllData() => transaction(_deleteAllRows);
+
+  Future<void> _deleteAllRows() async {
+    await delete(mealEntries).go();
+    await delete(weightLogs).go();
+    await delete(healthSamples).go();
+    await delete(fastingSessions).go();
+    await delete(appSettings).go();
+    await delete(targets).go();
+    await delete(profiles).go();
+    await delete(foods).go();
+  }
+
+  /// Replaces all local data with a decoded backup in one transaction.
+  ///
+  /// Clearing and inserting must share the same transaction: if any insert
+  /// fails, Drift rolls the whole operation back and the previous data stays
+  /// intact instead of leaving the user with an empty database.
+  Future<void> replaceAllData({
+    required Profile profile,
+    required List<Target> targetRows,
+    required List<Food> foodRows,
+    required List<MealEntry> entryRows,
+    required List<WeightLog> weightRows,
+    required List<HealthSample> healthRows,
+    required List<AppSetting> settingRows,
+    required List<FastingSession> fastingRows,
+  }) async {
     await transaction(() async {
-      await delete(mealEntries).go();
-      await delete(weightLogs).go();
-      await delete(healthSamples).go();
-      await delete(fastingSessions).go();
-      await delete(appSettings).go();
-      await delete(targets).go();
-      await delete(profiles).go();
-      await delete(foods).go();
+      await _deleteAllRows();
+      await into(profiles).insert(profile.copyWith(id: 1));
+      await batch((batch) {
+        batch.insertAll(targets, targetRows);
+        batch.insertAll(foods, foodRows);
+        batch.insertAll(mealEntries, entryRows);
+        batch.insertAll(weightLogs, weightRows);
+        batch.insertAll(healthSamples, healthRows);
+        batch.insertAll(appSettings, settingRows);
+        batch.insertAll(fastingSessions, fastingRows);
+      });
     });
   }
 }
