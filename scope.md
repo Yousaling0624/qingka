@@ -83,7 +83,7 @@
 
 ## 技术栈
 
-- Windows Flutter 3.47.9 / Dart 3.13.7；JDK 17；Android SDK 36；项目在 `C:\dev-toolchain\projects\qingka`（WSL 软链 `/home/yousa/project/qingka`）。
+- Windows Flutter 3.47.9 / Dart 3.13.7；JDK 25 LTS；Android SDK 37；项目在 `C:\dev-toolchain\projects\qingka`（WSL 软链 `/home/yousa/project/qingka`）。
 - Riverpod + Drift + go_router + fl_chart + health + permission_handler + camera/image_picker + flutter_local_notifications + workmanager + flutter_secure_storage + dio + freezed/json_serializable + intl + uuid + path_provider + share_plus/file_picker。
 - AI：OpenAI-compatible `/chat/completions`；默认 Qwen3-VL-Plus（DashScope），Qwen3-VL-Flash 初筛；JSON + 区间 + 人工确认；图片 768–1024px、JPEG 80；每日限额/重试/降级。
 - 健康数据：Health Connect 优先；Gadgetbridge 文件/DB 备选；root hook 独立模块（可选，不随 App 分发）。

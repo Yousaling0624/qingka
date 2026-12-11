@@ -37,7 +37,8 @@
   `platforms;android-37.0`。
 - **Flutter 版本**：固定 stable `3.47.9`（与 `.metadata`、本地 Windows SDK、
   Dart 3.13.7 一致）。
-- **JDK**：Temurin 17（与本地 `C:\dev-toolchain\jdk` 一致）。
+- **JDK**：Temurin 25 LTS（与本地 `C:\dev-toolchain\jdk` 一致；Gradle daemon 运行在
+  JDK 25，Android 字节码 target 保持 Java 17）。
 
 > `artifact` 下载下来是 zip，且需要登录 GitHub；**手机安装优先用 Release 里的 APK
 > 直链**。Release 中的文件不受 artifact 14 天期限影响。
@@ -78,7 +79,7 @@ workflow 文件必须提交并推送到 GitHub 才会生效；只放在本地不
 > `%USERPROFILE%\keys\qingka-upload.jks`。丢失 keystore 后无法覆盖更新已安装的
 > release 版 App，详见第 10 节。
 
-Windows PowerShell（使用项目自带 JDK 17）：
+Windows PowerShell（使用项目自带 JDK 25）：
 
 ```powershell
 New-Item -ItemType Directory -Force "$env:USERPROFILE\keys" | Out-Null
