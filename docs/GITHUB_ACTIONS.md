@@ -2,7 +2,7 @@
 
 本文对应工作流 [`.github/workflows/build-apk.yml`](../.github/workflows/build-apk.yml)，覆盖签名配置、Release 发布、手机安装和故障排查。
 
-> 本次只改动了 CI、Gradle 签名配置和文档，没有改业务代码。
+> 工作流本身只涉及 CI、Gradle 签名配置和文档，不改业务逻辑。
 
 ## 1. 工作流做了什么
 

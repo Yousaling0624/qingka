@@ -105,7 +105,7 @@ C:\dev-toolchain\flutter\bin\flutter.bat build apk --debug
 
 1. **主题 token 优先**：新增或修改代码中的颜色、字号、间距、圆角必须来自主题 token / 公共组件，禁止硬编码。存量代码仍有字面量，这是已知技术债；不要借无关改动做全量重构。
 2. **不改业务行为**：不得改动业务逻辑、数据模型或界面行为，除非用户明确要求。发现 bug 只记录到报告，不擅自修复。
-3. **质量门禁**：每次改完必须运行 `flutter pub get`、`flutter analyze`、`flutter test`，全部通过才算完成；格式化使用 `dart format .`。
+3. **质量门禁**：每次改完必须运行 `flutter pub get`、`dart format --set-exit-if-changed .`、`flutter analyze`、`flutter test`，全部通过才算完成；格式化使用 `dart format .`。
 4. **不得提交任何密钥**：API Key、Token、签名文件、`.env`、`key.properties` 一律不得入库。AI Key 只通过 App 内「我的 → AI 识别」写入系统安全存储。
 5. **生成文件不手改**：Drift 生成文件只通过 build_runner 更新。
 6. **测试跟随结构**：单元测试放 `test/` 对应目录；关键页面补 widget 测试，使用 Provider overrides，不依赖真实数据库或插件。
