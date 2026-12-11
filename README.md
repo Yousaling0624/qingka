@@ -6,6 +6,7 @@
 
 - [CONTRIBUTING.md](CONTRIBUTING.md)：分支、提交、质量门禁、测试、安全与 PR 准则
 - [CLAUDE.md](CLAUDE.md)：目录结构、Riverpod/Drift 约定、常用命令、硬规则
+- [GITHUB_ACTIONS.md](docs/GITHUB_ACTIONS.md)：APK 自动构建、签名 Secrets、Release 与手机安装
 - [scope.md](scope.md)：v1 产品范围与已定决策
 
 ## v1 已实现
@@ -58,7 +59,7 @@ set JAVA_HOME=C:\dev-toolchain\jdk
 C:\dev-toolchain\flutter\bin\flutter.bat build apk --debug
 ```
 
-`android/gradle.properties` 里配置了本机 FlClash 的 Gradle 代理（`127.0.0.1:7890`），因为 Windows Gradle daemon 不继承 WSL 的代理环境变量。关闭代理后构建前请删除这几行 `systemProp.*.proxy*`，或把端口改成当前代理端口。
+`android/gradle.properties` 里配置了本机 FlClash 的 Gradle 代理（`127.0.0.1:7890`），因为 Windows Gradle daemon 不继承 WSL 的代理环境变量。关闭代理后构建前请删除这几行 `systemProp.*.proxy*`，或把端口改成当前代理端口。GitHub Actions 构建前会自动移除这些行。
 
 `android/app/build.gradle.kts` 固定使用 `compileSdk = 37`：`health`、`permission_handler_android`、`flutter_local_notifications` 的当前版本都要求 SDK 37（本机需已安装 `platforms;android-37.0`）。
 
@@ -67,6 +68,23 @@ C:\dev-toolchain\flutter\bin\flutter.bat build apk --debug
 ```bat
 C:\dev-toolchain\sdk\platform-tools\adb.exe -s emulator-5554 install -r build\app\outputs\flutter-apk\app-debug.apk
 C:\dev-toolchain\sdk\platform-tools\adb.exe -s emulator-5554 shell am start -n com.yousa.qingka/.MainActivity
+```
+
+## GitHub Actions 自动构建与发布 APK
+
+推送到 GitHub 后，`.github/workflows/build-apk.yml` 会自动执行：
+
+- 任意分支 / PR：`dart format` 检查 + `flutter analyze` + `flutter test --coverage` 通过后构建 release APK，上传 artifact（保留 14 天）；PR 还会额外上传一个 debug APK（保留 7 天）。
+- `main`：自动创建 / 更新 `latest` pre-release，手机可直接下载最新 APK。
+- `v*` tag：创建正式 Release，例如 `v1.0.0`。
+
+CI 固定 Flutter 3.47.9 + JDK 17，并自动移除 `android/gradle.properties` 里的本机 Gradle 代理配置。`versionCode` 使用 workflow run number，`versionName` 取自 `pubspec.yaml`。
+
+签名 Secrets、keystore 生成、手机安装和排查说明见 [docs/GITHUB_ACTIONS.md](docs/GITHUB_ACTIONS.md)。
+
+```bat
+git tag v1.0.0
+git push origin v1.0.0
 ```
 
 ## 开发与测试
@@ -85,7 +103,7 @@ C:\dev-toolchain\flutter\bin\flutter.bat run -d emulator-5554
 C:\dev-toolchain\flutter\bin\cache\dart-sdk\bin\dart.exe format .
 ```
 
-提交前必须通过 `flutter analyze` 和 `flutter test`。CI 配置加入后会重复执行格式检查、静态分析和测试覆盖率检查。
+提交前必须通过 `flutter analyze` 和 `flutter test`。CI 会对每次 push / PR 执行同样的静态分析与测试，全部通过后才构建 APK。
 
 Drift 代码生成（改了 `tables.dart` 后）：
 
