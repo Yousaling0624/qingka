@@ -1,0 +1,535 @@
+name: Build APK
+
+on:
+  push:
+    branches:
+      - '**'
+    tags:
+      - 'v*'
+  pull_request:
+  workflow_dispatch:
+
+# 最小权限：仅发布 Release 的 job 额外声明 contents: write。
+permissions:
+  contents: read
+
+# 同一分支 / PR 有新推送时，取消仍在运行的旧构建。
+concurrency:
+  group: build-apk-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_SUPPRESS_ANALYTICS: 'true'
+
+jobs:
+  build:
+    name: 分析与构建 APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      apk_filename: ${{ steps.package.outputs.apk_filename }}
+      artifact_name: ${{ steps.package.outputs.artifact_name }}
+      version_name: ${{ steps.package.outputs.version_name }}
+      size_bytes: ${{ steps.package.outputs.size_bytes }}
+      size_human: ${{ steps.package.outputs.size_human }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+      short_sha: ${{ steps.package.outputs.short_sha }}
+      commit_subject: ${{ steps.package.outputs.commit_subject }}
+      commit_author: ${{ steps.package.outputs.commit_author }}
+      build_time_utc: ${{ steps.package.outputs.build_time_utc }}
+      build_time_cst: ${{ steps.package.outputs.build_time_cst }}
+      signed: ${{ steps.signing.outputs.signed }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      # 本项目 compileSdk = 37，且 SDK 37 的包名是 platforms;android-37.0。
+      # runner 若未预装则补装；已预装时直接跳过。
+      - name: Ensure Android SDK platform 37
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses > /dev/null || true
+          if [ ! -d "$ANDROID_HOME/platforms/android-37.0" ]; then
+            sdkmanager --install "platforms;android-37.0"
+          else
+            echo "platforms;android-37.0 already installed."
+          fi
+
+      # 固定为项目实际使用的 stable 版本（见 .metadata 与 pubspec.yaml 的 Dart 约束）。
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.9'
+          cache: true
+
+      - name: Cache pub dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: |
+            pub-${{ runner.os }}-
+
+      - name: Cache Gradle caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'pubspec.lock') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # 格式检查与本地 `dart format .` 使用同一个 Flutter 内置 Dart，避免版本差异。
+      - name: Check formatting
+        run: dart format --set-exit-if-changed .
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Test with coverage
+        run: flutter test --coverage
+
+      # 在 analyze / test 通过后才读取签名密钥。
+      # 未配置 Secrets 时（例如 fork 的 PR）自动回退为 debug 签名，保证仍能出包。
+      - name: Restore signing keystore from secrets
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_B64:-}" ]; then
+            echo "signed=debug" >> "$GITHUB_OUTPUT"
+            echo "::warning title=未配置 Android 签名密钥::ANDROID_KEYSTORE_BASE64 为空，本次使用 debug 签名。不同 CI 运行的 debug 签名可能不同，无法互相覆盖安装；请按 docs/GITHUB_ACTIONS.md 配置签名 Secrets。"
+            exit 0
+          fi
+
+          missing=""
+          [ -n "${KEYSTORE_PASSWORD:-}" ] || missing="$missing ANDROID_KEYSTORE_PASSWORD"
+          [ -n "${KEY_ALIAS:-}" ] || missing="$missing ANDROID_KEY_ALIAS"
+          [ -n "${KEY_PASSWORD:-}" ] || missing="$missing ANDROID_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error title=签名 Secrets 不完整::缺少:$missing"
+            exit 1
+          fi
+
+          KEYSTORE_PATH="$RUNNER_TEMP/qingka-upload-keystore.jks"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_PATH"
+          if [ ! -s "$KEYSTORE_PATH" ]; then
+            echo "::error title=keystore 解码失败::ANDROID_KEYSTORE_BASE64 不是有效的 base64，请重新生成。"
+            exit 1
+          fi
+          if ! keytool -list -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null 2>&1; then
+            echo "::error title=keystore 校验失败::请检查 base64、ANDROID_KEYSTORE_PASSWORD 与 ANDROID_KEY_ALIAS 是否匹配。"
+            exit 1
+          fi
+
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$KEYSTORE_PATH" "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > android/key.properties
+          echo "signed=release" >> "$GITHUB_OUTPUT"
+          echo "已还原 release 签名配置（密钥内容不会写入日志或 artifact）。"
+
+      # android/gradle.properties 里的 127.0.0.1:7890 只适用于本机 Clash；
+      # GitHub runner 上没有该代理，必须移除，否则 Gradle 无法下载依赖。
+      - name: Remove local Gradle proxy settings
+        run: |
+          set -euo pipefail
+          if grep -qE '^systemProp\.(http|https)\.' android/gradle.properties; then
+            sed -i -E '/^systemProp\.(http|https)\./d' android/gradle.properties
+            echo "Removed local proxy settings from android/gradle.properties."
+          fi
+          if grep -qE '^systemProp\.(http|https)\.' android/gradle.properties; then
+            echo "::error title=代理配置清理失败::自动移除本机 Gradle 代理失败，请检查 android/gradle.properties。"
+            exit 1
+          fi
+
+      - name: Build release APK
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          # versionName 来自 pubspec.yaml；versionCode 使用 run number，保证递增、可覆盖安装。
+          if ! flutter build apk --release --build-number="$BUILD_NUMBER"; then
+            echo "::error title=Flutter/Gradle 构建失败::请查看上方日志。常见原因：Android SDK 组件缺失、依赖下载失败、签名配置错误或 Gradle 内存不足。"
+            exit 1
+          fi
+
+      - name: Rename APK and collect metadata
+        id: package
+        run: |
+          set -euo pipefail
+          SRC="build/app/outputs/flutter-apk/app-release.apk"
+          if [ ! -f "$SRC" ]; then
+            echo "::error title=未找到 APK::预期输出 $SRC 不存在。"
+            exit 1
+          fi
+
+          REF_NAME="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          SAFE_REF=$(printf '%s' "$REF_NAME" | sed -E 's/[^A-Za-z0-9._-]+/-/g; s/^-+//; s/-+$//' | cut -c1-50)
+          [ -n "$SAFE_REF" ] || SAFE_REF="ref"
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          APK_NAME="qingka-${SAFE_REF}-${SHORT_SHA}-${GITHUB_RUN_NUMBER}.apk"
+          ARTIFACT_NAME="qingka-${SAFE_REF}-${SHORT_SHA}-${GITHUB_RUN_NUMBER}"
+
+          mkdir -p dist
+          cp "$SRC" "dist/$APK_NAME"
+
+          VERSION_NAME=$(sed -nE 's/^version:[[:space:]]*([^+[:space:]]+).*/\1/p' pubspec.yaml | head -n 1)
+          if [ -z "$VERSION_NAME" ]; then
+            echo "::error title=版本号解析失败::无法从 pubspec.yaml 读取 version。"
+            exit 1
+          fi
+
+          SIZE_BYTES=$(stat -c '%s' "dist/$APK_NAME")
+          SIZE_HUMAN=$(numfmt --to=iec --format='%.1f' --suffix=B "$SIZE_BYTES")
+          APK_SHA256=$(sha256sum "dist/$APK_NAME" | awk '{print $1}')
+          COMMIT_SUBJECT=$(git log -1 --pretty=%s)
+          COMMIT_AUTHOR=$(git log -1 --pretty=%an)
+          BUILD_TIME_UTC=$(date -u '+%Y-%m-%d %H:%M:%S UTC')
+          BUILD_TIME_CST=$(TZ='Asia/Shanghai' date '+%Y-%m-%d %H:%M:%S UTC+8')
+
+          {
+            echo "apk_filename=$APK_NAME"
+            echo "artifact_name=$ARTIFACT_NAME"
+            echo "version_name=$VERSION_NAME"
+            echo "size_bytes=$SIZE_BYTES"
+            echo "size_human=$SIZE_HUMAN"
+            echo "sha256=$APK_SHA256"
+            echo "short_sha=$SHORT_SHA"
+            echo "commit_subject=$COMMIT_SUBJECT"
+            echo "commit_author=$COMMIT_AUTHOR"
+            echo "build_time_utc=$BUILD_TIME_UTC"
+            echo "build_time_cst=$BUILD_TIME_CST"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "APK: dist/$APK_NAME ($SIZE_HUMAN)"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.artifact_name }}
+          path: dist/${{ steps.package.outputs.apk_filename }}
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Write job summary
+        env:
+          APK_NAME: ${{ steps.package.outputs.apk_filename }}
+          ARTIFACT_NAME: ${{ steps.package.outputs.artifact_name }}
+          SIZE_HUMAN: ${{ steps.package.outputs.size_human }}
+          SIZE_BYTES: ${{ steps.package.outputs.size_bytes }}
+          APK_SHA256: ${{ steps.package.outputs.sha256 }}
+          VERSION_NAME: ${{ steps.package.outputs.version_name }}
+          SHORT_SHA: ${{ steps.package.outputs.short_sha }}
+          COMMIT_SUBJECT: ${{ steps.package.outputs.commit_subject }}
+          COMMIT_AUTHOR: ${{ steps.package.outputs.commit_author }}
+          BUILD_TIME_UTC: ${{ steps.package.outputs.build_time_utc }}
+          BUILD_TIME_CST: ${{ steps.package.outputs.build_time_cst }}
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          REPO_SLUG: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          IS_MAIN: ${{ github.ref == 'refs/heads/main' }}
+          IS_TAG: ${{ github.ref_type == 'tag' }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          REPO_URL="$GITHUB_SERVER_URL/$REPO_SLUG"
+          RUN_URL="$REPO_URL/actions/runs/$GITHUB_RUN_ID"
+          COMMIT_URL="$REPO_URL/commit/$GITHUB_SHA"
+          COMMIT_SUBJECT_CELL=${COMMIT_SUBJECT//|/\\|}
+          COMMIT_AUTHOR_CELL=${COMMIT_AUTHOR//|/\\|}
+          if [ "$SIGNED" = "release" ]; then
+            SIGNED_LABEL="release keystore"
+          else
+            SIGNED_LABEL="**debug（未配置 Secrets，不同运行间可能无法覆盖安装）**"
+          fi
+
+          {
+            echo "## ✅ 轻卡 APK 构建成功"
+            echo ""
+            echo "| 项目 | 值 |"
+            echo "|---|---|"
+            echo "| APK 文件名 | \`$APK_NAME\` |"
+            echo "| 大小 | $SIZE_HUMAN ($SIZE_BYTES 字节) |"
+            echo "| 版本 | $VERSION_NAME (versionCode $RUN_NUMBER) |"
+            echo "| Commit | [\`$SHORT_SHA\`]($COMMIT_URL) $COMMIT_SUBJECT_CELL |"
+            echo "| 作者 | $COMMIT_AUTHOR_CELL |"
+            echo "| 签名 | $SIGNED_LABEL |"
+            echo "| 构建时间 | $BUILD_TIME_CST / $BUILD_TIME_UTC |"
+            echo "| SHA-256 | \`$APK_SHA256\` |"
+            echo ""
+            echo "### 下载"
+            echo "- **Actions artifact**（保留 14 天，需登录 GitHub）：在 [本次运行页面]($RUN_URL) 底部下载 \`$ARTIFACT_NAME\`。"
+            if [ "$IS_MAIN" = "true" ]; then
+              echo "- **手机直接下载**：[latest Release](https://github.com/$REPO_SLUG/releases/download/latest/$APK_NAME)（整个工作流结束后可用，无需登录）。"
+            elif [ "$IS_TAG" = "true" ]; then
+              echo "- **手机直接下载**：[Release $REF_NAME](https://github.com/$REPO_SLUG/releases/download/$REF_NAME/$APK_NAME)（整个工作流结束后可用，无需登录）。"
+            else
+              echo "- 当前不是 main 分支，只上传 artifact；合并到 main 或打 \`v*\` 标签后可在 Release 中直接下载 APK。"
+            fi
+            echo ""
+            echo "### 手机安装"
+            echo "1. 在手机上打开下载链接，下载 APK。"
+            echo "2. 首次安装需允许浏览器“安装未知应用”。"
+            echo "3. 若提示“应用未安装”，通常是签名不一致：先卸载旧的 debug 测试版再安装（会清除本地数据，请先在 App 内导出备份）。"
+            echo ""
+            echo "完整说明见 \`docs/GITHUB_ACTIONS.md\`。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Write failure summary
+        if: failure()
+        run: |
+          set -euo pipefail
+          REPO_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          {
+            echo "## ❌ 轻卡 APK 构建失败"
+            echo ""
+            echo "- 日志：[Actions run]($REPO_URL/actions/runs/$GITHUB_RUN_ID)"
+            echo "- 请查看上方第一个标红的步骤；常见原因："
+            echo "  - \`flutter analyze\` / \`flutter test\` 未通过（构建不会开始）"
+            echo "  - 签名 Secrets 不完整、base64 损坏或密码/别名不匹配"
+            echo "  - Android SDK / Gradle 依赖下载失败"
+            echo "  - Gradle 内存不足（可重试）"
+            echo ""
+            echo "排查步骤见 \`docs/GITHUB_ACTIONS.md\`。"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error title=轻卡 APK 构建失败::请查看日志中第一个标红的步骤，排查指南见 docs/GITHUB_ACTIONS.md。"
+
+      # 无论成功失败都删除签名材料；runner 本身也是一次性的，属于双保险。
+      - name: Remove signing material
+        if: always()
+        run: |
+          rm -f android/key.properties "$RUNNER_TEMP/qingka-upload-keystore.jks" || true
+
+  # PR 专用：额外产出一个 debug 签名 APK，方便评审直接安装验证。
+  # 与 release 构建分开，避免影响发布流程的签名与 versionCode 逻辑。
+  debug-apk:
+    name: PR 调试 APK
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Ensure Android SDK platform 37
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses > /dev/null || true
+          if [ ! -d "$ANDROID_HOME/platforms/android-37.0" ]; then
+            sdkmanager --install "platforms;android-37.0"
+          else
+            echo "platforms;android-37.0 already installed."
+          fi
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.9'
+          cache: true
+
+      - name: Cache pub dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: |
+            pub-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # debug 构建同样需要移除本机代理，否则 runner 上 Gradle 无法下载依赖。
+      - name: Remove local Gradle proxy settings
+        run: |
+          set -euo pipefail
+          if grep -qE '^systemProp\.(http|https)\.' android/gradle.properties; then
+            sed -i -E '/^systemProp\.(http|https)\./d' android/gradle.properties
+          fi
+
+      - name: Build debug APK
+        run: flutter build apk --debug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: qingka-debug-pr${{ github.event.pull_request.number }}-${{ github.run_number }}
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Write summary
+        run: |
+          set -euo pipefail
+          {
+            echo "## 🔧 PR 调试 APK 已构建"
+            echo ""
+            echo "- PR：#${{ github.event.pull_request.number }}"
+            echo "- Artifact：\`qingka-debug-pr${{ github.event.pull_request.number }}-${{ github.run_number }}\`"
+            echo "- debug 签名，保留 7 天，需登录 GitHub 下载；正式包见 \"分析与构建 APK\" job。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: 发布 Release
+    needs: build
+    if: >-
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # 仅此 job 需要写权限（创建 / 更新 Release 及其 asset）。
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: dist
+
+      - name: Prepare release notes
+        env:
+          APK_NAME: ${{ needs.build.outputs.apk_filename }}
+          SIZE_HUMAN: ${{ needs.build.outputs.size_human }}
+          APK_SHA256: ${{ needs.build.outputs.sha256 }}
+          VERSION_NAME: ${{ needs.build.outputs.version_name }}
+          SHORT_SHA: ${{ needs.build.outputs.short_sha }}
+          COMMIT_SUBJECT: ${{ needs.build.outputs.commit_subject }}
+          COMMIT_AUTHOR: ${{ needs.build.outputs.commit_author }}
+          BUILD_TIME_CST: ${{ needs.build.outputs.build_time_cst }}
+          BUILD_TIME_UTC: ${{ needs.build.outputs.build_time_utc }}
+          SIGNED: ${{ needs.build.outputs.signed }}
+          RUN_NUMBER: ${{ github.run_number }}
+          REF_NAME: ${{ github.ref_name }}
+          IS_TAG: ${{ github.ref_type == 'tag' }}
+        run: |
+          set -euo pipefail
+          REPO_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          RUN_URL="$REPO_URL/actions/runs/$GITHUB_RUN_ID"
+          COMMIT_URL="$REPO_URL/commit/$GITHUB_SHA"
+          COMMIT_SUBJECT_CELL=${COMMIT_SUBJECT//|/\\|}
+          COMMIT_AUTHOR_CELL=${COMMIT_AUTHOR//|/\\|}
+          if [ "$IS_TAG" = "true" ]; then
+            TITLE="轻卡 $REF_NAME"
+            CHANNEL_LINE="正式 Release（tag \`$REF_NAME\`）。"
+          else
+            TITLE="轻卡 latest（main 自动构建）"
+            CHANNEL_LINE="滚动预发布：main 每次推送自动更新，旧 APK 会被替换。"
+          fi
+          if [ "$SIGNED" = "release" ]; then
+            SIGNED_LABEL="release keystore"
+          else
+            SIGNED_LABEL="debug（未配置 Secrets，不同运行间可能无法覆盖安装）"
+          fi
+
+          {
+            printf '## %s\n\n' "$TITLE"
+            printf '%s\n\n' "$CHANNEL_LINE"
+            printf '| 项目 | 值 |\n|---|---|\n'
+            printf '| APK | `%s` |\n' "$APK_NAME"
+            printf '| 大小 | %s |\n' "$SIZE_HUMAN"
+            printf '| 版本 | %s (versionCode %s) |\n' "$VERSION_NAME" "$RUN_NUMBER"
+            printf '| Commit | [`%s`](%s) %s |\n' "$SHORT_SHA" "$COMMIT_URL" "$COMMIT_SUBJECT_CELL"
+            printf '| 作者 | %s |\n' "$COMMIT_AUTHOR_CELL"
+            printf '| 签名 | %s |\n' "$SIGNED_LABEL"
+            printf '| 构建时间 | %s / %s |\n' "$BUILD_TIME_CST" "$BUILD_TIME_UTC"
+            printf '| SHA-256 | `%s` |\n' "$APK_SHA256"
+            printf '| Workflow | [run #%s](%s) |\n\n' "$RUN_NUMBER" "$RUN_URL"
+            printf '### 手机安装\n\n'
+            printf '1. 在手机上打开本 Release，点开 **Assets**，下载 `%s`。\n' "$APK_NAME"
+            printf '2. 首次安装需允许浏览器 / 文件管理器“安装未知应用”。\n'
+            printf '3. 若提示“应用未安装”，通常是签名不一致：先卸载旧测试版再安装（会清除本地数据，请先在 App 内导出备份）。\n'
+          } > release-notes.md
+
+      - name: Publish latest pre-release (main)
+        if: github.ref == 'refs/heads/main'
+        env:
+          APK_NAME: ${{ needs.build.outputs.apk_filename }}
+        run: |
+          set -euo pipefail
+          if gh release view latest > /dev/null 2>&1; then
+            gh release edit latest --prerelease --title "轻卡 latest" --notes-file release-notes.md
+          else
+            gh release create latest --prerelease --title "轻卡 latest" --notes-file release-notes.md --target "$GITHUB_SHA"
+          fi
+          gh release upload latest "dist/$APK_NAME" --clobber
+
+          # 只保留最新的 APK，避免 latest Release 里堆满历史文件。
+          gh release view latest --json assets --jq '.assets[].name' | while IFS= read -r asset; do
+            if [[ "$asset" == *.apk && "$asset" != "$APK_NAME" ]]; then
+              gh release delete-asset latest "$asset" --yes
+            fi
+          done
+
+      - name: Publish tag release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          APK_NAME: ${{ needs.build.outputs.apk_filename }}
+        run: |
+          set -euo pipefail
+          TAG_NAME="$GITHUB_REF_NAME"
+          if gh release view "$TAG_NAME" > /dev/null 2>&1; then
+            gh release edit "$TAG_NAME" --title "轻卡 $TAG_NAME" --notes-file release-notes.md
+          else
+            gh release create "$TAG_NAME" --verify-tag --title "轻卡 $TAG_NAME" --notes-file release-notes.md
+          fi
+          gh release upload "$TAG_NAME" "dist/$APK_NAME" --clobber
+
+          gh release view "$TAG_NAME" --json assets --jq '.assets[].name' | while IFS= read -r asset; do
+            if [[ "$asset" == *.apk && "$asset" != "$APK_NAME" ]]; then
+              gh release delete-asset "$TAG_NAME" "$asset" --yes
+            fi
+          done
+
+      - name: Write release summary
+        env:
+          APK_NAME: ${{ needs.build.outputs.apk_filename }}
+        run: |
+          set -euo pipefail
+          REPO_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            RELEASE_TAG="$GITHUB_REF_NAME"
+          else
+            RELEASE_TAG="latest"
+          fi
+          RELEASE_URL="$REPO_URL/releases/tag/$RELEASE_TAG"
+          DOWNLOAD_URL="$REPO_URL/releases/download/$RELEASE_TAG/$APK_NAME"
+          {
+            echo "## 🚀 Release 已发布"
+            echo ""
+            echo "- Release 页面：[$RELEASE_TAG]($RELEASE_URL)"
+            echo "- APK 直链（手机可直接打开）：[$APK_NAME]($DOWNLOAD_URL)"
+            echo "- APK 保留在 Release 中，不受 Actions artifact 14 天期限影响。"
+          } >> "$GITHUB_STEP_SUMMARY"
