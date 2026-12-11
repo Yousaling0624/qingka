@@ -1,0 +1,136 @@
+# CLAUDE.md
+
+本文件面向在本仓库工作的 AI/开发者，说明项目结构、约定和不可违反的工程规则。人类协作流程见 [CONTRIBUTING.md](CONTRIBUTING.md)，产品范围见 [scope.md](scope.md)。
+
+## 项目简介
+
+轻卡（QingKa）是一个本地优先的 Android 饮食记录 / 减重 App：记录每日热量、蛋白质、脂肪、碳水、钠，展示热量缺口、下一餐推荐、轻断食窗口和趋势。界面为中文单语言、深色液态玻璃风格。
+
+- 包名：`com.yousa.qingka`
+- 技术栈：Flutter 3.47.9 / Dart 3.13.7、Riverpod 3、Drift + SQLite、go_router、fl_chart、Health Connect
+- 数据策略：默认只存本机 SQLite；AI API Key 存在 Android 安全存储，不写入备份
+- 当前版本：`1.0.0+1`（Android 优先）
+
+## 目录结构
+
+```text
+lib/
+├── main.dart / app.dart       # 入口、MaterialApp、主题与路由装配
+├── core/
+│   ├── db/                    # Drift 表定义、AppDatabase、生成的 app_database.g.dart
+│   ├── models/                # 领域模型、SettingsKeys、断食计划/状态、AI 结果模型
+│   ├── services/              # AI 识别、备份、健康数据、下一餐推荐
+│   ├── theme/                 # AppColors、AppTheme、玻璃组件（glass.dart）
+│   ├── utils/                 # 营养计算（nutrition.dart）、日期与格式化（dates.dart）
+│   ├── widgets/               # SectionHeader、ProgressBar、EmptyState、SettingsTile 等公共组件
+│   ├── providers.dart         # 所有 Riverpod Provider / Notifier 的集中注册
+│   └── router.dart            # go_router 路由表
+└── features/
+    ├── home/                  # 首页、缺口环、推荐卡片
+    ├── log/                   # 记录页、添加食物、自定义食物、拍照识别流程
+    ├── onboarding/            # 首次使用引导
+    ├── settings/              # 资料、目标、AI、健康、断食、备份
+    ├── shell/                 # RootGate、Splash、底部导航壳
+    └── trends/                # 14 天缺口与体重趋势
+```
+
+测试目录与 `lib/` 对应，例如 `test/core/utils/nutrition_test.dart`、`test/features/log/log_screen_test.dart`。
+
+## 状态管理与命名规范
+
+### Riverpod
+
+- 公共 Provider 统一放在 `lib/core/providers.dart`，页面内不要新建全局可变状态。
+- `build` 中用 `ref.watch`，事件回调中用 `ref.read`。
+- Notifier 命名：`XxxNotifier`；Provider 命名：`xxxProvider`；服务命名：`XxxService`；页面命名：`XxxScreen`。
+- 数据流优先使用 `StreamProvider`（Drift watch）或 `FutureProvider`；派生数据用 `Provider`。
+- 不要在 widget 中直接实现业务计算；能下沉到 `core/utils/` 或 `core/services/` 的纯逻辑应下沉，方便测试。
+
+### Drift
+
+- 表定义在 `lib/core/db/tables.dart`，数据库访问方法集中在 `lib/core/db/app_database.dart`。
+- `app_database.g.dart` 是生成文件，**不要手改**。修改表后运行：
+
+```bash
+dart run build_runner build --delete-conflicting-outputs
+```
+
+- 改表时必须同时考虑 `schemaVersion` 与迁移策略；当前为 schema v1。
+
+### 路由与主题
+
+- 路由集中在 `lib/core/router.dart`，新增页面通过 `GoRoute` 注册。
+- 颜色使用 `AppColors` / `ColorScheme`，主题在 `lib/core/theme/app_theme.dart`。
+- 玻璃卡片、按钮、底部弹层优先复用 `lib/core/theme/glass.dart`。
+- 页面通用间距使用 `lib/core/widgets/common.dart` 中的 `pagePadding` 和公共组件。
+
+## 常用命令
+
+通用命令（Flutter 已在 PATH 中时）：
+
+```bash
+flutter pub get
+flutter analyze
+flutter test
+flutter test --coverage
+dart format .
+flutter run -d emulator-5554
+flutter build apk --debug
+dart run build_runner build --delete-conflicting-outputs
+```
+
+本机是 Windows Flutter 工具链 + WSL 工作区。不要在 WSL 里直接运行 Linux Flutter 编译；通过 Windows 侧执行：
+
+```bat
+cd /d C:\dev-toolchain\projects\qingka
+C:\dev-toolchain\flutter\bin\flutter.bat pub get
+C:\dev-toolchain\flutter\bin\flutter.bat analyze
+C:\dev-toolchain\flutter\bin\flutter.bat test
+C:\dev-toolchain\flutter\bin\flutter.bat build apk --debug
+```
+
+从 WSL 调用时：
+
+```bash
+/mnt/c/Windows/System32/cmd.exe /c "cd /d C:\dev-toolchain\projects\qingka && C:\dev-toolchain\flutter\bin\flutter.bat analyze"
+```
+
+如果 `dart.bat format` 因 Windows 侧缺少 git 报错，可直接用 SDK：
+
+```bash
+/mnt/c/Windows/System32/cmd.exe /c "cd /d C:\dev-toolchain\projects\qingka && C:\dev-toolchain\flutter\bin\cache\dart-sdk\bin\dart.exe format ."
+```
+
+## 硬规则
+
+1. **主题 token 优先**：新增或修改代码中的颜色、字号、间距、圆角必须来自主题 token / 公共组件，禁止硬编码。存量代码仍有字面量，这是已知技术债；不要借无关改动做全量重构。
+2. **不改业务行为**：不得改动业务逻辑、数据模型或界面行为，除非用户明确要求。发现 bug 只记录到报告，不擅自修复。
+3. **质量门禁**：每次改完必须运行 `flutter pub get`、`flutter analyze`、`flutter test`，全部通过才算完成；格式化使用 `dart format .`。
+4. **不得提交任何密钥**：API Key、Token、签名文件、`.env`、`key.properties` 一律不得入库。AI Key 只通过 App 内「我的 → AI 识别」写入系统安全存储。
+5. **生成文件不手改**：Drift 生成文件只通过 build_runner 更新。
+6. **测试跟随结构**：单元测试放 `test/` 对应目录；关键页面补 widget 测试，使用 Provider overrides，不依赖真实数据库或插件。
+7. **依赖克制**：不引入未使用的依赖；新增依赖需说明用途，Dependabot 每周检查。
+8. **提交纪律**：一个阶段一个提交，格式化单独提交；提交信息使用 `docs:` / `chore:` / `test:` / `ci:` / `style:` 等前缀。
+
+## AI 识别 API Key
+
+- 入口：App 内「我的 → AI 识别」，填写 Base URL、模型名、API Key，先「测试配置」再保存。
+- 默认兼容端点：`https://dashscope.aliyuncs.com/compatible-mode/v1`，默认模型 `qwen3-vl-plus`。
+- Key 使用 `flutter_secure_storage` 存储（key 名 `ai.apiKey`），不写入 SQLite、源码或备份文件。
+- 没有 Key 时拍照识别返回演示结果，不阻塞记录流程。
+- 不要创建或提交 `.env` 来存 Key；本项目不通过环境变量注入 AI Key。
+
+## 已知技术债（不要当成新代码范本）
+
+- 部分页面仍有硬编码颜色/字号；主题 token 化尚未完成。
+- `home_screen.dart`、`photo_flow_screen.dart`、`onboarding_screen.dart`、`trends_screen.dart` 等文件较大，UI 与持久化耦合。
+- 没有 repository / use-case 层，部分 widget 直接调用 `AppDatabase`。
+- 备份导入先清库再开事务，存在失败丢数据风险。
+- `AppTheme.light()` 当前不可达（`themeMode` 固定深色）。
+- release 构建仍使用 debug 签名，Manifest 开启了 `usesCleartextTraffic`。
+
+## 参考
+
+- [CONTRIBUTING.md](CONTRIBUTING.md)：分支、提交、门禁、测试、安全、PR 准则
+- [README.md](README.md)：运行、构建、AI Key 配置、目录说明
+- [scope.md](scope.md)：v1 产品范围与已定决策
