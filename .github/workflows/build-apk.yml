@@ -54,6 +54,10 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # `tools` was removed from the SDK repository; installing it makes
+          # setup-android@v3 fail before the rest of the job can run.
+          packages: 'platform-tools build-tools;36.0.0'
 
       # 本项目 compileSdk = 37，且 SDK 37 的包名是 platforms;android-37.0。
       # runner 若未预装则补装；已预装时直接跳过。
@@ -344,6 +348,10 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # `tools` was removed from the SDK repository; installing it makes
+          # setup-android@v3 fail before the rest of the job can run.
+          packages: 'platform-tools build-tools;36.0.0'
 
       - name: Ensure Android SDK platform 37
         run: |
