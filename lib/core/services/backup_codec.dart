@@ -1,0 +1,137 @@
+import 'dart:convert';
+
+import '../db/app_database.dart';
+
+class BackupException implements Exception {
+  BackupException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class BackupPayload {
+  const BackupPayload({
+    required this.profiles,
+    required this.targets,
+    required this.foods,
+    required this.entries,
+    required this.weights,
+    required this.health,
+    required this.settings,
+    required this.fasting,
+  });
+
+  final List<Profile> profiles;
+  final List<Target> targets;
+  final List<Food> foods;
+  final List<MealEntry> entries;
+  final List<WeightLog> weights;
+  final List<HealthSample> health;
+  final List<AppSetting> settings;
+  final List<FastingSession> fasting;
+}
+
+/// Pure JSON encoding/decoding for backup files.
+///
+/// Keeping this separate from [BackupService] makes the wire format testable
+/// without opening a database.
+class BackupCodec {
+  const BackupCodec._();
+
+  static const appId = 'qingka';
+  static const version = 1;
+
+  static Map<String, dynamic> encode({
+    required List<Profile> profiles,
+    required List<Target> targets,
+    required List<Food> foods,
+    required List<MealEntry> entries,
+    required List<WeightLog> weights,
+    required List<HealthSample> health,
+    required List<AppSetting> settings,
+    required List<FastingSession> fasting,
+    DateTime? exportedAt,
+  }) {
+    return {
+      'app': appId,
+      'version': version,
+      'exportedAt': (exportedAt ?? DateTime.now()).toIso8601String(),
+      'profile': profiles.map((row) => row.toJson()).toList(),
+      'targets': targets.map((row) => row.toJson()).toList(),
+      'foods': foods.map((row) => row.toJson()).toList(),
+      'mealEntries': entries.map((row) => row.toJson()).toList(),
+      'weightLogs': weights.map((row) => row.toJson()).toList(),
+      'healthSamples': health.map((row) => row.toJson()).toList(),
+      'settings': settings.map((row) => row.toJson()).toList(),
+      'fastingSessions': fasting.map((row) => row.toJson()).toList(),
+    };
+  }
+
+  static BackupPayload decode(String content) {
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(content);
+    } catch (_) {
+      throw BackupException('文件不是有效的 JSON');
+    }
+    if (decoded is! Map) {
+      throw BackupException('备份格式不正确');
+    }
+    final data = Map<String, dynamic>.from(decoded);
+    if (data['app'] != appId) {
+      throw BackupException('这不是轻卡的备份文件');
+    }
+    final backupVersion = data['version'];
+    if (backupVersion is num && backupVersion > version) {
+      throw BackupException('备份版本过新（v$backupVersion），请升级 App');
+    }
+
+    final profiles = _parseList(
+      data['profile'],
+      (json) => Profile.fromJson(json),
+    );
+    if (profiles.isEmpty) {
+      throw BackupException('备份里没有个人资料');
+    }
+    return BackupPayload(
+      profiles: profiles,
+      targets: _parseList(data['targets'], (json) => Target.fromJson(json)),
+      foods: _parseList(data['foods'], (json) => Food.fromJson(json)),
+      entries: _parseList(
+        data['mealEntries'],
+        (json) => MealEntry.fromJson(json),
+      ),
+      weights: _parseList(
+        data['weightLogs'],
+        (json) => WeightLog.fromJson(json),
+      ),
+      health: _parseList(
+        data['healthSamples'],
+        (json) => HealthSample.fromJson(json),
+      ),
+      settings: _parseList(
+        data['settings'],
+        (json) => AppSetting.fromJson(json),
+      ),
+      fasting: _parseList(
+        data['fastingSessions'],
+        (json) => FastingSession.fromJson(json),
+      ),
+    );
+  }
+
+  static List<T> _parseList<T>(
+    dynamic raw,
+    T Function(Map<String, dynamic>) parser,
+  ) {
+    if (raw is! List) return <T>[];
+    final result = <T>[];
+    for (final item in raw) {
+      if (item is Map) {
+        result.add(parser(Map<String, dynamic>.from(item)));
+      }
+    }
+    return result;
+  }
+}
