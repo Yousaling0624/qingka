@@ -7,7 +7,7 @@
 轻卡（QingKa）是一个本地优先的 Android 饮食记录 / 减重 App：记录每日热量、蛋白质、脂肪、碳水、钠，展示热量缺口、下一餐推荐、轻断食窗口和趋势。界面为中文单语言、深色液态玻璃风格。
 
 - 包名：`com.yousa.qingka`
-- 技术栈：Flutter 3.47.9 / Dart 3.13.7、Riverpod 3、Drift + SQLite、go_router、fl_chart、Health Connect
+- 技术栈：Flutter 3.47.9 / Dart 3.13.7、JDK 25 LTS、Riverpod 3、Drift + SQLite、go_router、fl_chart、Health Connect
 - 数据策略：默认只存本机 SQLite；AI API Key 存在 Android 安全存储，不写入备份
 - 当前版本：`1.0.0+1`（Android 优先）
 
