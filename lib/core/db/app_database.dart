@@ -32,7 +32,7 @@ class AppDatabase extends _$AppDatabase {
     if (count > 0) return;
     final raw = await rootBundle.loadString('assets/seed_foods.json');
     final list = jsonDecode(raw) as List<dynamic>;
-    final uuid = Uuid();
+    const uuid = Uuid();
     await batch((batch) {
       batch.insertAll(foods, [
         for (final item in list)
