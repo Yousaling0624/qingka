@@ -1,0 +1,280 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'db/app_database.dart';
+import 'models/models.dart';
+import 'services/ai_service.dart';
+import 'services/backup_service.dart';
+import 'services/health_service.dart';
+import 'services/recommendation_engine.dart';
+import 'utils/dates.dart';
+import 'utils/nutrition.dart';
+
+final databaseProvider = Provider<AppDatabase>((ref) {
+  final db = AppDatabase();
+  ref.onDispose(() {
+    db.close();
+  });
+  return db;
+});
+
+final seedProvider = FutureProvider<void>((ref) async {
+  final db = ref.watch(databaseProvider);
+  await db.seedIfNeeded();
+});
+
+final profileProvider = StreamProvider<Profile?>((ref) {
+  final db = ref.watch(databaseProvider);
+  return db.watchProfile();
+});
+
+final targetsProvider = StreamProvider<Target?>((ref) {
+  final db = ref.watch(databaseProvider);
+  return db.watchLatestTarget();
+});
+
+final settingsProvider = StreamProvider<Map<String, String>>((ref) {
+  final db = ref.watch(databaseProvider);
+  return db.watchAllSettings();
+});
+
+final onboardingDoneProvider = Provider<bool>((ref) {
+  final profile = ref.watch(profileProvider).value;
+  return profile?.onboardingDone ?? false;
+});
+
+final macroTargetsProvider = Provider<MacroTargets?>((ref) {
+  final target = ref.watch(targetsProvider).value;
+  if (target == null) return null;
+  return MacroTargets(
+    calories: target.calories,
+    proteinG: target.proteinG,
+    fatG: target.fatG,
+    carbsG: target.carbsG,
+    sodiumMg: target.sodiumMg,
+  );
+});
+
+class SelectedDayNotifier extends Notifier<DateTime> {
+  DateTime _lastToday = startOfDay(DateTime.now());
+
+  @override
+  DateTime build() => startOfDay(DateTime.now());
+
+  void select(DateTime day) => state = startOfDay(day);
+
+  void today() {
+    _lastToday = startOfDay(DateTime.now());
+    state = _lastToday;
+  }
+
+  /// Moves the selection to the new day at midnight, but only when the user
+  /// was already looking at "today". Browsing a past day is left untouched.
+  void rollOver(DateTime now) {
+    final today = startOfDay(now);
+    if (isSameDay(state, _lastToday) && !isSameDay(today, _lastToday)) {
+      state = today;
+    }
+    _lastToday = today;
+  }
+}
+
+final selectedDayProvider =
+    NotifierProvider<SelectedDayNotifier, DateTime>(SelectedDayNotifier.new);
+
+final nowProvider = StreamProvider<DateTime>((ref) {
+  return Stream<DateTime>.periodic(
+    const Duration(seconds: 20),
+    (_) => DateTime.now(),
+  );
+});
+
+final todayEntriesProvider = StreamProvider<List<MealEntry>>((ref) {
+  final db = ref.watch(databaseProvider);
+  final day = ref.watch(selectedDayProvider);
+  return db.watchEntriesForDay(day);
+});
+
+final dayTotalsProvider = Provider<DayTotals>((ref) {
+  final entries = ref.watch(todayEntriesProvider).value ?? const <MealEntry>[];
+  return DayTotals.fromEntries(entries);
+});
+
+final healthDemoProvider = Provider<bool>((ref) {
+  final settings = ref.watch(settingsProvider).value ?? const {};
+  return settings[SettingsKeys.demoHealth] != 'false';
+});
+
+final healthServiceProvider = Provider<HealthService>((ref) {
+  return HealthService(ref.watch(databaseProvider));
+});
+
+final todayHealthProvider = FutureProvider<HealthSummary>((ref) async {
+  final demo = ref.watch(healthDemoProvider);
+  final service = ref.watch(healthServiceProvider);
+  return service.fetchToday(demo: demo);
+});
+
+final sevenDayAverageProvider = FutureProvider<double>((ref) async {
+  final service = ref.watch(healthServiceProvider);
+  return service.sevenDayAverageActiveCalories();
+});
+
+final fastingPlanProvider = Provider<FastingPlan>((ref) {
+  final settings = ref.watch(settingsProvider).value ?? const {};
+  final enabled = settings[SettingsKeys.fastingEnabled] != 'false';
+  final start = int.tryParse(settings[SettingsKeys.fastingStartHour] ?? '') ?? 12;
+  var end = int.tryParse(settings[SettingsKeys.fastingEndHour] ?? '') ?? 20;
+  if (start < 0 || start > 23 || end < 0 || end > 23 || start >= end) {
+    return FastingPlan.defaults;
+  }
+  return FastingPlan(
+    enabled: enabled,
+    startHour: start,
+    endHour: end,
+    protocol: settings[SettingsKeys.fastingProtocol] ?? '16:8',
+  );
+});
+
+final fastingStatusProvider = Provider<FastingStatus>((ref) {
+  final plan = ref.watch(fastingPlanProvider);
+  final now = ref.watch(nowProvider).value ?? DateTime.now();
+  return plan.status(now);
+});
+
+final preferencesAvoidProvider = Provider<Set<String>>((ref) {
+  final settings = ref.watch(settingsProvider).value ?? const {};
+  final raw = settings[SettingsKeys.preferencesAvoid] ?? '';
+  return raw
+      .split(RegExp(r'[,，、\s]+'))
+      .map((e) => e.trim())
+      .where((e) => e.isNotEmpty)
+      .toSet();
+});
+
+class FoodSearchQueryNotifier extends Notifier<String> {
+  @override
+  String build() => '';
+
+  void set(String query) => state = query;
+}
+
+final foodSearchQueryProvider =
+    NotifierProvider<FoodSearchQueryNotifier, String>(FoodSearchQueryNotifier.new);
+
+final foodSearchResultsProvider = StreamProvider<List<Food>>((ref) {
+  final db = ref.watch(databaseProvider);
+  final query = ref.watch(foodSearchQueryProvider);
+  return db.watchFoods(query: query);
+});
+
+final foodsProvider = FutureProvider<List<Food>>((ref) async {
+  final db = ref.watch(databaseProvider);
+  return db.getAllFoods();
+});
+
+class RecommendationSeedNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void shuffle() => state++;
+}
+
+final recommendationSeedProvider =
+    NotifierProvider<RecommendationSeedNotifier, int>(
+  RecommendationSeedNotifier.new,
+);
+
+final recommendationsProvider =
+    FutureProvider<List<MealRecommendation>>((ref) async {
+  final targets = ref.watch(macroTargetsProvider);
+  if (targets == null) return const [];
+  final foods = await ref.watch(foodsProvider.future);
+  final totals = ref.watch(dayTotalsProvider);
+  final now = ref.watch(nowProvider).value ?? DateTime.now();
+  final seed = ref.watch(recommendationSeedProvider);
+  final avoid = ref.watch(preferencesAvoidProvider);
+  return const RecommendationEngine().build(
+    foods: foods,
+    totals: totals,
+    targets: targets,
+    now: now,
+    seed: seed,
+    avoid: avoid,
+  );
+});
+
+final weightLogsProvider = StreamProvider<List<WeightLog>>((ref) {
+  final db = ref.watch(databaseProvider);
+  return db.watchWeightLogs();
+});
+
+final aiServiceProvider = Provider<AiService>((ref) => AiService());
+
+final backupServiceProvider = Provider<BackupService>((ref) {
+  return BackupService(ref.watch(databaseProvider));
+});
+
+final aiConfigProvider = FutureProvider<AiConfig>((ref) async {
+  final db = ref.watch(databaseProvider);
+  final service = ref.watch(aiServiceProvider);
+  return service.loadConfig(db);
+});
+
+final daySummariesProvider = FutureProvider<List<DaySummary>>((ref) async {
+  final db = ref.watch(databaseProvider);
+  // 饮食记录变化时重新汇总，避免趋势页一直显示旧的平均值。
+  ref.watch(todayEntriesProvider);
+  final profile = await db.getProfile();
+  if (profile == null) return const [];
+
+  final end = startOfDay(DateTime.now()).add(const Duration(days: 1));
+  final start = end.subtract(const Duration(days: 14));
+  final entries = await db.getEntriesBetween(start, end);
+  final samples = await db.getHealthSamplesBetween(start, end);
+
+  final bmr = NutritionMath.bmr(
+    sex: profile.sex,
+    weightKg: profile.weightKg,
+    heightCm: profile.heightCm,
+    age: NutritionMath.ageFromBirthYear(profile.birthYear),
+  );
+
+  var activeSum = 0.0;
+  var activeCount = 0;
+  for (final sample in samples) {
+    if (sample.activeCalories > 0) {
+      activeSum += sample.activeCalories;
+      activeCount++;
+    }
+  }
+  final fallbackActive = activeCount > 0
+      ? activeSum / activeCount
+      : NutritionMath.estimatedActiveCalories(profile.activityLevel);
+
+  final result = <DaySummary>[];
+  for (var i = 0; i < 14; i++) {
+    final day = start.add(Duration(days: i));
+    var intake = 0.0;
+    for (final entry in entries) {
+      if (isSameDay(entry.eatenAt, day)) intake += entry.calories;
+    }
+    var active = fallbackActive;
+    for (final sample in samples) {
+      if (isSameDay(sample.day, day)) {
+        active = sample.activeCalories;
+        break;
+      }
+    }
+    final burn = bmr + active;
+    result.add(
+      DaySummary(
+        day: day,
+        intake: intake,
+        burn: burn,
+        deficit: burn - intake,
+        activeCalories: active,
+      ),
+    );
+  }
+  return result;
+});

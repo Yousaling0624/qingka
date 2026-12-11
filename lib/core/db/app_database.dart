@@ -1,0 +1,275 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart';
+import 'package:drift_flutter/drift_flutter.dart';
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:uuid/uuid.dart';
+
+import 'tables.dart';
+
+part 'app_database.g.dart';
+
+@DriftDatabase(
+  tables: [
+    Profiles,
+    Targets,
+    Foods,
+    MealEntries,
+    WeightLogs,
+    HealthSamples,
+    AppSettings,
+    FastingSessions,
+  ],
+)
+class AppDatabase extends _$AppDatabase {
+  AppDatabase() : super(driftDatabase(name: 'qingka'));
+
+  @override
+  int get schemaVersion => 1;
+
+  Future<void> seedIfNeeded() async {
+    final count = await foods.count().getSingle();
+    if (count > 0) return;
+    final raw = await rootBundle.loadString('assets/seed_foods.json');
+    final list = jsonDecode(raw) as List<dynamic>;
+    final uuid = Uuid();
+    await batch((batch) {
+      batch.insertAll(foods, [
+        for (final item in list)
+          FoodsCompanion.insert(
+            id: uuid.v4(),
+            name: (item as Map<String, dynamic>)['name'] as String,
+            pinyin: Value(item['pinyin'] as String? ?? ''),
+            category: item['category'] as String,
+            caloriesPer100g: (item['calories'] as num).toDouble(),
+            proteinPer100g: (item['protein'] as num).toDouble(),
+            fatPer100g: (item['fat'] as num).toDouble(),
+            carbsPer100g: (item['carbs'] as num).toDouble(),
+            sodiumPer100g: (item['sodium'] as num?)?.toDouble() ?? 0,
+            defaultPortionGrams: Value(
+              (item['portionGrams'] as num?)?.toDouble() ?? 100,
+            ),
+            portionLabel: Value(item['portionLabel'] as String? ?? '100g'),
+            source: Value(item['source'] as String? ?? 'curated'),
+          ),
+      ]);
+    });
+  }
+
+  // ---------- profile ----------
+
+  Stream<Profile?> watchProfile() =>
+      (select(profiles)..limit(1)).watchSingleOrNull();
+
+  Future<Profile?> getProfile() =>
+      (select(profiles)..limit(1)).getSingleOrNull();
+
+  Future<void> saveProfile(ProfilesCompanion profile) async {
+    await into(profiles).insertOnConflictUpdate(
+      profile.copyWith(id: const Value(1), updatedAt: Value(DateTime.now())),
+    );
+  }
+
+  /// 只更新体重，不触碰其他资料字段（saveProfile 需要完整资料）。
+  Future<void> updateProfileWeight(double weightKg) async {
+    await (update(profiles)..where((t) => t.id.equals(1))).write(
+      ProfilesCompanion(
+        weightKg: Value(weightKg),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  // ---------- targets ----------
+
+  Stream<Target?> watchLatestTarget() => (select(targets)
+        ..orderBy([
+          (t) => OrderingTerm.desc(t.effectiveFrom),
+          (t) => OrderingTerm.desc(t.id),
+        ])
+        ..limit(1))
+      .watchSingleOrNull();
+
+  Future<Target?> getLatestTarget() => (select(targets)
+        ..orderBy([
+          (t) => OrderingTerm.desc(t.effectiveFrom),
+          (t) => OrderingTerm.desc(t.id),
+        ])
+        ..limit(1))
+      .getSingleOrNull();
+
+  Future<void> addTarget(TargetsCompanion target) =>
+      into(targets).insert(target);
+
+  // ---------- foods ----------
+
+  Stream<List<Food>> watchFoods({String query = ''}) {
+    final q = query.trim();
+    final sel = select(foods);
+    if (q.isNotEmpty) {
+      sel.where((f) => f.name.like('%$q%') | f.pinyin.like('%$q%'));
+    }
+    sel.orderBy([
+      (f) => OrderingTerm.asc(f.category),
+      (f) => OrderingTerm.asc(f.name),
+    ]);
+    return sel.watch();
+  }
+
+  Future<List<Food>> getAllFoods() => select(foods).get();
+
+  Future<void> addCustomFood(FoodsCompanion food) => into(foods).insert(food);
+
+  Future<void> updateFood(FoodsCompanion food) =>
+      into(foods).insertOnConflictUpdate(food);
+
+  // ---------- meal entries ----------
+
+  Stream<List<MealEntry>> watchEntriesForDay(DateTime day) {
+    final start = DateTime(day.year, day.month, day.day);
+    final end = start.add(const Duration(days: 1));
+    return (select(mealEntries)
+          ..where(
+            (e) =>
+                e.eatenAt.isBiggerOrEqualValue(start) &
+                e.eatenAt.isSmallerThanValue(end),
+          )
+          ..orderBy([(e) => OrderingTerm.asc(e.eatenAt)]))
+        .watch();
+  }
+
+  Stream<List<MealEntry>> watchEntriesBetween(DateTime start, DateTime end) =>
+      (select(mealEntries)
+            ..where(
+              (e) =>
+                  e.eatenAt.isBiggerOrEqualValue(start) &
+                  e.eatenAt.isSmallerThanValue(end),
+            )
+            ..orderBy([(e) => OrderingTerm.asc(e.eatenAt)]))
+          .watch();
+
+  Future<List<MealEntry>> getEntriesBetween(DateTime start, DateTime end) =>
+      (select(mealEntries)
+            ..where(
+              (e) =>
+                  e.eatenAt.isBiggerOrEqualValue(start) &
+                  e.eatenAt.isSmallerThanValue(end),
+            )
+            ..orderBy([(e) => OrderingTerm.asc(e.eatenAt)]))
+          .get();
+
+  Future<void> addMealEntry(MealEntriesCompanion entry) =>
+      into(mealEntries).insert(entry);
+
+  Future<void> deleteMealEntry(String id) =>
+      (delete(mealEntries)..where((e) => e.id.equals(id))).go();
+
+  Future<void> updateMealEntry(String id, MealEntriesCompanion patch) =>
+      (update(mealEntries)..where((e) => e.id.equals(id)))
+          .write(patch.copyWith(updatedAt: Value(DateTime.now())));
+
+  // ---------- weight ----------
+
+  Stream<List<WeightLog>> watchWeightLogs() => (select(weightLogs)
+        ..orderBy([(w) => OrderingTerm.asc(w.loggedAt)]))
+      .watch();
+
+  Future<void> addWeightLog(WeightLogsCompanion log) =>
+      into(weightLogs).insert(log);
+
+  Future<void> deleteWeightLog(String id) =>
+      (delete(weightLogs)..where((w) => w.id.equals(id))).go();
+
+  // ---------- health ----------
+
+  Stream<HealthSample?> watchHealthSample(DateTime day) {
+    final start = DateTime(day.year, day.month, day.day);
+    return (select(healthSamples)..where((h) => h.day.equals(start)))
+        .watchSingleOrNull();
+  }
+
+  Future<HealthSample?> getHealthSample(DateTime day) {
+    final start = DateTime(day.year, day.month, day.day);
+    return (select(healthSamples)..where((h) => h.day.equals(start)))
+        .getSingleOrNull();
+  }
+
+  Stream<List<HealthSample>> watchHealthSamples(DateTime start, DateTime end) =>
+      (select(healthSamples)
+            ..where(
+              (h) =>
+                  h.day.isBiggerOrEqualValue(start) &
+                  h.day.isSmallerThanValue(end),
+            )
+            ..orderBy([(h) => OrderingTerm.asc(h.day)]))
+          .watch();
+
+  Future<List<HealthSample>> getHealthSamplesBetween(
+    DateTime start,
+    DateTime end,
+  ) =>
+      (select(healthSamples)
+            ..where(
+              (h) =>
+                  h.day.isBiggerOrEqualValue(start) &
+                  h.day.isSmallerThanValue(end),
+            )
+            ..orderBy([(h) => OrderingTerm.asc(h.day)]))
+          .get();
+
+  Future<void> upsertHealthSample(HealthSamplesCompanion sample) =>
+      into(healthSamples).insertOnConflictUpdate(sample);
+
+  // ---------- settings ----------
+
+  Stream<String?> watchSetting(String key) =>
+      (select(appSettings)..where((s) => s.key.equals(key)))
+          .watchSingleOrNull()
+          .map((row) => row?.value);
+
+  Future<String?> getSetting(String key) async {
+    final row = await (select(appSettings)..where((s) => s.key.equals(key)))
+        .getSingleOrNull();
+    return row?.value;
+  }
+
+  Future<void> setSetting(String key, String value) =>
+      into(appSettings).insertOnConflictUpdate(
+        AppSettingsCompanion.insert(key: key, value: value),
+      );
+
+  Stream<Map<String, String>> watchAllSettings() =>
+      select(appSettings).watch().map(
+            (rows) => {for (final row in rows) row.key: row.value},
+          );
+
+  // ---------- fasting ----------
+
+  Stream<FastingSession?> watchOpenFastingSession() => (select(fastingSessions)
+        ..where((f) => f.endAt.isNull())
+        ..orderBy([(f) => OrderingTerm.desc(f.startAt)])
+        ..limit(1))
+      .watchSingleOrNull();
+
+  Future<void> startFasting(FastingSessionsCompanion session) =>
+      into(fastingSessions).insert(session);
+
+  Future<void> endFasting(String id) =>
+      (update(fastingSessions)..where((f) => f.id.equals(id)))
+          .write(FastingSessionsCompanion(endAt: Value(DateTime.now())));
+
+  // ---------- maintenance ----------
+
+  Future<void> clearAllData() async {
+    await transaction(() async {
+      await delete(mealEntries).go();
+      await delete(weightLogs).go();
+      await delete(healthSamples).go();
+      await delete(fastingSessions).go();
+      await delete(appSettings).go();
+      await delete(targets).go();
+      await delete(profiles).go();
+      await delete(foods).go();
+    });
+  }
+}
