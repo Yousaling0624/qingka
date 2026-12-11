@@ -25,16 +25,16 @@ class _TopBar extends StatelessWidget {
               Text(
                 formatDateCn(now),
                 style: const TextStyle(
-                  fontSize: 11,
+                  fontSize: AppFontSizes.s11,
                   color: AppColors.muted,
                   letterSpacing: 0.3,
                 ),
               ),
-              const SizedBox(height: 3),
+              const SizedBox(height: AppSpacing.s3),
               Text(
                 '$_greeting，轻一点',
                 style: const TextStyle(
-                  fontSize: 25,
+                  fontSize: AppFontSizes.s25,
                   fontWeight: FontWeight.w800,
                   letterSpacing: -0.7,
                 ),
@@ -43,21 +43,24 @@ class _TopBar extends StatelessWidget {
           ),
         ),
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.s11,
+            vertical: AppSpacing.s7,
+          ),
           decoration: BoxDecoration(
             color: AppColors.mint.withValues(alpha: 0.10),
-            borderRadius: BorderRadius.circular(99),
+            borderRadius: BorderRadius.circular(AppRadii.r99),
             border: Border.all(color: AppColors.mint.withValues(alpha: 0.24)),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               const Icon(Icons.eco_rounded, size: 14, color: AppColors.mint),
-              const SizedBox(width: 5),
+              const SizedBox(width: AppSpacing.s5),
               Text(
                 '第 $dayCount 天',
                 style: const TextStyle(
-                  fontSize: 11,
+                  fontSize: AppFontSizes.s11,
                   fontWeight: FontWeight.w600,
                   color: AppColors.mint,
                 ),
@@ -98,9 +101,14 @@ class _HeroCard extends StatelessWidget {
     final positive = deficit >= 0;
     final accent = positive ? AppColors.mint : AppColors.orange;
     return GlassCard(
-      radius: 30,
+      radius: AppRadii.r30,
       tint: accent,
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.s18,
+        AppSpacing.s16,
+        AppSpacing.s18,
+        AppSpacing.s18,
+      ),
       child: Column(
         children: [
           Row(
@@ -108,7 +116,7 @@ class _HeroCard extends StatelessWidget {
               const Text(
                 '今日热量缺口',
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: AppFontSizes.s13,
                   fontWeight: FontWeight.w600,
                   letterSpacing: 0.2,
                 ),
@@ -121,7 +129,7 @@ class _HeroCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppSpacing.s10),
           DeficitRing(
             size: 198,
             progress: progress,
@@ -132,7 +140,7 @@ class _HeroCard extends StatelessWidget {
                 Text(
                   positive ? '缺口' : '超出',
                   style: const TextStyle(
-                    fontSize: 11,
+                    fontSize: AppFontSizes.s11,
                     color: AppColors.muted,
                     letterSpacing: 1,
                   ),
@@ -144,7 +152,7 @@ class _HeroCard extends StatelessWidget {
                     child: Text(
                       '${(positive ? deficit : -deficit).round()}',
                       style: TextStyle(
-                        fontSize: 50,
+                        fontSize: AppFontSizes.s50,
                         height: 1.05,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -2,
@@ -155,12 +163,15 @@ class _HeroCard extends StatelessWidget {
                 ),
                 const Text(
                   'kcal',
-                  style: TextStyle(fontSize: 11, color: AppColors.muted),
+                  style: TextStyle(
+                    fontSize: AppFontSizes.s11,
+                    color: AppColors.muted,
+                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppSpacing.s10),
           Row(
             children: [
               Expanded(
@@ -189,13 +200,13 @@ class _HeroCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.s12),
           Text(
             '基础代谢 ${bmr.round()} + 活动 ${activeCalories.round()} kcal · '
             '${health.stale ? '缓存数据' : health.source}',
             textAlign: TextAlign.center,
             style: const TextStyle(
-              fontSize: 10.5,
+              fontSize: AppFontSizes.s10_5,
               color: AppColors.muted,
               height: 1.4,
             ),
@@ -233,10 +244,13 @@ class _SourcePill extends StatelessWidget {
         ? '缓存数据'
         : source;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.s8,
+        vertical: AppSpacing.s4,
+      ),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(99),
+        borderRadius: BorderRadius.circular(AppRadii.r99),
         border: Border.all(color: color.withValues(alpha: 0.22)),
       ),
       child: Row(
@@ -247,11 +261,11 @@ class _SourcePill extends StatelessWidget {
             height: 5,
             decoration: BoxDecoration(shape: BoxShape.circle, color: color),
           ),
-          const SizedBox(width: 5),
+          const SizedBox(width: AppSpacing.s5),
           Text(
             label,
             style: TextStyle(
-              fontSize: 9.5,
+              fontSize: AppFontSizes.s9_5,
               fontWeight: FontWeight.w600,
               color: color,
             ),
@@ -271,8 +285,8 @@ class _MacroCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GlassCard(
-      radius: 26,
-      padding: const EdgeInsets.all(18),
+      radius: AppRadii.r26,
+      padding: const EdgeInsets.all(AppSpacing.s18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -280,16 +294,22 @@ class _MacroCard extends StatelessWidget {
             children: [
               const Text(
                 '宏量目标',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                style: TextStyle(
+                  fontSize: AppFontSizes.s16,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               const Spacer(),
               Text(
                 '目标 ${targets.calories} kcal',
-                style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                style: const TextStyle(
+                  fontSize: AppFontSizes.s11,
+                  color: AppColors.muted,
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 7),
+          const SizedBox(height: AppSpacing.s7),
           MacroProgressRow(
             label: '蛋白质',
             value: totals.proteinG,
@@ -330,16 +350,16 @@ class _NoTargetsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GlassCard(
-      radius: 26,
-      padding: const EdgeInsets.all(18),
+      radius: AppRadii.r26,
+      padding: const EdgeInsets.all(AppSpacing.s18),
       child: Row(
         children: [
           const Icon(Icons.flag_rounded, color: AppColors.orange),
-          const SizedBox(width: 12),
+          const SizedBox(width: AppSpacing.s12),
           const Expanded(
             child: Text(
               '还没有每日目标，先去设置热量和宏量。',
-              style: TextStyle(fontSize: 13, height: 1.45),
+              style: TextStyle(fontSize: AppFontSizes.s13, height: 1.45),
             ),
           ),
           TextButton(
@@ -372,14 +392,14 @@ class _FastingCard extends StatelessWidget {
         : AppColors.orange;
     final remaining = status.remaining(now);
     return GlassCard(
-      radius: 26,
-      padding: const EdgeInsets.all(18),
+      radius: AppRadii.r26,
+      padding: const EdgeInsets.all(AppSpacing.s18),
       child: Column(
         children: [
           Row(
             children: [
               Icon(Icons.timelapse_rounded, size: 20, color: accent),
-              const SizedBox(width: 10),
+              const SizedBox(width: AppSpacing.s10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -387,17 +407,17 @@ class _FastingCard extends StatelessWidget {
                     Text(
                       plan.enabled ? '轻断食 · ${plan.protocol}' : '三餐模式',
                       style: const TextStyle(
-                        fontSize: 15,
+                        fontSize: AppFontSizes.s15,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: AppSpacing.s2),
                     Text(
                       plan.enabled
                           ? '${formatHour(plan.startHour)}–${formatHour(plan.endHour)} 进食'
                           : '轻断食未开启',
                       style: const TextStyle(
-                        fontSize: 11,
+                        fontSize: AppFontSizes.s11,
                         color: AppColors.muted,
                       ),
                     ),
@@ -407,18 +427,18 @@ class _FastingCard extends StatelessWidget {
               if (plan.enabled)
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 4,
+                    horizontal: AppSpacing.s9,
+                    vertical: AppSpacing.s4,
                   ),
                   decoration: BoxDecoration(
                     color: accent.withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(99),
+                    borderRadius: BorderRadius.circular(AppRadii.r99),
                     border: Border.all(color: accent.withValues(alpha: 0.22)),
                   ),
                   child: Text(
                     status.label,
                     style: TextStyle(
-                      fontSize: 10,
+                      fontSize: AppFontSizes.s10,
                       fontWeight: FontWeight.w700,
                       color: accent,
                     ),
@@ -430,40 +450,45 @@ class _FastingCard extends StatelessWidget {
                   style: TextButton.styleFrom(
                     foregroundColor: AppColors.mint,
                     minimumSize: const Size(0, 32),
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.s8,
+                    ),
                   ),
                   child: const Text('开启'),
                 ),
             ],
           ),
           if (plan.enabled) ...[
-            const SizedBox(height: 14),
+            const SizedBox(height: AppSpacing.s14),
             Row(
               children: [
                 Text(
                   status.isEatingWindow ? '进食窗口剩余' : '距离下次进食',
-                  style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                  style: const TextStyle(
+                    fontSize: AppFontSizes.s11,
+                    color: AppColors.muted,
+                  ),
                 ),
                 const Spacer(),
                 Text(
                   formatDuration(remaining),
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: AppFontSizes.s13,
                     fontWeight: FontWeight.w700,
                     color: accent,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 7),
+            const SizedBox(height: AppSpacing.s7),
             ProgressBar(value: status.progress(now), color: accent),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.s8),
             Text(
               status.isEatingWindow
                   ? '可以正常吃饭，记得给下一餐留点空间。'
                   : '只喝水、无糖茶或黑咖啡；实在饿可以少量黄瓜或番茄。',
               style: const TextStyle(
-                fontSize: 10.5,
+                fontSize: AppFontSizes.s10_5,
                 color: AppColors.muted,
                 height: 1.45,
               ),
@@ -485,15 +510,18 @@ class _TodayEntriesCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final latest = entries.reversed.take(3).toList();
     return GlassCard(
-      radius: 26,
-      padding: const EdgeInsets.all(18),
+      radius: AppRadii.r26,
+      padding: const EdgeInsets.all(AppSpacing.s18),
       child: Column(
         children: [
           Row(
             children: [
               const Text(
                 '今日记录',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                style: TextStyle(
+                  fontSize: AppFontSizes.s16,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               const Spacer(),
               TextButton(
@@ -501,7 +529,9 @@ class _TodayEntriesCard extends StatelessWidget {
                 style: TextButton.styleFrom(
                   foregroundColor: AppColors.mint,
                   minimumSize: const Size(0, 32),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.s8,
+                  ),
                 ),
                 child: Text(entries.isEmpty ? '去记录' : '全部 ${entries.length} 条'),
               ),
@@ -509,7 +539,10 @@ class _TodayEntriesCard extends StatelessWidget {
           ),
           if (entries.isEmpty)
             const Padding(
-              padding: EdgeInsets.only(top: 4, bottom: 6),
+              padding: EdgeInsets.only(
+                top: AppSpacing.s4,
+                bottom: AppSpacing.s6,
+              ),
               child: Row(
                 children: [
                   Icon(
@@ -517,11 +550,14 @@ class _TodayEntriesCard extends StatelessWidget {
                     size: 18,
                     color: AppColors.muted,
                   ),
-                  SizedBox(width: 8),
+                  SizedBox(width: AppSpacing.s8),
                   Expanded(
                     child: Text(
                       '还没有记录，先拍一张或手动添加。',
-                      style: TextStyle(fontSize: 12, color: AppColors.muted),
+                      style: TextStyle(
+                        fontSize: AppFontSizes.s12,
+                        color: AppColors.muted,
+                      ),
                     ),
                   ),
                 ],
@@ -530,7 +566,7 @@ class _TodayEntriesCard extends StatelessWidget {
           else
             for (final entry in latest)
               Padding(
-                padding: const EdgeInsets.only(top: 9),
+                padding: const EdgeInsets.only(top: AppSpacing.s9),
                 child: Row(
                   children: [
                     Container(
@@ -538,7 +574,7 @@ class _TodayEntriesCard extends StatelessWidget {
                       height: 32,
                       decoration: BoxDecoration(
                         color: AppColors.mint.withValues(alpha: 0.10),
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(AppRadii.r10),
                       ),
                       child: Icon(
                         _mealIcon(entry.mealType),
@@ -546,7 +582,7 @@ class _TodayEntriesCard extends StatelessWidget {
                         color: AppColors.mint,
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: AppSpacing.s10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -556,15 +592,15 @@ class _TodayEntriesCard extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 13,
+                              fontSize: AppFontSizes.s13,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          const SizedBox(height: 2),
+                          const SizedBox(height: AppSpacing.s2),
                           Text(
                             '${mealTypeLabel(entry.mealType)} · ${formatTime(entry.eatenAt)}',
                             style: const TextStyle(
-                              fontSize: 10.5,
+                              fontSize: AppFontSizes.s10_5,
                               color: AppColors.muted,
                             ),
                           ),
@@ -574,7 +610,7 @@ class _TodayEntriesCard extends StatelessWidget {
                     Text(
                       '${entry.calories.round()} kcal',
                       style: const TextStyle(
-                        fontSize: 12,
+                        fontSize: AppFontSizes.s12,
                         fontWeight: FontWeight.w600,
                       ),
                     ),

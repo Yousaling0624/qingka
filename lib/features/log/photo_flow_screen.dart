@@ -210,7 +210,12 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.s16,
+                  AppSpacing.s8,
+                  AppSpacing.s16,
+                  AppSpacing.s4,
+                ),
                 child: Row(
                   children: [
                     GlassIconButton(
@@ -218,7 +223,7 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
                       tooltip: '返回',
                       onTap: () => context.pop(),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: AppSpacing.s12),
                     const Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -226,14 +231,14 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
                           Text(
                             '拍照识别',
                             style: TextStyle(
-                              fontSize: 21,
+                              fontSize: AppFontSizes.s21,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
                           Text(
                             'AI 估算，结果可以逐项修正',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: AppFontSizes.s11,
                               color: AppColors.muted,
                             ),
                           ),

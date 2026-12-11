@@ -32,6 +32,89 @@ class AppColors {
   static const lightMuted = Color(0xFF61736C);
 }
 
+/// Typography scale. Values mirror the current design exactly so adopting
+/// these tokens does not change rendering.
+abstract final class AppFontSizes {
+  static const s9 = 9.0;
+  static const s9_5 = 9.5;
+  static const s10 = 10.0;
+  static const s10_5 = 10.5;
+  static const s11 = 11.0;
+  static const s11_5 = 11.5;
+  static const s12 = 12.0;
+  static const s13 = 13.0;
+  static const s14 = 14.0;
+  static const s15 = 15.0;
+  static const s16 = 16.0;
+  static const s17 = 17.0;
+  static const s18 = 18.0;
+  static const s19 = 19.0;
+  static const s20 = 20.0;
+  static const s21 = 21.0;
+  static const s22 = 22.0;
+  static const s24 = 24.0;
+  static const s25 = 25.0;
+  static const s28 = 28.0;
+  static const s30 = 30.0;
+  static const s38 = 38.0;
+  static const s40 = 40.0;
+  static const s46 = 46.0;
+  static const s50 = 50.0;
+}
+
+/// Spacing scale used by padding, gaps and insets.
+abstract final class AppSpacing {
+  static const s0 = 0.0;
+  static const s2 = 2.0;
+  static const s3 = 3.0;
+  static const s4 = 4.0;
+  static const s5 = 5.0;
+  static const s6 = 6.0;
+  static const s7 = 7.0;
+  static const s8 = 8.0;
+  static const s9 = 9.0;
+  static const s10 = 10.0;
+  static const s11 = 11.0;
+  static const s12 = 12.0;
+  static const s13 = 13.0;
+  static const s14 = 14.0;
+  static const s15 = 15.0;
+  static const s16 = 16.0;
+  static const s17 = 17.0;
+  static const s18 = 18.0;
+  static const s20 = 20.0;
+  static const s22 = 22.0;
+  static const s24 = 24.0;
+  static const s26 = 26.0;
+  static const s28 = 28.0;
+  static const s32 = 32.0;
+  static const s34 = 34.0;
+  static const s132 = 132.0;
+}
+
+/// Corner radius scale.
+abstract final class AppRadii {
+  static const r3 = 3.0;
+  static const r4 = 4.0;
+  static const r9 = 9.0;
+  static const r10 = 10.0;
+  static const r11 = 11.0;
+  static const r12 = 12.0;
+  static const r14 = 14.0;
+  static const r16 = 16.0;
+  static const r18 = 18.0;
+  static const r19 = 19.0;
+  static const r20 = 20.0;
+  static const r22 = 22.0;
+  static const r24 = 24.0;
+  static const r26 = 26.0;
+  static const r28 = 28.0;
+  static const r30 = 30.0;
+  static const r32 = 32.0;
+  static const r99 = 99.0;
+  static const r999 = 999.0;
+}
+
 class AppTheme {
   static ThemeData dark() {
     const scheme = ColorScheme.dark(
@@ -108,21 +191,21 @@ class AppTheme {
           color: isDark ? AppColors.muted : AppColors.lightMuted,
         ),
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 14,
+          horizontal: AppSpacing.s16,
+          vertical: AppSpacing.s14,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(AppRadii.r18),
           borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(AppRadii.r18),
           borderSide: BorderSide(
             color: isDark ? AppColors.stroke : Colors.black12,
           ),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(AppRadii.r18),
           borderSide: BorderSide(color: scheme.primary, width: 1.2),
         ),
       ),
@@ -135,13 +218,15 @@ class AppTheme {
         behavior: SnackBarBehavior.floating,
         backgroundColor: isDark ? AppColors.snack : AppColors.snackLight,
         contentTextStyle: const TextStyle(color: Colors.white),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.r16),
+        ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           minimumSize: const Size(0, 52),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(AppRadii.r18),
           ),
           textStyle: const TextStyle(fontWeight: FontWeight.w700),
         ),
@@ -150,7 +235,7 @@ class AppTheme {
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(0, 52),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(AppRadii.r18),
           ),
           side: BorderSide(color: isDark ? Colors.white24 : Colors.black12),
         ),
@@ -160,7 +245,9 @@ class AppTheme {
             ? Colors.white.withValues(alpha: 0.06)
             : Colors.black12,
         side: BorderSide(color: isDark ? AppColors.stroke : Colors.black12),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.r14),
+        ),
         labelStyle: TextStyle(
           color: isDark ? AppColors.text : AppColors.lightText,
           fontWeight: FontWeight.w600,
@@ -174,7 +261,9 @@ class AppTheme {
       dialogTheme: DialogThemeData(
         backgroundColor: isDark ? AppColors.surface : Colors.white,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.r28),
+        ),
       ),
     );
   }

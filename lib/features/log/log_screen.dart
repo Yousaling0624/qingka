@@ -39,16 +39,16 @@ class LogScreen extends ConsumerWidget {
                   const Text(
                     '记录',
                     style: TextStyle(
-                      fontSize: 28,
+                      fontSize: AppFontSizes.s28,
                       fontWeight: FontWeight.w800,
                       letterSpacing: -0.8,
                     ),
                   ),
-                  const SizedBox(height: 3),
+                  const SizedBox(height: AppSpacing.s3),
                   Text(
                     isToday ? '今天吃了什么？' : formatDateCn(selectedDay),
                     style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: AppFontSizes.s12,
                       color: AppColors.muted,
                     ),
                   ),
@@ -62,15 +62,15 @@ class LogScreen extends ConsumerWidget {
             ),
           ],
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: AppSpacing.s14),
         _DateStrip(
           selectedDay: selectedDay,
           onSelect: (day) => ref.read(selectedDayProvider.notifier).select(day),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: AppSpacing.s14),
         GlassCard(
-          radius: 26,
-          padding: const EdgeInsets.all(18),
+          radius: AppRadii.r26,
+          padding: const EdgeInsets.all(AppSpacing.s18),
           child: Column(
             children: [
               Row(
@@ -103,7 +103,7 @@ class LogScreen extends ConsumerWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 13),
+              const SizedBox(height: AppSpacing.s13),
               ProgressBar(
                 value: targets == null || targets.calories <= 0
                     ? 0
@@ -114,7 +114,7 @@ class LogScreen extends ConsumerWidget {
             ],
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: AppSpacing.s14),
         Row(
           children: [
             Expanded(
@@ -127,7 +127,7 @@ class LogScreen extends ConsumerWidget {
                 label: const Text('拍照记录'),
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: AppSpacing.s10),
             Expanded(
               child: OutlinedButton.icon(
                 onPressed: () => _addFood(context, selectedDay, mealNow),
@@ -138,7 +138,7 @@ class LogScreen extends ConsumerWidget {
             ),
           ],
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: AppSpacing.s18),
         for (final meal in _mealOrder) ...[
           _MealSection(
             mealType: meal,
@@ -147,7 +147,7 @@ class LogScreen extends ConsumerWidget {
             onEdit: (entry) => _editEntry(context, entry),
             onDelete: (entry) => _deleteEntry(context, ref, entry),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.s12),
         ],
       ],
     );
@@ -222,7 +222,7 @@ class _DateStrip extends StatelessWidget {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: 7,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.s8),
         itemBuilder: (context, index) {
           final date = selectedDay.add(Duration(days: index - 3));
           final selected = isSameDay(date, selectedDay);
@@ -232,12 +232,12 @@ class _DateStrip extends StatelessWidget {
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
               width: 52,
-              padding: const EdgeInsets.symmetric(vertical: 7),
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.s7),
               decoration: BoxDecoration(
                 color: selected
                     ? AppColors.mint.withValues(alpha: 0.14)
                     : Colors.white.withValues(alpha: 0.04),
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(AppRadii.r16),
                 border: Border.all(
                   color: selected
                       ? AppColors.mint.withValues(alpha: 0.45)
@@ -250,20 +250,20 @@ class _DateStrip extends StatelessWidget {
                   Text(
                     _weekday(date),
                     style: TextStyle(
-                      fontSize: 10,
+                      fontSize: AppFontSizes.s10,
                       color: selected ? AppColors.mint : AppColors.muted,
                     ),
                   ),
-                  const SizedBox(height: 3),
+                  const SizedBox(height: AppSpacing.s3),
                   Text(
                     '${date.day}',
                     style: TextStyle(
-                      fontSize: 17,
+                      fontSize: AppFontSizes.s17,
                       fontWeight: FontWeight.w700,
                       color: selected ? AppColors.mint : AppColors.text,
                     ),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: AppSpacing.s2),
                   Container(
                     width: 4,
                     height: 4,
@@ -306,8 +306,13 @@ class _MealSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final total = entries.fold<double>(0, (sum, e) => sum + e.calories);
     return GlassCard(
-      radius: 24,
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      radius: AppRadii.r24,
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.s14,
+        AppSpacing.s12,
+        AppSpacing.s14,
+        AppSpacing.s12,
+      ),
       child: Column(
         children: [
           Row(
@@ -317,7 +322,7 @@ class _MealSection extends StatelessWidget {
                 height: 34,
                 decoration: BoxDecoration(
                   color: AppColors.mint.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(11),
+                  borderRadius: BorderRadius.circular(AppRadii.r11),
                 ),
                 child: Icon(
                   _mealIcon(mealType),
@@ -325,7 +330,7 @@ class _MealSection extends StatelessWidget {
                   color: AppColors.mint,
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: AppSpacing.s10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -333,7 +338,7 @@ class _MealSection extends StatelessWidget {
                     Text(
                       mealTypeLabel(mealType),
                       style: const TextStyle(
-                        fontSize: 14,
+                        fontSize: AppFontSizes.s14,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -342,7 +347,7 @@ class _MealSection extends StatelessWidget {
                           ? '还没有记录'
                           : '${entries.length} 项 · ${total.round()} kcal',
                       style: const TextStyle(
-                        fontSize: 10.5,
+                        fontSize: AppFontSizes.s10_5,
                         color: AppColors.muted,
                       ),
                     ),
@@ -360,7 +365,10 @@ class _MealSection extends StatelessWidget {
           ),
           if (entries.isEmpty)
             const Padding(
-              padding: EdgeInsets.only(top: 4, bottom: 2),
+              padding: EdgeInsets.only(
+                top: AppSpacing.s4,
+                bottom: AppSpacing.s2,
+              ),
               child: Row(
                 children: [
                   SizedBox(width: 44),
@@ -369,10 +377,13 @@ class _MealSection extends StatelessWidget {
                     size: 15,
                     color: AppColors.muted,
                   ),
-                  SizedBox(width: 6),
+                  SizedBox(width: AppSpacing.s6),
                   Text(
                     '点右上角 + 记录这一餐',
-                    style: TextStyle(fontSize: 11, color: AppColors.muted),
+                    style: TextStyle(
+                      fontSize: AppFontSizes.s11,
+                      color: AppColors.muted,
+                    ),
                   ),
                 ],
               ),
@@ -380,16 +391,16 @@ class _MealSection extends StatelessWidget {
           else
             for (final entry in entries)
               Padding(
-                padding: const EdgeInsets.only(top: 8),
+                padding: const EdgeInsets.only(top: AppSpacing.s8),
                 child: Dismissible(
                   key: ValueKey(entry.id),
                   direction: DismissDirection.endToStart,
                   background: Container(
                     alignment: Alignment.centerRight,
-                    padding: const EdgeInsets.only(right: 16),
+                    padding: const EdgeInsets.only(right: AppSpacing.s16),
                     decoration: BoxDecoration(
                       color: AppColors.red.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(AppRadii.r14),
                     ),
                     child: const Icon(
                       Icons.delete_outline_rounded,
@@ -402,12 +413,12 @@ class _MealSection extends StatelessWidget {
                     onTap: () => onEdit(entry),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 11,
-                        vertical: 10,
+                        horizontal: AppSpacing.s11,
+                        vertical: AppSpacing.s10,
                       ),
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.035),
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(AppRadii.r14),
                       ),
                       child: Row(
                         children: [
@@ -420,11 +431,11 @@ class _MealSection extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                    fontSize: 13,
+                                    fontSize: AppFontSizes.s13,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                                const SizedBox(height: 2),
+                                const SizedBox(height: AppSpacing.s2),
                                 Text(
                                   '${formatGrams(entry.grams)} · '
                                   '蛋白 ${entry.proteinG.round()}g · '
@@ -433,18 +444,18 @@ class _MealSection extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                    fontSize: 10,
+                                    fontSize: AppFontSizes.s10,
                                     color: AppColors.muted,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: AppSpacing.s8),
                           Text(
                             '${entry.calories.round()} kcal',
                             style: const TextStyle(
-                              fontSize: 12,
+                              fontSize: AppFontSizes.s12,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -502,31 +513,40 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
       children: [
         const Text(
           '修改份量',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+          style: TextStyle(
+            fontSize: AppFontSizes.s20,
+            fontWeight: FontWeight.w800,
+          ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: AppSpacing.s4),
         Text(
           '${mealTypeLabel(entry.mealType)} · ${formatTime(entry.eatenAt)}',
-          style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+          style: const TextStyle(
+            fontSize: AppFontSizes.s11_5,
+            color: AppColors.muted,
+          ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: AppSpacing.s18),
         Text(
           entry.name,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          style: const TextStyle(
+            fontSize: AppFontSizes.s16,
+            fontWeight: FontWeight.w700,
+          ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.s12),
         TextField(
           controller: _grams,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: const InputDecoration(labelText: '份量', suffixText: 'g'),
           onChanged: (_) => setState(() {}),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: AppSpacing.s16),
         Container(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(AppSpacing.s14),
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: 0.04),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(AppRadii.r16),
           ),
           child: Row(
             children: [
@@ -562,7 +582,7 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
             ],
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: AppSpacing.s18),
         Row(
           children: [
             TextButton.icon(

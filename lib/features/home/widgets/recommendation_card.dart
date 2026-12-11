@@ -22,8 +22,8 @@ class RecommendationCard extends ConsumerWidget {
     final meal = mealTypeForTime(now);
 
     return GlassCard(
-      radius: 28,
-      padding: const EdgeInsets.all(18),
+      radius: AppRadii.r28,
+      padding: const EdgeInsets.all(AppSpacing.s18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -33,7 +33,7 @@ class RecommendationCard extends ConsumerWidget {
                 child: Text(
                   '下一餐 · ${mealTypeLabel(meal)}',
                   style: const TextStyle(
-                    fontSize: 16,
+                    fontSize: AppFontSizes.s16,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -43,7 +43,9 @@ class RecommendationCard extends ConsumerWidget {
                     ref.read(recommendationSeedProvider.notifier).shuffle(),
                 style: TextButton.styleFrom(
                   foregroundColor: AppColors.mint,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.s8,
+                  ),
                   minimumSize: const Size(0, 32),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
@@ -53,7 +55,7 @@ class RecommendationCard extends ConsumerWidget {
             ],
           ),
           if (recs.isLoading) ...[
-            const SizedBox(height: 24),
+            const SizedBox(height: AppSpacing.s24),
             const Center(
               child: SizedBox(
                 width: 22,
@@ -64,12 +66,15 @@ class RecommendationCard extends ConsumerWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: AppSpacing.s24),
           ] else if (recs.hasError) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.s8),
             Text(
               '推荐加载失败：${recs.error}',
-              style: const TextStyle(fontSize: 12, color: AppColors.orange),
+              style: const TextStyle(
+                fontSize: AppFontSizes.s12,
+                color: AppColors.orange,
+              ),
             ),
           ] else if ((recs.value ?? const []).isEmpty) ...[
             EmptyState(
@@ -147,14 +152,20 @@ class RecommendationCard extends ConsumerWidget {
         children: [
           const Text(
             '其他方案',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            style: TextStyle(
+              fontSize: AppFontSizes.s20,
+              fontWeight: FontWeight.w800,
+            ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: AppSpacing.s4),
           const Text(
             '选一组直接记入，或者继续换一换。',
-            style: TextStyle(fontSize: 12, color: AppColors.muted),
+            style: TextStyle(
+              fontSize: AppFontSizes.s12,
+              color: AppColors.muted,
+            ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.s16),
           for (var i = 0; i < recommendations.length; i++) ...[
             _AlternativeTile(
               recommendation: recommendations[i],
@@ -164,9 +175,10 @@ class RecommendationCard extends ConsumerWidget {
                 await _log(context, ref, recommendations[i], meal);
               },
             ),
-            if (i != recommendations.length - 1) const SizedBox(height: 10),
+            if (i != recommendations.length - 1)
+              const SizedBox(height: AppSpacing.s10),
           ],
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.s8),
         ],
       ),
     );
@@ -194,31 +206,34 @@ class _MainRecommendation extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 2),
+        const SizedBox(height: AppSpacing.s2),
         Row(
           children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.s8,
+                vertical: AppSpacing.s3,
+              ),
               decoration: BoxDecoration(
                 color: tagColor.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(99),
+                borderRadius: BorderRadius.circular(AppRadii.r99),
                 border: Border.all(color: tagColor.withValues(alpha: 0.25)),
               ),
               child: Text(
                 recommendation.tag,
                 style: TextStyle(
-                  fontSize: 10,
+                  fontSize: AppFontSizes.s10,
                   fontWeight: FontWeight.w700,
                   color: tagColor,
                 ),
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: AppSpacing.s8),
             Expanded(
               child: Text(
                 recommendation.reason,
                 style: const TextStyle(
-                  fontSize: 11.5,
+                  fontSize: AppFontSizes.s11_5,
                   color: AppColors.muted,
                   height: 1.4,
                 ),
@@ -228,10 +243,10 @@ class _MainRecommendation extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.s12),
         for (final item in recommendation.items)
           Padding(
-            padding: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.only(bottom: AppSpacing.s8),
             child: Row(
               children: [
                 Container(
@@ -242,28 +257,31 @@ class _MainRecommendation extends StatelessWidget {
                     color: tagColor.withValues(alpha: 0.8),
                   ),
                 ),
-                const SizedBox(width: 9),
+                const SizedBox(width: AppSpacing.s9),
                 Expanded(
                   child: Text(
                     item.food.name,
                     style: const TextStyle(
-                      fontSize: 14,
+                      fontSize: AppFontSizes.s14,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
                 Text(
                   formatGrams(item.grams),
-                  style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                  style: const TextStyle(
+                    fontSize: AppFontSizes.s11,
+                    color: AppColors.muted,
+                  ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: AppSpacing.s10),
                 SizedBox(
                   width: 58,
                   child: Text(
                     '${item.calories.round()} kcal',
                     textAlign: TextAlign.right,
                     style: const TextStyle(
-                      fontSize: 11.5,
+                      fontSize: AppFontSizes.s11_5,
                       color: AppColors.muted,
                     ),
                   ),
@@ -271,16 +289,16 @@ class _MainRecommendation extends StatelessWidget {
               ],
             ),
           ),
-        const SizedBox(height: 2),
+        const SizedBox(height: AppSpacing.s2),
         Text(
           '合计 ${recommendation.calories.round()} kcal · 蛋白 ${recommendation.proteinG.round()}g · 脂肪 ${recommendation.fatG.round()}g · 碳水 ${recommendation.carbsG.round()}g',
           style: const TextStyle(
-            fontSize: 11,
+            fontSize: AppFontSizes.s11,
             color: AppColors.muted,
             height: 1.45,
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: AppSpacing.s14),
         Row(
           children: [
             Expanded(
@@ -295,12 +313,12 @@ class _MainRecommendation extends StatelessWidget {
                 label: Text('记入${mealTypeLabel(meal)}'),
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: AppSpacing.s10),
             OutlinedButton(
               onPressed: onAlternatives,
               style: OutlinedButton.styleFrom(
                 minimumSize: const Size(0, 44),
-                padding: const EdgeInsets.symmetric(horizontal: 14),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s14),
               ),
               child: const Text('其他方案'),
             ),
@@ -328,12 +346,12 @@ class _AlternativeTile extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(AppSpacing.s14),
         decoration: BoxDecoration(
           color: (isDark ? Colors.white : Colors.black).withValues(
             alpha: isDark ? 0.045 : 0.035,
           ),
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(AppRadii.r20),
           border: Border.all(
             color: (isDark ? Colors.white : Colors.black).withValues(
               alpha: isDark ? 0.10 : 0.08,
@@ -348,18 +366,18 @@ class _AlternativeTile extends StatelessWidget {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: AppColors.mint.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(AppRadii.r10),
               ),
               child: Text(
                 '${index + 1}',
                 style: const TextStyle(
-                  fontSize: 12,
+                  fontSize: AppFontSizes.s12,
                   fontWeight: FontWeight.w800,
                   color: AppColors.mint,
                 ),
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: AppSpacing.s12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -371,22 +389,22 @@ class _AlternativeTile extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 13,
+                      fontSize: AppFontSizes.s13,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  const SizedBox(height: 3),
+                  const SizedBox(height: AppSpacing.s3),
                   Text(
                     '${recommendation.calories.round()} kcal · 蛋白 ${recommendation.proteinG.round()}g · ${recommendation.tag}',
                     style: const TextStyle(
-                      fontSize: 10.5,
+                      fontSize: AppFontSizes.s10_5,
                       color: AppColors.muted,
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: AppSpacing.s8),
             const Icon(
               Icons.add_circle_outline_rounded,
               size: 21,

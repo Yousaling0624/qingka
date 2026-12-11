@@ -28,20 +28,20 @@ class SettingsScreen extends ConsumerWidget {
         const Text(
           '我的',
           style: TextStyle(
-            fontSize: 28,
+            fontSize: AppFontSizes.s28,
             fontWeight: FontWeight.w800,
             letterSpacing: -0.8,
           ),
         ),
-        const SizedBox(height: 3),
+        const SizedBox(height: AppSpacing.s3),
         const Text(
           '本地优先 · 数据默认只在这台手机上',
-          style: TextStyle(fontSize: 12, color: AppColors.muted),
+          style: TextStyle(fontSize: AppFontSizes.s12, color: AppColors.muted),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: AppSpacing.s16),
         GlassCard(
-          radius: 26,
-          padding: const EdgeInsets.all(18),
+          radius: AppRadii.r26,
+          padding: const EdgeInsets.all(AppSpacing.s18),
           child: Row(
             children: [
               Container(
@@ -49,7 +49,7 @@ class SettingsScreen extends ConsumerWidget {
                 height: 56,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(19),
+                  borderRadius: BorderRadius.circular(AppRadii.r19),
                   gradient: const LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
@@ -66,13 +66,13 @@ class SettingsScreen extends ConsumerWidget {
                 child: const Text(
                   '轻',
                   style: TextStyle(
-                    fontSize: 24,
+                    fontSize: AppFontSizes.s24,
                     fontWeight: FontWeight.w800,
                     color: AppColors.onMint,
                   ),
                 ),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: AppSpacing.s14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -80,17 +80,17 @@ class SettingsScreen extends ConsumerWidget {
                     const Text(
                       '轻卡用户',
                       style: TextStyle(
-                        fontSize: 17,
+                        fontSize: AppFontSizes.s17,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: AppSpacing.s3),
                     Text(
                       profile == null
                           ? '完善资料后开始记录'
                           : '目标 ${profile.goalWeightKg.toStringAsFixed(1)} kg · 每周 ${profile.weeklyRateKg.abs().toStringAsFixed(2)} kg',
                       style: const TextStyle(
-                        fontSize: 11,
+                        fontSize: AppFontSizes.s11,
                         color: AppColors.muted,
                       ),
                     ),
@@ -106,7 +106,7 @@ class SettingsScreen extends ConsumerWidget {
             ],
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: AppSpacing.s18),
         const SectionHeader(title: '目标'),
         SettingsGroup(
           children: [
@@ -120,7 +120,7 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ],
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: AppSpacing.s18),
         const SectionHeader(title: '记录与数据'),
         SettingsGroup(
           children: [
@@ -154,7 +154,7 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ],
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: AppSpacing.s18),
         const SectionHeader(title: '通用'),
         SettingsGroup(
           children: [
@@ -179,7 +179,10 @@ class SettingsScreen extends ConsumerWidget {
               subtitle: '喝水、吃饭和断食窗口提醒',
               trailing: Text(
                 '后续版本',
-                style: TextStyle(fontSize: 10, color: AppColors.muted),
+                style: TextStyle(
+                  fontSize: AppFontSizes.s10,
+                  color: AppColors.muted,
+                ),
               ),
             ),
             SettingsTile(
@@ -197,12 +200,16 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ],
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: AppSpacing.s20),
         const Center(
           child: Text(
             '食物数据来自自建中餐库与公开许可来源\n健康数据优先读取 Health Connect',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 10, color: AppColors.muted, height: 1.6),
+            style: TextStyle(
+              fontSize: AppFontSizes.s10,
+              color: AppColors.muted,
+              height: 1.6,
+            ),
           ),
         ),
       ],
@@ -230,7 +237,7 @@ class SettingsScreen extends ConsumerWidget {
                 color: AppColors.onMint,
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: AppSpacing.s10),
             const Text('轻卡'),
           ],
         ),
@@ -240,20 +247,23 @@ class SettingsScreen extends ConsumerWidget {
           children: [
             Text(
               'v1.0.0',
-              style: TextStyle(fontSize: 12, color: AppColors.muted),
+              style: TextStyle(
+                fontSize: AppFontSizes.s12,
+                color: AppColors.muted,
+              ),
             ),
-            SizedBox(height: 12),
+            SizedBox(height: AppSpacing.s12),
             Text(
               '一个本地优先的每日热量、宏量营养与热量缺口记录工具。',
-              style: TextStyle(fontSize: 13, height: 1.55),
+              style: TextStyle(fontSize: AppFontSizes.s13, height: 1.55),
             ),
-            SizedBox(height: 12),
+            SizedBox(height: AppSpacing.s12),
             Text(
               '食物库：自建中餐菜品与 USDA / 台湾食药署等公开许可来源整理。\n'
               '健康数据：Health Connect（步数、活动热量）。\n'
               'AI 识别：可配置任意 OpenAI 兼容的视觉模型。',
               style: TextStyle(
-                fontSize: 11,
+                fontSize: AppFontSizes.s11,
                 color: AppColors.muted,
                 height: 1.6,
               ),

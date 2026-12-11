@@ -65,7 +65,12 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.s16,
+                  AppSpacing.s8,
+                  AppSpacing.s16,
+                  AppSpacing.s4,
+                ),
                 child: Row(
                   children: [
                     GlassIconButton(
@@ -73,12 +78,12 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
                       tooltip: '返回',
                       onTap: () => context.pop(),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: AppSpacing.s12),
                     const Expanded(
                       child: Text(
                         '健康数据',
                         style: TextStyle(
-                          fontSize: 21,
+                          fontSize: AppFontSizes.s21,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
@@ -88,11 +93,16 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
               ),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 32),
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.s20,
+                    AppSpacing.s10,
+                    AppSpacing.s20,
+                    AppSpacing.s32,
+                  ),
                   children: [
                     GlassCard(
-                      radius: 24,
-                      padding: const EdgeInsets.all(16),
+                      radius: AppRadii.r24,
+                      padding: const EdgeInsets.all(AppSpacing.s16),
                       child: Row(
                         children: [
                           const Icon(
@@ -100,7 +110,7 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
                             size: 21,
                             color: AppColors.orange,
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: AppSpacing.s12),
                           const Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -108,15 +118,15 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
                                 Text(
                                   '使用演示数据',
                                   style: TextStyle(
-                                    fontSize: 14,
+                                    fontSize: AppFontSizes.s14,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
-                                SizedBox(height: 2),
+                                SizedBox(height: AppSpacing.s2),
                                 Text(
                                   '模拟器或还没接 Health Connect 时使用',
                                   style: TextStyle(
-                                    fontSize: 10.5,
+                                    fontSize: AppFontSizes.s10_5,
                                     color: AppColors.muted,
                                   ),
                                 ),
@@ -131,10 +141,10 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: AppSpacing.s14),
                     GlassCard(
-                      radius: 24,
-                      padding: const EdgeInsets.all(18),
+                      radius: AppRadii.r24,
+                      padding: const EdgeInsets.all(AppSpacing.s18),
                       child: healthAsync.when(
                         loading: () => const SizedBox(
                           height: 100,
@@ -148,7 +158,7 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
                         error: (error, _) => Text(
                           '读取失败：$error',
                           style: const TextStyle(
-                            fontSize: 12,
+                            fontSize: AppFontSizes.s12,
                             color: AppColors.orange,
                           ),
                         ),
@@ -160,7 +170,7 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
                                 const Text(
                                   '今日消耗',
                                   style: TextStyle(
-                                    fontSize: 14,
+                                    fontSize: AppFontSizes.s14,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
@@ -171,7 +181,7 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 14),
+                            const SizedBox(height: AppSpacing.s14),
                             Row(
                               children: [
                                 Expanded(
@@ -192,11 +202,11 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
                               ],
                             ),
                             if (health.updatedAt != null) ...[
-                              const SizedBox(height: 12),
+                              const SizedBox(height: AppSpacing.s12),
                               Text(
                                 '更新于 ${formatDateTime(health.updatedAt!)}',
                                 style: const TextStyle(
-                                  fontSize: 10,
+                                  fontSize: AppFontSizes.s10,
                                   color: AppColors.muted,
                                 ),
                               ),
@@ -205,7 +215,7 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: AppSpacing.s12),
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton.icon(
@@ -222,34 +232,34 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
                         label: Text(_syncing ? '同步中…' : '立即同步'),
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: AppSpacing.s16),
                     const GlassCard(
-                      radius: 20,
-                      padding: EdgeInsets.all(15),
+                      radius: AppRadii.r20,
+                      padding: EdgeInsets.all(AppSpacing.s15),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             '数据路径',
                             style: TextStyle(
-                              fontSize: 13,
+                              fontSize: AppFontSizes.s13,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
-                          SizedBox(height: 8),
+                          SizedBox(height: AppSpacing.s8),
                           Text(
                             '一加 13T 不能直接读取华为运动健康的数据。当前可行路径是：GT4 → Gadgetbridge → Health Connect（步数、活动热量）。后续会评估用 root 读取华为健康本地库。',
                             style: TextStyle(
-                              fontSize: 10.5,
+                              fontSize: AppFontSizes.s10_5,
                               color: AppColors.muted,
                               height: 1.6,
                             ),
                           ),
-                          SizedBox(height: 8),
+                          SizedBox(height: AppSpacing.s8),
                           Text(
                             'Health Connect 首次使用会请求读取权限；未安装、未授权或读取失败时，会自动回退到演示/缓存数据，并在首页标明来源。',
                             style: TextStyle(
-                              fontSize: 10.5,
+                              fontSize: AppFontSizes.s10_5,
                               color: AppColors.muted,
                               height: 1.6,
                             ),
@@ -258,11 +268,11 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
                       ),
                     ),
                     if (!demo) ...[
-                      const SizedBox(height: 12),
+                      const SizedBox(height: AppSpacing.s12),
                       const GlassCard(
-                        radius: 20,
+                        radius: AppRadii.r20,
                         tint: AppColors.orange,
-                        padding: EdgeInsets.all(15),
+                        padding: EdgeInsets.all(AppSpacing.s15),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -271,12 +281,12 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
                               size: 17,
                               color: AppColors.orange,
                             ),
-                            SizedBox(width: 9),
+                            SizedBox(width: AppSpacing.s9),
                             Expanded(
                               child: Text(
                                 '已关闭演示数据。如果 Health Connect 没有数据，首页会显示“演示数据（健康数据不可用）”，不会假装是真实消耗。',
                                 style: TextStyle(
-                                  fontSize: 10.5,
+                                  fontSize: AppFontSizes.s10_5,
                                   color: AppColors.muted,
                                   height: 1.55,
                                 ),
@@ -308,16 +318,19 @@ class _SourcePill extends StatelessWidget {
     final demo = source.contains('演示') || source.contains('估算');
     final color = demo ? AppColors.orange : AppColors.mint;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.s8,
+        vertical: AppSpacing.s4,
+      ),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(99),
+        borderRadius: BorderRadius.circular(AppRadii.r99),
         border: Border.all(color: color.withValues(alpha: 0.22)),
       ),
       child: Text(
         stale ? '缓存 · $source' : source,
         style: TextStyle(
-          fontSize: 9.5,
+          fontSize: AppFontSizes.s9_5,
           fontWeight: FontWeight.w600,
           color: color,
         ),

@@ -132,7 +132,12 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.s16,
+                  AppSpacing.s8,
+                  AppSpacing.s16,
+                  AppSpacing.s4,
+                ),
                 child: Row(
                   children: [
                     GlassIconButton(
@@ -140,12 +145,12 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
                       tooltip: '返回',
                       onTap: () => context.pop(),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: AppSpacing.s12),
                     const Expanded(
                       child: Text(
                         '自定义食物',
                         style: TextStyle(
-                          fontSize: 21,
+                          fontSize: AppFontSizes.s21,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
@@ -154,7 +159,9 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
                       onPressed: _saving ? null : _save,
                       style: FilledButton.styleFrom(
                         minimumSize: const Size(0, 38),
-                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.s18,
+                        ),
                       ),
                       child: _saving
                           ? const SizedBox(
@@ -169,11 +176,16 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
               ),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 32),
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.s20,
+                    AppSpacing.s10,
+                    AppSpacing.s20,
+                    AppSpacing.s32,
+                  ),
                   children: [
                     GlassCard(
-                      radius: 24,
-                      padding: const EdgeInsets.all(16),
+                      radius: AppRadii.r24,
+                      padding: const EdgeInsets.all(AppSpacing.s16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -185,7 +197,7 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
                               hintText: '例如：妈妈做的番茄炒蛋',
                             ),
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: AppSpacing.s12),
                           DropdownButtonFormField<String>(
                             initialValue: _category,
                             decoration: const InputDecoration(labelText: '分类'),
@@ -203,7 +215,7 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
                               }
                             },
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: AppSpacing.s12),
                           Row(
                             children: [
                               Expanded(
@@ -213,7 +225,7 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
                                   'kcal / 100g',
                                 ),
                               ),
-                              const SizedBox(width: 10),
+                              const SizedBox(width: AppSpacing.s10),
                               Expanded(
                                 child: _numberField(
                                   _protein,
@@ -223,44 +235,44 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: AppSpacing.s12),
                           Row(
                             children: [
                               Expanded(
                                 child: _numberField(_fat, '脂肪', 'g / 100g'),
                               ),
-                              const SizedBox(width: 10),
+                              const SizedBox(width: AppSpacing.s10),
                               Expanded(
                                 child: _numberField(_carbs, '碳水', 'g / 100g'),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: AppSpacing.s12),
                           _numberField(_sodium, '钠', 'mg / 100g'),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: AppSpacing.s14),
                     GlassCard(
-                      radius: 24,
-                      padding: const EdgeInsets.all(16),
+                      radius: AppRadii.r24,
+                      padding: const EdgeInsets.all(AppSpacing.s16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
                             '默认份量',
                             style: TextStyle(
-                              fontSize: 14,
+                              fontSize: AppFontSizes.s14,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
-                          const SizedBox(height: 10),
+                          const SizedBox(height: AppSpacing.s10),
                           Row(
                             children: [
                               Expanded(
                                 child: _numberField(_portionGrams, '克数', 'g'),
                               ),
-                              const SizedBox(width: 10),
+                              const SizedBox(width: AppSpacing.s10),
                               Expanded(
                                 child: TextField(
                                   controller: _portionLabel,
@@ -272,11 +284,11 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: AppSpacing.s8),
                           const Text(
                             '添加时会默认使用这个份量，仍然可以临时修改。',
                             style: TextStyle(
-                              fontSize: 10.5,
+                              fontSize: AppFontSizes.s10_5,
                               color: AppColors.muted,
                               height: 1.5,
                             ),

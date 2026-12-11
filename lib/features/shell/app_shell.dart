@@ -51,12 +51,15 @@ class _AppShellState extends ConsumerState<AppShell> {
         ),
         bottomNavigationBar: SafeArea(
           top: false,
-          minimum: const EdgeInsets.only(bottom: 10),
+          minimum: const EdgeInsets.only(bottom: AppSpacing.s10),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s16),
             child: GlassCard(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-              radius: 30,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.s6,
+                vertical: AppSpacing.s6,
+              ),
+              radius: AppRadii.r30,
               blur: 24,
               child: Row(
                 children: [
@@ -73,7 +76,9 @@ class _AppShellState extends ConsumerState<AppShell> {
                     onTap: () => setState(() => _index = 1),
                   ),
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.s5,
+                    ),
                     child: Semantics(
                       button: true,
                       label: '拍照记录',
@@ -83,7 +88,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                           width: 54,
                           height: 54,
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(19),
+                            borderRadius: BorderRadius.circular(AppRadii.r19),
                             gradient: const LinearGradient(
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
@@ -151,22 +156,22 @@ class _NavItem extends StatelessWidget {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOut,
-          padding: const EdgeInsets.symmetric(vertical: 6),
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.s6),
           decoration: BoxDecoration(
             color: selected
                 ? AppColors.mint.withValues(alpha: 0.10)
                 : Colors.transparent,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(AppRadii.r16),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(icon, size: 21, color: color),
-              const SizedBox(height: 2),
+              const SizedBox(height: AppSpacing.s2),
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 10,
+                  fontSize: AppFontSizes.s10,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   color: color,
                 ),
