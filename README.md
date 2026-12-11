@@ -2,6 +2,12 @@
 
 本地优先的 Android 减脂记录 App。Flutter + Riverpod + Drift，深色液态玻璃界面，中文单语言。
 
+## 文档与工程准则
+
+- [CONTRIBUTING.md](CONTRIBUTING.md)：分支、提交、质量门禁、测试、安全与 PR 准则
+- [CLAUDE.md](CLAUDE.md)：目录结构、Riverpod/Drift 约定、常用命令、硬规则
+- [scope.md](scope.md)：v1 产品范围与已定决策
+
 ## v1 已实现
 
 - 首页大号「今日热量缺口」：基础代谢 + 活动消耗 − 摄入；显示数据来源/缓存状态。
@@ -15,6 +21,30 @@
 - 设置：资料、目标、AI、健康数据、轻断食、备份与恢复、降低透明效果、清空数据。
 - 备份：导出普通 JSON（不含 API Key），可从 JSON 恢复。
 - 日界线 00:00；跨零点自动切换「今天」。
+
+## AI 识别 API Key 配置
+
+拍照识别使用 OpenAI 兼容的 `/chat/completions` 视觉模型。Key 不需要、也不应该写进源码或配置文件：
+
+1. 打开 App，进入「我的 → AI 识别」。
+2. 选择预设，或填写 Base URL 和模型名。默认是 DashScope 兼容端点 `https://dashscope.aliyuncs.com/compatible-mode/v1`、模型 `qwen3-vl-plus`。
+3. 填写 API Key，点「测试配置」，确认成功后再保存。
+4. 没有 Key、关闭 AI 或识别失败时，拍照流程会回退到演示结果或手动记录，不阻塞使用。
+
+Key 通过 `flutter_secure_storage` 存进 Android 安全存储（key 名 `ai.apiKey`），不会写入 SQLite、源码或备份 JSON。本项目不使用 `.env` 注入 AI Key。
+
+## 目录结构
+
+- `lib/core/db/`：Drift 表、`AppDatabase` 与生成代码
+- `lib/core/models/`：领域模型、设置 Key、断食与 AI 结果模型
+- `lib/core/services/`：AI 识别、备份、健康数据、下一餐推荐
+- `lib/core/theme/`：颜色/主题 token 与玻璃组件
+- `lib/core/utils/`：营养计算、日期与格式化
+- `lib/core/widgets/`：公共 UI 组件
+- `lib/core/providers.dart`：Riverpod Provider 集中注册
+- `lib/core/router.dart`：go_router 路由表
+- `lib/features/`：`home`、`log`、`onboarding`、`settings`、`shell`、`trends`
+- `test/`：与 `lib/` 对应的单元测试和关键页面 widget 测试
 
 ## 构建（Windows 工具链）
 
@@ -39,18 +69,28 @@ C:\dev-toolchain\sdk\platform-tools\adb.exe -s emulator-5554 install -r build\ap
 C:\dev-toolchain\sdk\platform-tools\adb.exe -s emulator-5554 shell am start -n com.yousa.qingka/.MainActivity
 ```
 
-## 开发
+## 开发与测试
 
 ```bat
+C:\dev-toolchain\flutter\bin\flutter.bat pub get
 C:\dev-toolchain\flutter\bin\flutter.bat analyze
 C:\dev-toolchain\flutter\bin\flutter.bat test
+C:\dev-toolchain\flutter\bin\flutter.bat test --coverage
 C:\dev-toolchain\flutter\bin\flutter.bat run -d emulator-5554
 ```
+
+格式化（`dart.bat` 在 Windows 侧缺少 git 时可能报错，可直接调用 SDK）：
+
+```bat
+C:\dev-toolchain\flutter\bin\cache\dart-sdk\bin\dart.exe format .
+```
+
+提交前必须通过 `flutter analyze` 和 `flutter test`。CI 配置加入后会重复执行格式检查、静态分析和测试覆盖率检查。
 
 Drift 代码生成（改了 `tables.dart` 后）：
 
 ```bat
-C:\dev-toolchain\flutter\bin\flutter.bat pub run build_runner build --delete-conflicting-outputs
+C:\dev-toolchain\flutter\bin\cache\dart-sdk\bin\dart.exe run build_runner build --delete-conflicting-outputs
 ```
 
 ## 已知边界（v1）
