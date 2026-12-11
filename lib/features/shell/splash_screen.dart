@@ -40,14 +40,14 @@ class SplashScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 22),
-              GradientText(
+              const GradientText(
                 '轻卡',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 40,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 2,
                 ),
-                colors: const [AppColors.mint, AppColors.orange],
+                colors: [AppColors.mint, AppColors.orange],
               ),
               const SizedBox(height: 8),
               Text(
