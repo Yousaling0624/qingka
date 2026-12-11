@@ -29,8 +29,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
-      apk_filename: ${{ steps.package.outputs.apk_filename }}
-      artifact_name: ${{ steps.package.outputs.artifact_name }}
       version_name: ${{ steps.package.outputs.version_name }}
       size_bytes: ${{ steps.package.outputs.size_bytes }}
       size_human: ${{ steps.package.outputs.size_human }}
@@ -443,12 +441,14 @@ jobs:
       - name: Download APK artifact
         uses: actions/download-artifact@v4
         with:
-          name: ${{ needs.build.outputs.artifact_name }}
+          # Do not use build-job outputs here: the alias secret is "qingka",
+          # so GitHub masks any cross-job output containing that substring.
+          pattern: 'qingka-*'
           path: dist
+          merge-multiple: true
 
       - name: Prepare release notes
         env:
-          APK_NAME: ${{ needs.build.outputs.apk_filename }}
           SIZE_HUMAN: ${{ needs.build.outputs.size_human }}
           APK_SHA256: ${{ needs.build.outputs.sha256 }}
           VERSION_NAME: ${{ needs.build.outputs.version_name }}
@@ -463,6 +463,15 @@ jobs:
           IS_TAG: ${{ github.ref_type == 'tag' }}
         run: |
           set -euo pipefail
+          APK_PATH=$(find dist -maxdepth 3 -type f -name '*.apk' -print -quit)
+          if [[ -z "$APK_PATH" ]]; then
+            echo "No APK found under dist" >&2
+            find dist -maxdepth 3 -type f >&2
+            exit 1
+          fi
+          APK_NAME=$(basename "$APK_PATH")
+          echo "APK_NAME=$APK_NAME" >> "$GITHUB_ENV"
+          echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
           REPO_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           RUN_URL="$REPO_URL/actions/runs/$GITHUB_RUN_ID"
           COMMIT_URL="$REPO_URL/commit/$GITHUB_SHA"
@@ -502,8 +511,6 @@ jobs:
 
       - name: Publish latest pre-release (main)
         if: github.ref == 'refs/heads/main'
-        env:
-          APK_NAME: ${{ needs.build.outputs.apk_filename }}
         run: |
           set -euo pipefail
           if gh release view latest > /dev/null 2>&1; then
@@ -511,7 +518,7 @@ jobs:
           else
             gh release create latest --prerelease --title "轻卡 latest" --notes-file release-notes.md --target "$GITHUB_SHA"
           fi
-          gh release upload latest "dist/$APK_NAME" --clobber
+          gh release upload latest "$APK_PATH" --clobber
 
           # 只保留最新的 APK，避免 latest Release 里堆满历史文件。
           gh release view latest --json assets --jq '.assets[].name' | while IFS= read -r asset; do
@@ -522,8 +529,6 @@ jobs:
 
       - name: Publish tag release
         if: startsWith(github.ref, 'refs/tags/')
-        env:
-          APK_NAME: ${{ needs.build.outputs.apk_filename }}
         run: |
           set -euo pipefail
           TAG_NAME="$GITHUB_REF_NAME"
@@ -532,7 +537,7 @@ jobs:
           else
             gh release create "$TAG_NAME" --verify-tag --title "轻卡 $TAG_NAME" --notes-file release-notes.md
           fi
-          gh release upload "$TAG_NAME" "dist/$APK_NAME" --clobber
+          gh release upload "$TAG_NAME" "$APK_PATH" --clobber
 
           gh release view "$TAG_NAME" --json assets --jq '.assets[].name' | while IFS= read -r asset; do
             if [[ "$asset" == *.apk && "$asset" != "$APK_NAME" ]]; then
@@ -541,8 +546,6 @@ jobs:
           done
 
       - name: Write release summary
-        env:
-          APK_NAME: ${{ needs.build.outputs.apk_filename }}
         run: |
           set -euo pipefail
           REPO_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
