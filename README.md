@@ -28,7 +28,7 @@
 拍照识别使用 OpenAI 兼容的 `/chat/completions` 视觉模型。Key 不需要、也不应该写进源码或配置文件：
 
 1. 打开 App，进入「我的 → AI 识别」。
-2. 选择预设，或填写 Base URL 和模型名。默认是 DashScope 兼容端点 `https://dashscope.aliyuncs.com/compatible-mode/v1`、模型 `qwen3-vl-plus`。
+2. 选择预设，或填写 Base URL 和模型名。默认是 DashScope 兼容端点 `https://dashscope.aliyuncs.com/compatible-mode/v1`、模型 `qwen3-vl-plus`。Base URL 必须使用 `https://`（App 已禁用明文流量）。
 3. 填写 API Key，点「测试配置」，确认成功后再保存。
 4. 没有 Key、关闭 AI 或识别失败时，拍照流程会回退到演示结果或手动记录，不阻塞使用。
 
@@ -103,7 +103,7 @@ C:\dev-toolchain\flutter\bin\flutter.bat run -d emulator-5554
 C:\dev-toolchain\flutter\bin\cache\dart-sdk\bin\dart.exe format .
 ```
 
-提交前必须通过 `flutter analyze` 和 `flutter test`。CI 会对每次 push / PR 执行同样的静态分析与测试，全部通过后才构建 APK。
+提交前必须通过 `dart format --set-exit-if-changed .`、`flutter analyze` 和 `flutter test`。CI 会对每次 push / PR 执行同样的格式检查、静态分析与覆盖率测试，全部通过后才构建 APK。
 
 Drift 代码生成（改了 `tables.dart` 后）：
 

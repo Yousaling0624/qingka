@@ -55,8 +55,20 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
         int.tryParse(_dailyLimit.text.trim()) ?? AiConfig.defaults.dailyLimit,
   );
 
+  bool _isHttpsUrl(String value) {
+    final uri = Uri.tryParse(value);
+    return uri != null &&
+        uri.scheme.toLowerCase() == 'https' &&
+        uri.host.isNotEmpty;
+  }
+
   Future<void> _test() async {
     if (_testing) return;
+    final config = _currentConfig();
+    if (config.baseUrl.isNotEmpty && !_isHttpsUrl(config.baseUrl)) {
+      showAppSnack(context, 'Base URL 必须使用 https://', error: true);
+      return;
+    }
     setState(() => _testing = true);
     try {
       await ref.read(aiServiceProvider).testConnection(_currentConfig());
@@ -78,6 +90,10 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     final config = _currentConfig();
     if (config.enabled && (config.baseUrl.isEmpty || config.model.isEmpty)) {
       showAppSnack(context, '请填写 Base URL 和模型名', error: true);
+      return;
+    }
+    if (config.baseUrl.isNotEmpty && !_isHttpsUrl(config.baseUrl)) {
+      showAppSnack(context, 'Base URL 必须使用 https://', error: true);
       return;
     }
     if (config.dailyLimit < 1 || config.dailyLimit > 200) {
