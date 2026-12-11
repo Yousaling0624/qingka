@@ -149,11 +149,11 @@ class TrendsScreen extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  Row(
+                  const Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       _LegendDot(color: AppColors.mint, label: '体重'),
-                      const SizedBox(width: 16),
+                      SizedBox(width: 16),
                       _LegendDot(color: AppColors.orange, label: '目标'),
                     ],
                   ),
@@ -193,9 +193,9 @@ class TrendsScreen extends ConsumerWidget {
                       : _DeficitChart(summaries: summaries),
                 ),
                 const SizedBox(height: 8),
-                Row(
+                const Row(
                   mainAxisAlignment: MainAxisAlignment.center,
-                  children: const [
+                  children: [
                     _LegendDot(color: AppColors.mint, label: '缺口'),
                     SizedBox(width: 14),
                     _LegendDot(color: AppColors.orange, label: '盈余'),

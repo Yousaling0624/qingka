@@ -378,11 +378,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          GlassCard(
+          const GlassCard(
             radius: 20,
             tint: AppColors.mint,
-            padding: const EdgeInsets.all(16),
-            child: const Row(
+            padding: EdgeInsets.all(16),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Icon(Icons.auto_awesome_rounded,
@@ -601,10 +601,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             ),
           ),
           const SizedBox(height: 14),
-          GlassCard(
+          const GlassCard(
             radius: 22,
-            padding: const EdgeInsets.all(18),
-            child: const Row(
+            padding: EdgeInsets.all(18),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Icon(Icons.camera_alt_rounded, size: 20, color: AppColors.orange),
