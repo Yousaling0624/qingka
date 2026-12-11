@@ -63,26 +63,29 @@ class _WeightHeader extends StatelessWidget {
         Text(
           current.toStringAsFixed(1),
           style: const TextStyle(
-            fontSize: 38,
+            fontSize: AppFontSizes.s38,
             height: 1,
             fontWeight: FontWeight.w800,
             letterSpacing: -1.5,
           ),
         ),
         const Padding(
-          padding: EdgeInsets.only(left: 4, bottom: 3),
+          padding: EdgeInsets.only(left: AppSpacing.s4, bottom: AppSpacing.s3),
           child: Text(
             'kg',
-            style: TextStyle(fontSize: 11, color: AppColors.muted),
+            style: TextStyle(
+              fontSize: AppFontSizes.s11,
+              color: AppColors.muted,
+            ),
           ),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: AppSpacing.s12),
         Padding(
-          padding: const EdgeInsets.only(bottom: 3),
+          padding: const EdgeInsets.only(bottom: AppSpacing.s3),
           child: Text(
             '较首次 ${change > 0 ? '+' : ''}${change.toStringAsFixed(1)} kg',
             style: TextStyle(
-              fontSize: 11,
+              fontSize: AppFontSizes.s11,
               color: change <= 0 ? AppColors.mint : AppColors.orange,
             ),
           ),
@@ -90,10 +93,13 @@ class _WeightHeader extends StatelessWidget {
         const Spacer(),
         if (goal != null)
           Padding(
-            padding: const EdgeInsets.only(bottom: 3),
+            padding: const EdgeInsets.only(bottom: AppSpacing.s3),
             child: Text(
               '目标 ${goal.toStringAsFixed(1)} kg',
-              style: const TextStyle(fontSize: 11, color: AppColors.muted),
+              style: const TextStyle(
+                fontSize: AppFontSizes.s11,
+                color: AppColors.muted,
+              ),
             ),
           ),
       ],
@@ -140,7 +146,7 @@ class _WeightChart extends StatelessWidget {
           ];
 
     return Padding(
-      padding: const EdgeInsets.only(right: 4),
+      padding: const EdgeInsets.only(right: AppSpacing.s4),
       child: LineChart(
         LineChartData(
           minX: 0,
@@ -175,7 +181,10 @@ class _WeightChart extends StatelessWidget {
                   space: 6,
                   child: Text(
                     value.round().toString(),
-                    style: const TextStyle(fontSize: 9, color: AppColors.muted),
+                    style: const TextStyle(
+                      fontSize: AppFontSizes.s9,
+                      color: AppColors.muted,
+                    ),
                   ),
                 ),
               ),
@@ -201,7 +210,7 @@ class _WeightChart extends StatelessWidget {
                     child: Text(
                       formatShortDate(weights[index].loggedAt),
                       style: const TextStyle(
-                        fontSize: 9,
+                        fontSize: AppFontSizes.s9,
                         color: AppColors.muted,
                       ),
                     ),
@@ -219,7 +228,7 @@ class _WeightChart extends StatelessWidget {
                     '${spot.y.toStringAsFixed(1)} kg',
                     const TextStyle(
                       color: AppColors.text,
-                      fontSize: 11,
+                      fontSize: AppFontSizes.s11,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -238,7 +247,7 @@ class _WeightChart extends StatelessWidget {
                 show: true,
                 getDotPainter: (spot, percent, barData, index) =>
                     FlDotCirclePainter(
-                      radius: 3,
+                      radius: AppRadii.r3,
                       color: AppColors.mint,
                       strokeWidth: 0,
                     ),
@@ -327,7 +336,10 @@ class _DeficitChart extends StatelessWidget {
                 space: 6,
                 child: Text(
                   value.round().toString(),
-                  style: const TextStyle(fontSize: 9, color: AppColors.muted),
+                  style: const TextStyle(
+                    fontSize: AppFontSizes.s9,
+                    color: AppColors.muted,
+                  ),
                 ),
               ),
             ),
@@ -350,7 +362,10 @@ class _DeficitChart extends StatelessWidget {
                   space: 6,
                   child: Text(
                     formatShortDate(summaries[index].day),
-                    style: const TextStyle(fontSize: 9, color: AppColors.muted),
+                    style: const TextStyle(
+                      fontSize: AppFontSizes.s9,
+                      color: AppColors.muted,
+                    ),
                   ),
                 );
               },
@@ -369,7 +384,7 @@ class _DeficitChart extends StatelessWidget {
                 label,
                 const TextStyle(
                   color: AppColors.text,
-                  fontSize: 10,
+                  fontSize: AppFontSizes.s10,
                   fontWeight: FontWeight.w600,
                 ),
               );
@@ -389,7 +404,7 @@ class _DeficitChart extends StatelessWidget {
                       ? AppColors.mint
                       : AppColors.orange,
                   width: 8,
-                  borderRadius: BorderRadius.circular(4),
+                  borderRadius: BorderRadius.circular(AppRadii.r4),
                 ),
               ],
             ),
@@ -415,10 +430,13 @@ class _LegendDot extends StatelessWidget {
           height: 6,
           decoration: BoxDecoration(shape: BoxShape.circle, color: color),
         ),
-        const SizedBox(width: 5),
+        const SizedBox(width: AppSpacing.s5),
         Text(
           label,
-          style: const TextStyle(fontSize: 9.5, color: AppColors.muted),
+          style: const TextStyle(
+            fontSize: AppFontSizes.s9_5,
+            color: AppColors.muted,
+          ),
         ),
       ],
     );

@@ -33,12 +33,12 @@ class _ChoiceCard extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(vertical: 18),
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.s18),
         decoration: BoxDecoration(
           color: selected
               ? AppColors.mint.withValues(alpha: 0.12)
               : Colors.white.withValues(alpha: 0.045),
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(AppRadii.r20),
           border: Border.all(
             color: selected
                 ? AppColors.mint.withValues(alpha: 0.6)
@@ -52,11 +52,11 @@ class _ChoiceCard extends StatelessWidget {
               size: 28,
               color: selected ? AppColors.mint : AppColors.muted,
             ),
-            const SizedBox(height: 7),
+            const SizedBox(height: AppSpacing.s7),
             Text(
               title,
               style: TextStyle(
-                fontSize: 14,
+                fontSize: AppFontSizes.s14,
                 fontWeight: FontWeight.w700,
                 color: selected ? AppColors.mint : AppColors.text,
               ),
@@ -85,12 +85,15 @@ class _ActivityOption extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.s16,
+          vertical: AppSpacing.s13,
+        ),
         decoration: BoxDecoration(
           color: selected
               ? AppColors.mint.withValues(alpha: 0.10)
               : Colors.white.withValues(alpha: 0.04),
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(AppRadii.r20),
           border: Border.all(
             color: selected
                 ? AppColors.mint.withValues(alpha: 0.5)
@@ -106,7 +109,7 @@ class _ActivityOption extends StatelessWidget {
                 color: (selected ? AppColors.mint : AppColors.muted).withValues(
                   alpha: 0.12,
                 ),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(AppRadii.r12),
               ),
               child: Icon(
                 data.icon,
@@ -114,7 +117,7 @@ class _ActivityOption extends StatelessWidget {
                 color: selected ? AppColors.mint : AppColors.muted,
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: AppSpacing.s12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -122,16 +125,16 @@ class _ActivityOption extends StatelessWidget {
                   Text(
                     data.title,
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: AppFontSizes.s14,
                       fontWeight: FontWeight.w700,
                       color: selected ? AppColors.mint : AppColors.text,
                     ),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: AppSpacing.s2),
                   Text(
                     data.subtitle,
                     style: const TextStyle(
-                      fontSize: 11,
+                      fontSize: AppFontSizes.s11,
                       color: AppColors.muted,
                     ),
                   ),
@@ -171,7 +174,7 @@ class _SwitchRow extends StatelessWidget {
     return Row(
       children: [
         Icon(icon, size: 21, color: AppColors.mint),
-        const SizedBox(width: 12),
+        const SizedBox(width: AppSpacing.s12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -179,15 +182,15 @@ class _SwitchRow extends StatelessWidget {
               Text(
                 title,
                 style: const TextStyle(
-                  fontSize: 14,
+                  fontSize: AppFontSizes.s14,
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              const SizedBox(height: 3),
+              const SizedBox(height: AppSpacing.s3),
               Text(
                 subtitle,
                 style: const TextStyle(
-                  fontSize: 11,
+                  fontSize: AppFontSizes.s11,
                   color: AppColors.muted,
                   height: 1.45,
                 ),

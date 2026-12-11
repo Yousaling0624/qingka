@@ -3,24 +3,33 @@ part of '../onboarding_screen.dart';
 extension on _OnboardingScreenState {
   Widget _stepOne(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.s24,
+        AppSpacing.s20,
+        AppSpacing.s24,
+        AppSpacing.s24,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
             '先认识一下你',
             style: TextStyle(
-              fontSize: 30,
+              fontSize: AppFontSizes.s30,
               fontWeight: FontWeight.w800,
               letterSpacing: -0.8,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.s8),
           const Text(
             '只需要几十秒。所有数据默认只保存在这台手机上。',
-            style: TextStyle(fontSize: 13, color: AppColors.muted, height: 1.5),
+            style: TextStyle(
+              fontSize: AppFontSizes.s13,
+              color: AppColors.muted,
+              height: 1.5,
+            ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: AppSpacing.s24),
           Row(
             children: [
               Expanded(
@@ -31,7 +40,7 @@ extension on _OnboardingScreenState {
                   onTap: () => rebuild(() => _sex = 'male'),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: AppSpacing.s12),
               Expanded(
                 child: _ChoiceCard(
                   icon: Icons.female_rounded,
@@ -42,10 +51,10 @@ extension on _OnboardingScreenState {
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.s16),
           GlassCard(
-            radius: 24,
-            padding: const EdgeInsets.all(18),
+            radius: AppRadii.r24,
+            padding: const EdgeInsets.all(AppSpacing.s18),
             child: Column(
               children: [
                 Row(
@@ -61,7 +70,7 @@ extension on _OnboardingScreenState {
                         onChanged: (_) => rebuild(() {}),
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: AppSpacing.s12),
                     Expanded(
                       child: TextField(
                         controller: _heightController,
@@ -77,7 +86,7 @@ extension on _OnboardingScreenState {
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: AppSpacing.s14),
                 Row(
                   children: [
                     Expanded(
@@ -93,7 +102,7 @@ extension on _OnboardingScreenState {
                         onChanged: (_) => rebuild(() {}),
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: AppSpacing.s12),
                     Expanded(
                       child: TextField(
                         controller: _goalController,
@@ -112,11 +121,11 @@ extension on _OnboardingScreenState {
               ],
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.s16),
           const GlassCard(
-            radius: 20,
+            radius: AppRadii.r20,
             tint: AppColors.mint,
-            padding: EdgeInsets.all(16),
+            padding: EdgeInsets.all(AppSpacing.s16),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -125,12 +134,12 @@ extension on _OnboardingScreenState {
                   size: 18,
                   color: AppColors.mint,
                 ),
-                SizedBox(width: 10),
+                SizedBox(width: AppSpacing.s10),
                 Expanded(
                   child: Text(
                     '基础代谢用 Mifflin-St Jeor 公式估算。后续记录真实体重和活动量后，目标会更贴近你。',
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: AppFontSizes.s12,
                       color: AppColors.muted,
                       height: 1.55,
                     ),
@@ -147,36 +156,45 @@ extension on _OnboardingScreenState {
   Widget _stepTwo(BuildContext context) {
     final preview = _preview;
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.s24,
+        AppSpacing.s20,
+        AppSpacing.s24,
+        AppSpacing.s24,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
             '你平时动得多吗？',
             style: TextStyle(
-              fontSize: 30,
+              fontSize: AppFontSizes.s30,
               fontWeight: FontWeight.w800,
               letterSpacing: -0.8,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.s8),
           const Text(
             '活动量只用于估算日常消耗，之后会优先读取手机健康数据。',
-            style: TextStyle(fontSize: 13, color: AppColors.muted, height: 1.5),
+            style: TextStyle(
+              fontSize: AppFontSizes.s13,
+              color: AppColors.muted,
+              height: 1.5,
+            ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: AppSpacing.s20),
           for (final option in _activities) ...[
             _ActivityOption(
               data: option,
               selected: _activity == option.key,
               onTap: () => rebuild(() => _activity = option.key),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: AppSpacing.s10),
           ],
-          const SizedBox(height: 6),
+          const SizedBox(height: AppSpacing.s6),
           GlassCard(
-            radius: 24,
-            padding: const EdgeInsets.all(18),
+            radius: AppRadii.r24,
+            padding: const EdgeInsets.all(AppSpacing.s18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -185,7 +203,7 @@ extension on _OnboardingScreenState {
                     const Text(
                       '减重速度',
                       style: TextStyle(
-                        fontSize: 14,
+                        fontSize: AppFontSizes.s14,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -193,7 +211,7 @@ extension on _OnboardingScreenState {
                     Text(
                       '${_weeklyRate.toStringAsFixed(2)} kg / 周',
                       style: const TextStyle(
-                        fontSize: 13,
+                        fontSize: AppFontSizes.s13,
                         color: AppColors.mint,
                         fontWeight: FontWeight.w700,
                       ),
@@ -213,7 +231,7 @@ extension on _OnboardingScreenState {
                 const Text(
                   '建议每周 0.25–0.75 kg。太快容易掉肌肉，也不容易坚持。',
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: AppFontSizes.s11,
                     color: AppColors.muted,
                     height: 1.5,
                   ),
@@ -221,22 +239,25 @@ extension on _OnboardingScreenState {
               ],
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: AppSpacing.s14),
           GlassCard(
-            radius: 24,
+            radius: AppRadii.r24,
             tint: AppColors.mint,
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.all(AppSpacing.s20),
             child: Column(
               children: [
                 const Text(
                   '预计每日热量目标',
-                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                  style: TextStyle(
+                    fontSize: AppFontSizes.s12,
+                    color: AppColors.muted,
+                  ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: AppSpacing.s4),
                 Text(
                   '${preview.calories}',
                   style: const TextStyle(
-                    fontSize: 46,
+                    fontSize: AppFontSizes.s46,
                     fontWeight: FontWeight.w800,
                     letterSpacing: -2,
                     color: AppColors.mint,
@@ -244,9 +265,12 @@ extension on _OnboardingScreenState {
                 ),
                 const Text(
                   'kcal / 天',
-                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                  style: TextStyle(
+                    fontSize: AppFontSizes.s12,
+                    color: AppColors.muted,
+                  ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: AppSpacing.s14),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
@@ -270,12 +294,12 @@ extension on _OnboardingScreenState {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpacing.s12),
                 Text(
                   '按活动量 ${_activityLabel(_activity)}、每周 ${_weeklyRate.abs().toStringAsFixed(2)} kg 估算；不会低于基础代谢和安全下限。',
                   textAlign: TextAlign.center,
                   style: const TextStyle(
-                    fontSize: 10.5,
+                    fontSize: AppFontSizes.s10_5,
                     color: AppColors.muted,
                     height: 1.5,
                   ),
@@ -290,27 +314,35 @@ extension on _OnboardingScreenState {
 
   Widget _stepThree(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.s24,
+        AppSpacing.s20,
+        AppSpacing.s24,
+        AppSpacing.s24,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
             '最后两件事',
             style: TextStyle(
-              fontSize: 30,
+              fontSize: AppFontSizes.s30,
               fontWeight: FontWeight.w800,
               letterSpacing: -0.8,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.s8),
           const Text(
             '之后都可以在「我的」里修改。',
-            style: TextStyle(fontSize: 13, color: AppColors.muted),
+            style: TextStyle(
+              fontSize: AppFontSizes.s13,
+              color: AppColors.muted,
+            ),
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: AppSpacing.s22),
           GlassCard(
-            radius: 24,
-            padding: const EdgeInsets.all(18),
+            radius: AppRadii.r24,
+            padding: const EdgeInsets.all(AppSpacing.s18),
             child: Column(
               children: [
                 _SwitchRow(
@@ -331,10 +363,10 @@ extension on _OnboardingScreenState {
               ],
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: AppSpacing.s14),
           const GlassCard(
-            radius: 22,
-            padding: EdgeInsets.all(18),
+            radius: AppRadii.r22,
+            padding: EdgeInsets.all(AppSpacing.s18),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -343,7 +375,7 @@ extension on _OnboardingScreenState {
                   size: 20,
                   color: AppColors.orange,
                 ),
-                SizedBox(width: 12),
+                SizedBox(width: AppSpacing.s12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -351,15 +383,15 @@ extension on _OnboardingScreenState {
                       Text(
                         '拍照识别先用演示结果',
                         style: TextStyle(
-                          fontSize: 14,
+                          fontSize: AppFontSizes.s14,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      SizedBox(height: 4),
+                      SizedBox(height: AppSpacing.s4),
                       Text(
                         '在「我的 → AI 识别」里填入 API Key 后，会用 Qwen3-VL-Plus 识别真实照片。识别结果可以逐项修正。',
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: AppFontSizes.s11_5,
                           color: AppColors.muted,
                           height: 1.55,
                         ),
@@ -370,11 +402,14 @@ extension on _OnboardingScreenState {
               ],
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.s16),
           const Center(
             child: Text(
               '本地优先 · 记录只存在你的设备上',
-              style: TextStyle(fontSize: 11, color: AppColors.muted),
+              style: TextStyle(
+                fontSize: AppFontSizes.s11,
+                color: AppColors.muted,
+              ),
             ),
           ),
         ],

@@ -33,10 +33,10 @@ class _AiItemCard extends StatelessWidget {
       );
     }
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(AppSpacing.s14),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.045),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(AppRadii.r20),
         border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
       ),
       child: Column(
@@ -48,31 +48,34 @@ class _AiItemCard extends StatelessWidget {
                 child: Text(
                   item.name,
                   style: const TextStyle(
-                    fontSize: 15,
+                    fontSize: AppFontSizes.s15,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.s7,
+                  vertical: AppSpacing.s3,
+                ),
                 decoration: BoxDecoration(
                   color: confidenceColor.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(99),
+                  borderRadius: BorderRadius.circular(AppRadii.r99),
                 ),
                 child: Text(
                   '置信度 $confidenceLabel',
                   style: TextStyle(
-                    fontSize: 9.5,
+                    fontSize: AppFontSizes.s9_5,
                     fontWeight: FontWeight.w600,
                     color: confidenceColor,
                   ),
                 ),
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: AppSpacing.s4),
               GestureDetector(
                 onTap: onRemove,
                 child: const Padding(
-                  padding: EdgeInsets.all(4),
+                  padding: EdgeInsets.all(AppSpacing.s4),
                   child: Icon(
                     Icons.close_rounded,
                     size: 17,
@@ -82,19 +85,19 @@ class _AiItemCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.s8),
           Row(
             children: [
               GestureDetector(
                 onTap: onEditGrams,
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 5,
+                    horizontal: AppSpacing.s9,
+                    vertical: AppSpacing.s5,
                   ),
                   decoration: BoxDecoration(
                     color: AppColors.mint.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(9),
+                    borderRadius: BorderRadius.circular(AppRadii.r9),
                     border: Border.all(
                       color: AppColors.mint.withValues(alpha: 0.18),
                     ),
@@ -105,12 +108,12 @@ class _AiItemCard extends StatelessWidget {
                       Text(
                         formatGrams(item.grams),
                         style: const TextStyle(
-                          fontSize: 11.5,
+                          fontSize: AppFontSizes.s11_5,
                           fontWeight: FontWeight.w600,
                           color: AppColors.mint,
                         ),
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: AppSpacing.s4),
                       const Icon(
                         Icons.edit_rounded,
                         size: 12,
@@ -120,34 +123,40 @@ class _AiItemCard extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: AppSpacing.s10),
               Text(
                 '${item.calories.round()} kcal',
                 style: const TextStyle(
-                  fontSize: 12,
+                  fontSize: AppFontSizes.s12,
                   fontWeight: FontWeight.w700,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: AppSpacing.s6),
           Text(
             '蛋白 ${item.proteinG.round()}g · 脂肪 ${item.fatG.round()}g · 碳水 ${item.carbsG.round()}g',
-            style: const TextStyle(fontSize: 9.5, color: AppColors.muted),
+            style: const TextStyle(
+              fontSize: AppFontSizes.s9_5,
+              color: AppColors.muted,
+            ),
           ),
           if (ranges.isNotEmpty) ...[
-            const SizedBox(height: 7),
+            const SizedBox(height: AppSpacing.s7),
             Text(
               ranges.join(' · '),
-              style: const TextStyle(fontSize: 10, color: AppColors.muted),
+              style: const TextStyle(
+                fontSize: AppFontSizes.s10,
+                color: AppColors.muted,
+              ),
             ),
           ],
           if (item.assumptions.isNotEmpty) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: AppSpacing.s4),
             Text(
               '假设：${item.assumptions.join('；')}',
               style: const TextStyle(
-                fontSize: 10,
+                fontSize: AppFontSizes.s10,
                 color: AppColors.muted,
                 height: 1.4,
               ),
@@ -273,7 +282,7 @@ class _ManualItemDialogState extends State<_ManualItemDialog> {
               autofocus: true,
               decoration: const InputDecoration(labelText: '食物名称'),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: AppSpacing.s10),
             Row(
               children: [
                 Expanded(
@@ -288,7 +297,7 @@ class _ManualItemDialogState extends State<_ManualItemDialog> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: AppSpacing.s10),
                 Expanded(
                   child: TextField(
                     controller: _calories,
@@ -303,7 +312,7 @@ class _ManualItemDialogState extends State<_ManualItemDialog> {
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: AppSpacing.s10),
             Row(
               children: [
                 Expanded(
@@ -318,7 +327,7 @@ class _ManualItemDialogState extends State<_ManualItemDialog> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: AppSpacing.s10),
                 Expanded(
                   child: TextField(
                     controller: _fat,
@@ -333,7 +342,7 @@ class _ManualItemDialogState extends State<_ManualItemDialog> {
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: AppSpacing.s10),
             TextField(
               controller: _carbs,
               keyboardType: const TextInputType.numberWithOptions(
@@ -345,10 +354,13 @@ class _ManualItemDialogState extends State<_ManualItemDialog> {
               ),
             ),
             if (_error != null) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpacing.s8),
               Text(
                 _error!,
-                style: const TextStyle(fontSize: 11, color: AppColors.red),
+                style: const TextStyle(
+                  fontSize: AppFontSizes.s11,
+                  color: AppColors.red,
+                ),
               ),
             ],
           ],

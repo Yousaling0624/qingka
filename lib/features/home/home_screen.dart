@@ -75,7 +75,7 @@ class HomeScreen extends ConsumerWidget {
         padding: pagePadding,
         children: [
           _TopBar(now: now, dayCount: dayCount < 1 ? 1 : dayCount),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.s16),
           _HeroCard(
             bmr: bmr,
             activeCalories: health.activeCalories,
@@ -87,16 +87,16 @@ class HomeScreen extends ConsumerWidget {
             health: health,
             loading: healthAsync.isLoading,
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: AppSpacing.s14),
           if (targets != null)
             _MacroCard(totals: totals, targets: targets)
           else
             const _NoTargetsCard(),
-          const SizedBox(height: 14),
+          const SizedBox(height: AppSpacing.s14),
           const RecommendationCard(),
-          const SizedBox(height: 14),
+          const SizedBox(height: AppSpacing.s14),
           _FastingCard(plan: plan, status: fasting, now: now),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.s16),
           Row(
             children: [
               Expanded(
@@ -108,7 +108,7 @@ class HomeScreen extends ConsumerWidget {
                   label: const Text('拍照记录'),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: AppSpacing.s10),
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: () => context.push(
@@ -120,7 +120,7 @@ class HomeScreen extends ConsumerWidget {
               ),
             ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: AppSpacing.s18),
           _TodayEntriesCard(entries: entries, onOpenLog: onOpenLog),
         ],
       ),

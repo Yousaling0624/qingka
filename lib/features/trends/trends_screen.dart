@@ -52,20 +52,23 @@ class TrendsScreen extends ConsumerWidget {
           const Text(
             '趋势',
             style: TextStyle(
-              fontSize: 28,
+              fontSize: AppFontSizes.s28,
               fontWeight: FontWeight.w800,
               letterSpacing: -0.8,
             ),
           ),
-          const SizedBox(height: 3),
+          const SizedBox(height: AppSpacing.s3),
           const Text(
             '近 14 天 · 缺口为正表示在减脂区间',
-            style: TextStyle(fontSize: 12, color: AppColors.muted),
+            style: TextStyle(
+              fontSize: AppFontSizes.s12,
+              color: AppColors.muted,
+            ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.s16),
           GlassCard(
-            radius: 26,
-            padding: const EdgeInsets.all(18),
+            radius: AppRadii.r26,
+            padding: const EdgeInsets.all(AppSpacing.s18),
             child: Row(
               children: [
                 Expanded(
@@ -99,10 +102,10 @@ class TrendsScreen extends ConsumerWidget {
               ],
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: AppSpacing.s14),
           GlassCard(
-            radius: 26,
-            padding: const EdgeInsets.all(18),
+            radius: AppRadii.r26,
+            padding: const EdgeInsets.all(AppSpacing.s18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -111,7 +114,7 @@ class TrendsScreen extends ConsumerWidget {
                     const Text(
                       '体重趋势',
                       style: TextStyle(
-                        fontSize: 16,
+                        fontSize: AppFontSizes.s16,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -122,7 +125,9 @@ class TrendsScreen extends ConsumerWidget {
                       style: TextButton.styleFrom(
                         foregroundColor: AppColors.mint,
                         minimumSize: const Size(0, 32),
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.s8,
+                        ),
                       ),
                       child: const Text('记录体重'),
                     ),
@@ -142,7 +147,7 @@ class TrendsScreen extends ConsumerWidget {
                   )
                 else ...[
                   _WeightHeader(weights: weights, profile: profile),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: AppSpacing.s12),
                   SizedBox(
                     height: 200,
                     child: _WeightChart(
@@ -150,12 +155,12 @@ class TrendsScreen extends ConsumerWidget {
                       goalWeight: profile?.goalWeightKg,
                     ),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: AppSpacing.s6),
                   const Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       _LegendDot(color: AppColors.mint, label: '体重'),
-                      SizedBox(width: 16),
+                      SizedBox(width: AppSpacing.s16),
                       _LegendDot(color: AppColors.orange, label: '目标'),
                     ],
                   ),
@@ -163,23 +168,29 @@ class TrendsScreen extends ConsumerWidget {
               ],
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: AppSpacing.s14),
           GlassCard(
-            radius: 26,
-            padding: const EdgeInsets.all(18),
+            radius: AppRadii.r26,
+            padding: const EdgeInsets.all(AppSpacing.s18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
                   '每日热量缺口',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  style: TextStyle(
+                    fontSize: AppFontSizes.s16,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: AppSpacing.s3),
                 const Text(
                   '柱子向上是缺口，向下是盈余；灰色表示没有记录。',
-                  style: TextStyle(fontSize: 10.5, color: AppColors.muted),
+                  style: TextStyle(
+                    fontSize: AppFontSizes.s10_5,
+                    color: AppColors.muted,
+                  ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: AppSpacing.s14),
                 SizedBox(
                   height: 190,
                   child: summaries.isEmpty
@@ -191,14 +202,14 @@ class TrendsScreen extends ConsumerWidget {
                         )
                       : _DeficitChart(summaries: summaries),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: AppSpacing.s8),
                 const Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     _LegendDot(color: AppColors.mint, label: '缺口'),
-                    SizedBox(width: 14),
+                    SizedBox(width: AppSpacing.s14),
                     _LegendDot(color: AppColors.orange, label: '盈余'),
-                    SizedBox(width: 14),
+                    SizedBox(width: AppSpacing.s14),
                     _LegendDot(color: Colors.white24, label: '未记录'),
                   ],
                 ),

@@ -172,7 +172,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.s24,
+                  AppSpacing.s12,
+                  AppSpacing.s24,
+                  AppSpacing.s4,
+                ),
                 child: Row(
                   children: [
                     Container(
@@ -190,11 +195,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         color: AppColors.onMint,
                       ),
                     ),
-                    const SizedBox(width: 9),
+                    const SizedBox(width: AppSpacing.s9),
                     const Text(
                       '轻卡',
                       style: TextStyle(
-                        fontSize: 18,
+                        fontSize: AppFontSizes.s18,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 1,
                       ),
@@ -203,14 +208,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     for (var i = 0; i < 3; i++)
                       AnimatedContainer(
                         duration: const Duration(milliseconds: 220),
-                        margin: const EdgeInsets.only(left: 6),
+                        margin: const EdgeInsets.only(left: AppSpacing.s6),
                         width: i == _step ? 22 : 7,
                         height: 7,
                         decoration: BoxDecoration(
                           color: i <= _step
                               ? AppColors.mint
                               : Colors.white.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(99),
+                          borderRadius: BorderRadius.circular(AppRadii.r99),
                         ),
                       ),
                   ],
@@ -228,7 +233,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.s20,
+                  AppSpacing.s8,
+                  AppSpacing.s20,
+                  AppSpacing.s16,
+                ),
                 child: Row(
                   children: [
                     if (_step > 0) ...[
@@ -238,7 +248,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           child: const Text('上一步'),
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: AppSpacing.s12),
                     ],
                     Expanded(
                       flex: _step > 0 ? 2 : 1,
