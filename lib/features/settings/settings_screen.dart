@@ -68,7 +68,7 @@ class SettingsScreen extends ConsumerWidget {
                   style: TextStyle(
                     fontSize: 24,
                     fontWeight: FontWeight.w800,
-                    color: Color(0xFF04241A),
+                    color: AppColors.onMint,
                   ),
                 ),
               ),
@@ -227,7 +227,7 @@ class SettingsScreen extends ConsumerWidget {
               child: const Icon(
                 Icons.eco_rounded,
                 size: 21,
-                color: Color(0xFF04241A),
+                color: AppColors.onMint,
               ),
             ),
             const SizedBox(width: 10),

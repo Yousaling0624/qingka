@@ -333,12 +333,12 @@ class _FoodRow extends StatelessWidget {
 
   Color _categoryColor(String category) => switch (category) {
     '主食' => AppColors.orange,
-    '肉蛋' => const Color(0xFFFF8FA3),
-    '水产' => const Color(0xFF7FB2FF),
+    '肉蛋' => AppColors.pink,
+    '水产' => AppColors.blue,
     '蔬菜' => AppColors.mint,
-    '水果' => const Color(0xFFFFD166),
-    '豆奶' => const Color(0xFFB8A1FF),
-    '汤粥' => const Color(0xFF9ED8FF),
+    '水果' => AppColors.yellow,
+    '豆奶' => AppColors.purple,
+    '汤粥' => AppColors.sky,
     _ => AppColors.mint,
   };
 }

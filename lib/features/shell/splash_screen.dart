@@ -36,7 +36,7 @@ class SplashScreen extends StatelessWidget {
                 child: const Icon(
                   Icons.eco_rounded,
                   size: 44,
-                  color: Color(0xFF04241A),
+                  color: AppColors.onMint,
                 ),
               ),
               const SizedBox(height: 22),
@@ -65,7 +65,7 @@ class SplashScreen extends StatelessWidget {
                   borderRadius: BorderRadius.circular(99),
                   child: const LinearProgressIndicator(
                     minHeight: 3,
-                    backgroundColor: Color(0x22FFFFFF),
+                    backgroundColor: AppColors.stroke,
                     valueColor: AlwaysStoppedAnimation<Color>(AppColors.mint),
                   ),
                 ),

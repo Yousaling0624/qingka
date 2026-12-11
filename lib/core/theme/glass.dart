@@ -25,11 +25,11 @@ class AppBackground extends StatelessWidget {
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
               colors: isDark
-                  ? const [AppColors.bg, AppColors.bg2, Color(0xFF07110D)]
+                  ? const [AppColors.bg, AppColors.bg2, AppColors.bg3]
                   : const [
                       AppColors.lightBg,
-                      Color(0xFFEAF4EF),
-                      Color(0xFFF7F3EC),
+                      AppColors.lightBg2,
+                      AppColors.lightBg3,
                     ],
             ),
           ),
@@ -54,8 +54,7 @@ class AppBackground extends StatelessWidget {
           bottom: -160,
           right: -80,
           child: _Glow(
-            color: const Color(0xFF4C7BFF)
-                .withValues(alpha: isDark ? 0.10 : 0.08),
+            color: AppColors.focus.withValues(alpha: isDark ? 0.10 : 0.08),
             size: 360,
           ),
         ),
@@ -295,7 +294,7 @@ class GlassSheet extends StatelessWidget {
             padding: padding,
             decoration: BoxDecoration(
               color: isDark
-                  ? const Color(0xFF0D1613).withValues(alpha: 0.88)
+                  ? AppColors.sheet.withValues(alpha: 0.88)
                   : Colors.white.withValues(alpha: 0.92),
               borderRadius: const BorderRadius.vertical(
                 top: Radius.circular(32),

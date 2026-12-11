@@ -266,7 +266,7 @@ extension on _OnboardingScreenState {
                       label: '碳水',
                       value: preview.macros.carbsG.round().toString(),
                       unit: 'g',
-                      color: const Color(0xFF7FB2FF),
+                      color: AppColors.blue,
                     ),
                   ],
                 ),
