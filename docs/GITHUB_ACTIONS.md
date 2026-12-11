@@ -9,7 +9,7 @@
 | 触发 | 行为 |
 |---|---|
 | push 任意分支 | 格式检查 → `flutter analyze` → `flutter test --coverage` → 构建 release APK → 上传 artifact（保留 14 天） |
-| pull_request | 同上；额外并行构建一个 debug APK artifact（保留 7 天）；fork 拿不到 Secrets，release APK 自动回退 debug 签名 |
+| pull_request | 同上；正式构建通过后再额外构建一个 debug APK artifact（保留 7 天）；fork 拿不到 Secrets，release APK 自动回退 debug 签名 |
 | push 到 `main` | 额外创建 / 更新名为 `latest` 的 pre-release，附最新 APK |
 | push `v*` tag（如 `v1.0.0`） | 额外创建正式 Release，附 APK |
 | 手动触发（workflow_dispatch） | 只构建并上传 artifact，不发 Release |
@@ -19,8 +19,9 @@
 - **质量门禁**：`dart format --set-exit-if-changed .`、`analyze`、`test --coverage`
   任一失败，都不会开始构建。格式检查使用 Flutter 内置 Dart，与本地
   `dart format .` 一致。
-- **PR 调试包**：PR 会额外构建 debug APK artifact，仅用于评审安装验证，不进入
-  Release，也不影响正式构建的签名与 versionCode。
+- **PR 调试包**：PR 在正式 build job 通过后，会额外构建 debug APK artifact，仅用于
+  评审安装验证，不进入 Release，也不影响正式构建的签名与 versionCode。debug job
+  依赖 build job，所以 analyze / test 失败时它也不会执行。
 - **并发取消**：同一分支 / PR 有新推送时，自动取消仍在运行的旧构建。
 - **APK 命名**：`qingka-<分支或tag>-<7位commit>-<run编号>.apk`，例如
   `qingka-main-c197ca5-42.apk`。
@@ -355,7 +356,8 @@ git check-ignore -v android/key.properties android/upload-keystore.jks
 
 - [ ] Actions 中能看到 `Build APK` workflow，push / PR / 手动触发都能启动。
 - [ ] 格式检查、analyze 或 test 失败时，Build 步骤不执行。
-- [ ] PR 运行中额外出现 `PR 调试 APK` job，并上传 `qingka-debug-pr<编号>-<run>` artifact。
+- [ ] PR 运行中，正式构建成功后会额外出现 `PR 调试 APK` job，并上传
+      `qingka-debug-pr<编号>-<run>` artifact。
 - [ ] 构建成功后，运行页面 Summary 显示 APK 文件名、大小、commit、下载说明。
 - [ ] artifact 名称形如 `qingka-<ref>-<sha>-<run>`，保留 14 天。
 - [ ] 配置 Secrets 后，Summary 的“签名”显示 `release keystore`；未配置时显示 debug 警告。
