@@ -289,7 +289,7 @@ class _MainRecommendation extends StatelessWidget {
                 style: FilledButton.styleFrom(
                   minimumSize: const Size(0, 44),
                   backgroundColor: AppColors.mint,
-                  foregroundColor: const Color(0xFF04241A),
+                  foregroundColor: AppColors.onMint,
                 ),
                 icon: const Icon(Icons.add_rounded, size: 18),
                 label: Text('记入${mealTypeLabel(meal)}'),

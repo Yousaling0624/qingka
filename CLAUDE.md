@@ -122,7 +122,7 @@ C:\dev-toolchain\flutter\bin\flutter.bat build apk --debug
 
 ## 已知技术债（不要当成新代码范本）
 
-- 部分页面仍有硬编码颜色/字号；主题 token 化尚未完成。
+- 颜色已统一走 `AppColors`；部分页面仍有硬编码字号/间距/圆角，完整 token 化需先确定设计 scale。
 - `home_screen.dart`、`photo_flow_screen.dart`、`onboarding_screen.dart`、`trends_screen.dart` 等文件较大，UI 与持久化耦合。
 - 没有 repository / use-case 层，部分 widget 直接调用 `AppDatabase`。
 - 备份导入先清库再开事务，存在失败丢数据风险。

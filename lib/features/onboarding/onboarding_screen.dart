@@ -187,7 +187,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       child: const Icon(
                         Icons.eco_rounded,
                         size: 19,
-                        color: Color(0xFF04241A),
+                        color: AppColors.onMint,
                       ),
                     ),
                     const SizedBox(width: 9),
@@ -250,7 +250,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                 height: 20,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2.2,
-                                  color: Color(0xFF04241A),
+                                  color: AppColors.onMint,
                                 ),
                               )
                             : Text(_step == 2 ? '开始使用' : '下一步'),
