@@ -99,7 +99,9 @@ class HomeScreen extends ConsumerWidget {
             children: [
               Expanded(
                 child: FilledButton.icon(
-                  onPressed: () => context.push('/photo?meal=$meal'),
+                  onPressed: () => context.push(
+                    '/photo?meal=$meal&day=${Uri.encodeComponent(startOfDay(now).toIso8601String())}',
+                  ),
                   icon: const Icon(Icons.camera_alt_rounded, size: 19),
                   label: const Text('拍照记录'),
                 ),
@@ -107,12 +109,9 @@ class HomeScreen extends ConsumerWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: () {
-                    final day = Uri.encodeComponent(
-                      startOfDay(now).toIso8601String(),
-                    );
-                    context.push('/add-food?meal=$meal&day=$day');
-                  },
+                  onPressed: () => context.push(
+                    '/add-food?meal=$meal&day=${Uri.encodeComponent(startOfDay(now).toIso8601String())}',
+                  ),
                   icon: const Icon(Icons.edit_rounded, size: 18),
                   label: const Text('手动添加'),
                 ),

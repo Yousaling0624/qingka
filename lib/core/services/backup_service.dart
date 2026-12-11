@@ -51,31 +51,16 @@ class BackupService {
   Future<void> importFromJson(String content) async {
     final payload = BackupCodec.decode(content);
 
-    await db.clearAllData();
-    await db.transaction(() async {
-      await db.into(db.profiles).insert(payload.profiles.first.copyWith(id: 1));
-      for (final row in payload.targets) {
-        await db.into(db.targets).insert(row);
-      }
-      for (final row in payload.foods) {
-        await db.into(db.foods).insert(row);
-      }
-      for (final row in payload.entries) {
-        await db.into(db.mealEntries).insert(row);
-      }
-      for (final row in payload.weights) {
-        await db.into(db.weightLogs).insert(row);
-      }
-      for (final row in payload.health) {
-        await db.into(db.healthSamples).insert(row);
-      }
-      for (final row in payload.settings) {
-        await db.into(db.appSettings).insert(row);
-      }
-      for (final row in payload.fasting) {
-        await db.into(db.fastingSessions).insert(row);
-      }
-    });
+    await db.replaceAllData(
+      profile: payload.profiles.first,
+      targetRows: payload.targets,
+      foodRows: payload.foods,
+      entryRows: payload.entries,
+      weightRows: payload.weights,
+      healthRows: payload.health,
+      settingRows: payload.settings,
+      fastingRows: payload.fasting,
+    );
     if (payload.foods.isEmpty) {
       await db.seedIfNeeded();
     }

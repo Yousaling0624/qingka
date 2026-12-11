@@ -133,24 +133,28 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
     try {
       final db = ref.read(databaseProvider);
       final eatenAt = _eatenAt;
-      for (final item in _items) {
-        await db.addMealEntry(
-          MealEntriesCompanion.insert(
-            id: const Uuid().v4(),
-            eatenAt: eatenAt,
-            mealType: _meal,
-            name: item.name,
-            grams: item.grams,
-            calories: item.calories,
-            proteinG: item.proteinG,
-            fatG: item.fatG,
-            carbsG: item.carbsG,
-            sodiumMg: item.sodiumMg,
-            photoPath: Value(_imagePath),
-            aiConfidence: Value(item.confidence),
-          ),
-        );
-      }
+      // One transaction for the whole batch: a failure while saving item N
+      // must not leave items 1..N-1 behind as half a meal.
+      await db.transaction(() async {
+        for (final item in _items) {
+          await db.addMealEntry(
+            MealEntriesCompanion.insert(
+              id: const Uuid().v4(),
+              eatenAt: eatenAt,
+              mealType: _meal,
+              name: item.name,
+              grams: item.grams,
+              calories: item.calories,
+              proteinG: item.proteinG,
+              fatG: item.fatG,
+              carbsG: item.carbsG,
+              sodiumMg: item.sodiumMg,
+              photoPath: Value(_imagePath),
+              aiConfidence: Value(item.confidence),
+            ),
+          );
+        }
+      });
       if (!mounted) return;
       Navigator.of(context).pop();
       messenger.showSnackBar(
@@ -329,7 +333,12 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
                   ),
                 const SizedBox(height: 8),
                 TextButton(
-                  onPressed: () => context.push('/add-food?meal=$_meal'),
+                  onPressed: () {
+                    final day = Uri.encodeComponent(
+                      widget.day.toIso8601String(),
+                    );
+                    context.push('/add-food?meal=$_meal&day=$day');
+                  },
                   child: const Text('先手动添加'),
                 ),
               ],

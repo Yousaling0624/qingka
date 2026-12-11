@@ -290,16 +290,33 @@ class FastingPlan {
   }
 
   bool isEatingWindow(DateTime now) {
-    final start = windowStart(now);
-    final end = windowEnd(now);
-    if (now.isBefore(start)) return false;
-    return now.isBefore(end);
+    final todayStart = windowStart(now);
+    final todayEnd = windowEnd(now);
+    if (!now.isBefore(todayStart)) return now.isBefore(todayEnd);
+    // Windows that cross midnight (endHour <= startHour) are still open in
+    // the early hours of the next day, so check yesterday's window too.
+    final yesterday = now.subtract(const Duration(days: 1));
+    final previousStart = windowStart(yesterday);
+    final previousEnd = windowEnd(yesterday);
+    return !now.isBefore(previousStart) && now.isBefore(previousEnd);
   }
 
   FastingStatus status(DateTime now) {
     final todayStart = windowStart(now);
     final todayEnd = windowEnd(now);
     if (now.isBefore(todayStart)) {
+      final yesterday = now.subtract(const Duration(days: 1));
+      final previousStart = windowStart(yesterday);
+      final previousEnd = windowEnd(yesterday);
+      if (!now.isBefore(previousStart) && now.isBefore(previousEnd)) {
+        return FastingStatus(
+          isEatingWindow: true,
+          target: previousEnd,
+          windowStart: previousStart,
+          windowEnd: previousEnd,
+          label: '进食窗口',
+        );
+      }
       return FastingStatus(
         isEatingWindow: false,
         target: todayStart,

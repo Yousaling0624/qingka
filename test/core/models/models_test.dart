@@ -34,6 +34,44 @@ void main() {
       },
     );
 
+    test('overnight eating window stays open after midnight', () {
+      const overnight = FastingPlan(
+        enabled: true,
+        startHour: 20,
+        endHour: 4,
+        protocol: '20:4',
+      );
+      final now = DateTime(2026, 1, 2, 2);
+
+      expect(overnight.isEatingWindow(now), isTrue);
+      final status = overnight.status(now);
+      expect(status.isEatingWindow, isTrue);
+      expect(status.label, '进食窗口');
+      expect(status.windowStart, DateTime(2026, 1, 1, 20));
+      expect(status.windowEnd, DateTime(2026, 1, 2, 4));
+      expect(status.target, DateTime(2026, 1, 2, 4));
+      expect(status.remaining(now), const Duration(hours: 2));
+      expect(status.progress(now), closeTo(0.75, 1e-9));
+    });
+
+    test('overnight window closes at its end and reopens in the evening', () {
+      const overnight = FastingPlan(
+        enabled: true,
+        startHour: 20,
+        endHour: 4,
+        protocol: '20:4',
+      );
+
+      expect(overnight.isEatingWindow(DateTime(2026, 1, 2, 4)), isFalse);
+      expect(overnight.isEatingWindow(DateTime(2026, 1, 2, 19)), isFalse);
+      expect(overnight.isEatingWindow(DateTime(2026, 1, 2, 21)), isTrue);
+
+      final status = overnight.status(DateTime(2026, 1, 2, 5));
+      expect(status.isEatingWindow, isFalse);
+      expect(status.label, '断食中');
+      expect(status.target, DateTime(2026, 1, 2, 20));
+    });
+
     test('status before the eating window targets the start', () {
       final now = DateTime(2026, 1, 1, 9);
       final status = plan.status(now);
