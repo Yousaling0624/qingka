@@ -1,0 +1,192 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:qingka/core/services/backup_codec.dart';
+
+import '../../support/fixtures.dart';
+
+void main() {
+  BackupPayload fullPayload() {
+    return BackupPayload(
+      profiles: [makeProfile()],
+      targets: [makeTarget()],
+      foods: [makeFood()],
+      entries: [makeMealEntry()],
+      weights: [makeWeightLog()],
+      health: [makeHealthSample()],
+      settings: [makeSetting(key: 'ai.model', value: 'qwen3-vl-plus')],
+      fasting: [makeFastingSession()],
+    );
+  }
+
+  Map<String, dynamic> encodeFull(BackupPayload payload, DateTime exportedAt) {
+    return BackupCodec.encode(
+      profiles: payload.profiles,
+      targets: payload.targets,
+      foods: payload.foods,
+      entries: payload.entries,
+      weights: payload.weights,
+      health: payload.health,
+      settings: payload.settings,
+      fasting: payload.fasting,
+      exportedAt: exportedAt,
+    );
+  }
+
+  test('encode writes the public document header and all collections', () {
+    final exportedAt = DateTime.utc(2026, 1, 2, 3, 4, 5);
+    final data = encodeFull(fullPayload(), exportedAt);
+
+    expect(data['app'], 'qingka');
+    expect(data['version'], 1);
+    expect(data['exportedAt'], exportedAt.toIso8601String());
+    expect(data['profile'], isA<List<dynamic>>());
+    expect(data['targets'], isA<List<dynamic>>());
+    expect(data['foods'], isA<List<dynamic>>());
+    expect(data['mealEntries'], isA<List<dynamic>>());
+    expect(data['weightLogs'], isA<List<dynamic>>());
+    expect(data['healthSamples'], isA<List<dynamic>>());
+    expect(data['settings'], isA<List<dynamic>>());
+    expect(data['fastingSessions'], isA<List<dynamic>>());
+  });
+
+  test('round-trips all backup rows through JSON', () {
+    final payload = fullPayload();
+    final encoded = encodeFull(payload, DateTime(2026, 1, 2));
+    final decoded = BackupCodec.decode(jsonEncode(encoded));
+
+    expect(decoded.profiles.single.toJson(), payload.profiles.single.toJson());
+    expect(decoded.targets.single.toJson(), payload.targets.single.toJson());
+    expect(decoded.foods.single.toJson(), payload.foods.single.toJson());
+    expect(decoded.entries.single.toJson(), payload.entries.single.toJson());
+    expect(decoded.weights.single.toJson(), payload.weights.single.toJson());
+    expect(decoded.health.single.toJson(), payload.health.single.toJson());
+    expect(decoded.settings.single.toJson(), payload.settings.single.toJson());
+    expect(decoded.fasting.single.toJson(), payload.fasting.single.toJson());
+  });
+
+  test('does not serialize API keys from the backup payload', () {
+    final data = encodeFull(
+      BackupPayload(
+        profiles: [makeProfile()],
+        targets: const [],
+        foods: const [],
+        entries: const [],
+        weights: const [],
+        health: const [],
+        settings: [
+          makeSetting(key: 'ai.baseUrl', value: 'https://example.com'),
+        ],
+        fasting: const [],
+      ),
+      DateTime(2026, 1, 2),
+    );
+    final encoded = jsonEncode(data);
+
+    expect(encoded, isNot(contains('apiKey')));
+    expect(encoded, isNot(contains('sk-')));
+  });
+
+  test('accepts a minimal document and defaults missing lists to empty', () {
+    final content = jsonEncode({
+      'app': 'qingka',
+      'version': 1,
+      'profile': [makeProfile().toJson()],
+    });
+
+    final payload = BackupCodec.decode(content);
+
+    expect(payload.profiles, hasLength(1));
+    expect(payload.targets, isEmpty);
+    expect(payload.foods, isEmpty);
+    expect(payload.entries, isEmpty);
+    expect(payload.weights, isEmpty);
+    expect(payload.health, isEmpty);
+    expect(payload.settings, isEmpty);
+    expect(payload.fasting, isEmpty);
+  });
+
+  test('ignores non-map items in a collection', () {
+    final content = jsonEncode({
+      'app': 'qingka',
+      'version': 1,
+      'profile': [makeProfile().toJson(), 'not a map', 42],
+    });
+
+    final payload = BackupCodec.decode(content);
+
+    expect(payload.profiles, hasLength(1));
+  });
+
+  test('rejects invalid JSON', () {
+    expect(
+      () => BackupCodec.decode('not json'),
+      throwsA(
+        isA<BackupException>().having(
+          (error) => error.message,
+          'message',
+          '文件不是有效的 JSON',
+        ),
+      ),
+    );
+  });
+
+  test('rejects a non-object document', () {
+    expect(
+      () => BackupCodec.decode('[]'),
+      throwsA(
+        isA<BackupException>().having(
+          (error) => error.message,
+          'message',
+          '备份格式不正确',
+        ),
+      ),
+    );
+  });
+
+  test('rejects a backup from another app', () {
+    final content = jsonEncode({'app': 'other', 'version': 1});
+    expect(
+      () => BackupCodec.decode(content),
+      throwsA(
+        isA<BackupException>().having(
+          (error) => error.message,
+          'message',
+          '这不是轻卡的备份文件',
+        ),
+      ),
+    );
+  });
+
+  test('rejects a newer backup version', () {
+    final content = jsonEncode({
+      'app': 'qingka',
+      'version': 2,
+      'profile': [makeProfile().toJson()],
+    });
+    expect(
+      () => BackupCodec.decode(content),
+      throwsA(
+        isA<BackupException>().having(
+          (error) => error.message,
+          'message',
+          '备份版本过新（v2），请升级 App',
+        ),
+      ),
+    );
+  });
+
+  test('rejects a backup without a profile', () {
+    final content = jsonEncode({'app': 'qingka', 'version': 1, 'profile': []});
+    expect(
+      () => BackupCodec.decode(content),
+      throwsA(
+        isA<BackupException>().having(
+          (error) => error.message,
+          'message',
+          '备份里没有个人资料',
+        ),
+      ),
+    );
+  });
+}
