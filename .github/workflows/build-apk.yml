@@ -303,7 +303,7 @@ jobs:
             echo ""
             echo "- 日志：[Actions run]($REPO_URL/actions/runs/$GITHUB_RUN_ID)"
             echo "- 请查看上方第一个标红的步骤；常见原因："
-            echo "  - \`flutter analyze\` / \`flutter test\` 未通过（构建不会开始）"
+            echo "  - \`dart format\` / \`flutter analyze\` / \`flutter test --coverage\` 未通过（不会构建任何 APK）"
             echo "  - 签名 Secrets 不完整、base64 损坏或密码/别名不匹配"
             echo "  - Android SDK / Gradle 依赖下载失败"
             echo "  - Gradle 内存不足（可重试）"
@@ -318,10 +318,12 @@ jobs:
         run: |
           rm -f android/key.properties "$RUNNER_TEMP/qingka-upload-keystore.jks" || true
 
-  # PR 专用：额外产出一个 debug 签名 APK，方便评审直接安装验证。
-  # 与 release 构建分开，避免影响发布流程的签名与 versionCode 逻辑。
+  # PR 专用：在正式 build job（含格式检查 / analyze / test 门禁）通过后，
+  # 再额外产出一个 debug 签名 APK，方便评审直接安装验证。
+  # needs: build 确保 analyze/test 失败时不会构建任何 APK。
   debug-apk:
     name: PR 调试 APK
+    needs: build
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -363,6 +365,16 @@ jobs:
           key: pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
           restore-keys: |
             pub-${{ runner.os }}-
+
+      - name: Cache Gradle caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'pubspec.lock') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
 
       - name: Install dependencies
         run: flutter pub get

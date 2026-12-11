@@ -74,7 +74,7 @@ C:\dev-toolchain\sdk\platform-tools\adb.exe -s emulator-5554 shell am start -n c
 
 推送到 GitHub 后，`.github/workflows/build-apk.yml` 会自动执行：
 
-- 任意分支 / PR：`dart format` 检查 + `flutter analyze` + `flutter test --coverage` 通过后构建 release APK，上传 artifact（保留 14 天）；PR 还会额外上传一个 debug APK（保留 7 天）。
+- 任意分支 / PR：`dart format` 检查 + `flutter analyze` + `flutter test --coverage` 通过后构建 release APK，上传 artifact（保留 14 天）；PR 在正式构建通过后还会额外上传一个 debug APK（保留 7 天）。
 - `main`：自动创建 / 更新 `latest` pre-release，手机可直接下载最新 APK。
 - `v*` tag：创建正式 Release，例如 `v1.0.0`。
 

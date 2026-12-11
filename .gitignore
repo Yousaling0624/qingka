@@ -13,6 +13,8 @@
 key.properties
 *.pem
 *.p12
+*.jks.b64
+*.keystore.b64
 .atom/
 .build/
 .buildlog/
