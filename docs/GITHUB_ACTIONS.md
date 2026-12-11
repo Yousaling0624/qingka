@@ -10,8 +10,8 @@
 |---|---|
 | push 任意分支 | 格式检查 → `flutter analyze` → `flutter test --coverage` → 构建 release APK → 上传 artifact（保留 14 天） |
 | pull_request | 同上；正式构建通过后再额外构建一个 debug APK artifact（保留 7 天）；fork 拿不到 Secrets，release APK 自动回退 debug 签名 |
-| push 到 `main` | 额外创建 / 更新名为 `latest` 的 pre-release，附最新 APK |
-| push `v*` tag（如 `v1.0.0`） | 额外创建正式 Release，附 APK |
+| push 到 `main` | 额外创建 / 更新名为 `latest` 的 pre-release，附最新 APK（仅 release 签名） |
+| push `v*` tag（如 `v1.0.0`） | 额外创建正式 Release，附 APK（仅 release 签名） |
 | 手动触发（workflow_dispatch） | 只构建并上传 artifact，不发 Release |
 
 关键行为：
@@ -19,6 +19,8 @@
 - **质量门禁**：`dart format --set-exit-if-changed .`、`analyze`、`test --coverage`
   任一失败，都不会开始构建。格式检查使用 Flutter 内置 Dart，与本地
   `dart format .` 一致。
+- **发布签名门禁**：只有 `signed == release` 时才会创建 / 更新 Release。缺少
+  Secrets 时构建仍会产出 debug 签名的 artifact 供排查，但不会把 debug 包发布给用户。
 - **PR 调试包**：PR 在正式 build job 通过后，会额外构建 debug APK artifact，仅用于
   评审安装验证，不进入 Release，也不影响正式构建的签名与 versionCode。debug job
   依赖 build job，所以 analyze / test 失败时它也不会执行。
@@ -195,7 +197,7 @@ keyPassword=你的key密码
 
 ### 7.2 main：latest 预发布
 
-每次 push / 合并到 `main`，workflow 会创建或更新：
+每次 push / 合并到 `main`，且已配置 release 签名 Secrets 时，workflow 会创建或更新：
 
 ```text
 https://github.com/<owner>/<repo>/releases/tag/latest
@@ -206,6 +208,8 @@ https://github.com/<owner>/<repo>/releases/tag/latest
 - `latest` 这个 Git tag 指向第一次创建 Release 时的 commit；之后 Release 的说明和
   APK 会更新，但 tag 本身不会移动。判断是否为最新构建，以 Release 说明中的
   commit / 构建时间 / run 链接为准。
+- 如果发布过程中 `main` 又来了新推送，concurrency 会取消旧运行，`latest` Release
+  可能短暂缺少最新 asset 或说明未更新；等新运行完成，或手动重跑旧运行即可恢复。
 - 手机直接下载页面：上面的链接 → **Assets** → 点 APK。
 - 直链格式：
   `https://github.com/<owner>/<repo>/releases/download/latest/<APK 文件名>`。
@@ -219,7 +223,7 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-推送 tag 后会自动构建并创建正式 Release：
+推送 tag 后会自动构建；已配置 release 签名 Secrets 时会创建正式 Release：
 
 ```text
 https://github.com/<owner>/<repo>/releases/tag/v1.0.0
@@ -307,6 +311,7 @@ GitHub 没有“每次成功构建都发邮件”的原生开关，但可以覆�
 | keystore 校验失败 | 检查 base64 是否完整单行、密码、alias 是否匹配；重新生成 Secret。 |
 | 发布 Release 403 | 检查第 2 节的 Workflow permissions；确认 release job 的 `contents: write` 未被组织策略覆盖。 |
 | fork PR 是 debug 签名 | 预期行为：fork PR 拿不到 Secrets。main / 同仓库分支的构建会使用正式签名。 |
+| main / tag 构建成功但没有 Release | 缺少或未通过签名 Secrets 校验；发布 job 只在 `signed == release` 时运行。配置 Secrets 后重跑。 |
 | 找不到 artifact | release artifact 保留 14 天，PR debug artifact 保留 7 天；Release 中的 APK 不受此限制。 |
 | 旧构建被取消 | concurrency 的预期行为：同一分支新推送会取消旧运行。 |
 | 首次运行很慢 | Flutter SDK、pub、Gradle 缓存为空；后续运行会复用缓存。 |

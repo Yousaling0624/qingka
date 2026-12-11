@@ -14,6 +14,8 @@ permissions:
   contents: read
 
 # 同一分支 / PR 有新推送时，取消仍在运行的旧构建。
+# 注意：main 的新推送可能取消正在更新 latest Release 的旧运行，导致 asset 短暂缺失；
+# 等新运行完成或手动重跑旧运行即可恢复。
 concurrency:
   group: build-apk-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -277,7 +279,9 @@ jobs:
             echo ""
             echo "### 下载"
             echo "- **Actions artifact**（保留 14 天，需登录 GitHub）：在 [本次运行页面]($RUN_URL) 底部下载 \`$ARTIFACT_NAME\`。"
-            if [ "$IS_MAIN" = "true" ]; then
+            if [ "$SIGNED" != "release" ]; then
+              echo "- **未发布 Release**：缺少签名 Secrets，debug 签名包仅供测试，不会发布到 Release。"
+            elif [ "$IS_MAIN" = "true" ]; then
               echo "- **手机直接下载**：[latest Release](https://github.com/$REPO_SLUG/releases/download/latest/$APK_NAME)（整个工作流结束后可用，无需登录）。"
             elif [ "$IS_TAG" = "true" ]; then
               echo "- **手机直接下载**：[Release $REF_NAME](https://github.com/$REPO_SLUG/releases/download/$REF_NAME/$APK_NAME)（整个工作流结束后可用，无需登录）。"
@@ -412,9 +416,12 @@ jobs:
   release:
     name: 发布 Release
     needs: build
+    # 只发布用 release keystore 签名的包；缺少 Secrets 时宁可不出 Release，
+    # 也不要把 debug 签名的 APK 发给用户。
     if: >-
       github.event_name == 'push' &&
-      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) &&
+      needs.build.outputs.signed == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # 仅此 job 需要写权限（创建 / 更新 Release 及其 asset）。

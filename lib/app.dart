@@ -21,8 +21,8 @@ class QingKaApp extends ConsumerWidget {
     return MaterialApp.router(
       title: '轻卡',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
+      // 产品只提供深色液态玻璃主题；不要声明不可达的 light ThemeData。
+      theme: AppTheme.dark(),
       themeMode: ThemeMode.dark,
       locale: const Locale('zh', 'CN'),
       supportedLocales: const [Locale('zh', 'CN'), Locale('en')],

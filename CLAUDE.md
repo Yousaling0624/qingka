@@ -127,7 +127,7 @@ C:\dev-toolchain\flutter\bin\flutter.bat build apk --debug
 - 没有 repository / use-case 层，部分 widget 直接调用 `AppDatabase`。
 - 备份导入先清库再开事务，存在失败丢数据风险。
 - `AppTheme.light()` 当前不可达（`themeMode` 固定深色）。
-- release 构建仍使用 debug 签名，Manifest 开启了 `usesCleartextTraffic`。
+- 本地无 `android/key.properties` 时 release 构建仍回退 debug 签名；CI 只发布 release 签名的包。
 
 ## 参考
 
