@@ -82,21 +82,23 @@ class AppDatabase extends _$AppDatabase {
 
   // ---------- targets ----------
 
-  Stream<Target?> watchLatestTarget() => (select(targets)
-        ..orderBy([
-          (t) => OrderingTerm.desc(t.effectiveFrom),
-          (t) => OrderingTerm.desc(t.id),
-        ])
-        ..limit(1))
-      .watchSingleOrNull();
+  Stream<Target?> watchLatestTarget() =>
+      (select(targets)
+            ..orderBy([
+              (t) => OrderingTerm.desc(t.effectiveFrom),
+              (t) => OrderingTerm.desc(t.id),
+            ])
+            ..limit(1))
+          .watchSingleOrNull();
 
-  Future<Target?> getLatestTarget() => (select(targets)
-        ..orderBy([
-          (t) => OrderingTerm.desc(t.effectiveFrom),
-          (t) => OrderingTerm.desc(t.id),
-        ])
-        ..limit(1))
-      .getSingleOrNull();
+  Future<Target?> getLatestTarget() =>
+      (select(targets)
+            ..orderBy([
+              (t) => OrderingTerm.desc(t.effectiveFrom),
+              (t) => OrderingTerm.desc(t.id),
+            ])
+            ..limit(1))
+          .getSingleOrNull();
 
   Future<void> addTarget(TargetsCompanion target) =>
       into(targets).insert(target);
@@ -165,14 +167,15 @@ class AppDatabase extends _$AppDatabase {
       (delete(mealEntries)..where((e) => e.id.equals(id))).go();
 
   Future<void> updateMealEntry(String id, MealEntriesCompanion patch) =>
-      (update(mealEntries)..where((e) => e.id.equals(id)))
-          .write(patch.copyWith(updatedAt: Value(DateTime.now())));
+      (update(mealEntries)..where((e) => e.id.equals(id))).write(
+        patch.copyWith(updatedAt: Value(DateTime.now())),
+      );
 
   // ---------- weight ----------
 
-  Stream<List<WeightLog>> watchWeightLogs() => (select(weightLogs)
-        ..orderBy([(w) => OrderingTerm.asc(w.loggedAt)]))
-      .watch();
+  Stream<List<WeightLog>> watchWeightLogs() => (select(
+    weightLogs,
+  )..orderBy([(w) => OrderingTerm.asc(w.loggedAt)])).watch();
 
   Future<void> addWeightLog(WeightLogsCompanion log) =>
       into(weightLogs).insert(log);
@@ -184,14 +187,16 @@ class AppDatabase extends _$AppDatabase {
 
   Stream<HealthSample?> watchHealthSample(DateTime day) {
     final start = DateTime(day.year, day.month, day.day);
-    return (select(healthSamples)..where((h) => h.day.equals(start)))
-        .watchSingleOrNull();
+    return (select(
+      healthSamples,
+    )..where((h) => h.day.equals(start))).watchSingleOrNull();
   }
 
   Future<HealthSample?> getHealthSample(DateTime day) {
     final start = DateTime(day.year, day.month, day.day);
-    return (select(healthSamples)..where((h) => h.day.equals(start)))
-        .getSingleOrNull();
+    return (select(
+      healthSamples,
+    )..where((h) => h.day.equals(start))).getSingleOrNull();
   }
 
   Stream<List<HealthSample>> watchHealthSamples(DateTime start, DateTime end) =>
@@ -228,35 +233,37 @@ class AppDatabase extends _$AppDatabase {
           .map((row) => row?.value);
 
   Future<String?> getSetting(String key) async {
-    final row = await (select(appSettings)..where((s) => s.key.equals(key)))
-        .getSingleOrNull();
+    final row = await (select(
+      appSettings,
+    )..where((s) => s.key.equals(key))).getSingleOrNull();
     return row?.value;
   }
 
-  Future<void> setSetting(String key, String value) =>
-      into(appSettings).insertOnConflictUpdate(
-        AppSettingsCompanion.insert(key: key, value: value),
-      );
+  Future<void> setSetting(String key, String value) => into(
+    appSettings,
+  ).insertOnConflictUpdate(AppSettingsCompanion.insert(key: key, value: value));
 
   Stream<Map<String, String>> watchAllSettings() =>
-      select(appSettings).watch().map(
-            (rows) => {for (final row in rows) row.key: row.value},
-          );
+      select(appSettings)
+          .watch()
+          .map((rows) => {for (final row in rows) row.key: row.value});
 
   // ---------- fasting ----------
 
-  Stream<FastingSession?> watchOpenFastingSession() => (select(fastingSessions)
-        ..where((f) => f.endAt.isNull())
-        ..orderBy([(f) => OrderingTerm.desc(f.startAt)])
-        ..limit(1))
-      .watchSingleOrNull();
+  Stream<FastingSession?> watchOpenFastingSession() =>
+      (select(fastingSessions)
+            ..where((f) => f.endAt.isNull())
+            ..orderBy([(f) => OrderingTerm.desc(f.startAt)])
+            ..limit(1))
+          .watchSingleOrNull();
 
   Future<void> startFasting(FastingSessionsCompanion session) =>
       into(fastingSessions).insert(session);
 
   Future<void> endFasting(String id) =>
-      (update(fastingSessions)..where((f) => f.id.equals(id)))
-          .write(FastingSessionsCompanion(endAt: Value(DateTime.now())));
+      (update(fastingSessions)..where((f) => f.id.equals(id))).write(
+        FastingSessionsCompanion(endAt: Value(DateTime.now())),
+      );
 
   // ---------- maintenance ----------
 

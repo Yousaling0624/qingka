@@ -50,15 +50,9 @@ class BackupService {
     final file = File(
       '${dir.path}/qingka-backup-${DateTime.now().millisecondsSinceEpoch}.json',
     );
-    await file.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(data),
-    );
+    await file.writeAsString(const JsonEncoder.withIndent('  ').convert(data));
     await SharePlus.instance.share(
-      ShareParams(
-        files: [XFile(file.path)],
-        text: '轻卡数据备份',
-        subject: '轻卡数据备份',
-      ),
+      ShareParams(files: [XFile(file.path)], text: '轻卡数据备份', subject: '轻卡数据备份'),
     );
   }
 
@@ -92,10 +86,7 @@ class BackupService {
       data['targets'],
       (json) => Target.fromJson(json),
     );
-    final foods = _parseList(
-      data['foods'],
-      (json) => Food.fromJson(json),
-    );
+    final foods = _parseList(data['foods'], (json) => Food.fromJson(json));
     final entries = _parseList(
       data['mealEntries'],
       (json) => MealEntry.fromJson(json),
@@ -147,10 +138,7 @@ class BackupService {
     }
   }
 
-  List<T> _parseList<T>(
-    dynamic raw,
-    T Function(Map<String, dynamic>) parser,
-  ) {
+  List<T> _parseList<T>(dynamic raw, T Function(Map<String, dynamic>) parser) {
     if (raw is! List) return <T>[];
     final result = <T>[];
     for (final item in raw) {

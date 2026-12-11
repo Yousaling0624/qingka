@@ -18,7 +18,8 @@ class LogScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedDay = ref.watch(selectedDayProvider);
-    final entries = ref.watch(todayEntriesProvider).value ?? const <MealEntry>[];
+    final entries =
+        ref.watch(todayEntriesProvider).value ?? const <MealEntry>[];
     final totals = ref.watch(dayTotalsProvider);
     final targets = ref.watch(macroTargetsProvider);
     final isToday = isSameDay(selectedDay, DateTime.now());
@@ -64,8 +65,7 @@ class LogScreen extends ConsumerWidget {
         const SizedBox(height: 14),
         _DateStrip(
           selectedDay: selectedDay,
-          onSelect: (day) =>
-              ref.read(selectedDayProvider.notifier).select(day),
+          onSelect: (day) => ref.read(selectedDayProvider.notifier).select(day),
         ),
         const SizedBox(height: 14),
         GlassCard(
@@ -98,8 +98,7 @@ class LogScreen extends ConsumerWidget {
                           ? '--'
                           : '${remaining.abs().round()}',
                       unit: 'kcal',
-                      color:
-                          remaining >= 0 ? AppColors.mint : AppColors.orange,
+                      color: remaining >= 0 ? AppColors.mint : AppColors.orange,
                     ),
                   ),
                 ],
@@ -132,9 +131,7 @@ class LogScreen extends ConsumerWidget {
             Expanded(
               child: OutlinedButton.icon(
                 onPressed: () => _addFood(context, selectedDay, mealNow),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 46),
-                ),
+                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46)),
                 icon: const Icon(Icons.edit_rounded, size: 17),
                 label: const Text('手动添加'),
               ),
@@ -157,10 +154,10 @@ class LogScreen extends ConsumerWidget {
   }
 
   Widget _divider() => Container(
-        width: 1,
-        height: 28,
-        color: Colors.white.withValues(alpha: 0.10),
-      );
+    width: 1,
+    height: 28,
+    color: Colors.white.withValues(alpha: 0.10),
+  );
 
   Future<void> _pickDate(
     BuildContext context,
@@ -463,11 +460,11 @@ class _MealSection extends StatelessWidget {
   }
 
   IconData _mealIcon(String mealType) => switch (mealType) {
-        'breakfast' => Icons.free_breakfast_rounded,
-        'lunch' => Icons.lunch_dining_rounded,
-        'dinner' => Icons.dinner_dining_rounded,
-        _ => Icons.cookie_rounded,
-      };
+    'breakfast' => Icons.free_breakfast_rounded,
+    'lunch' => Icons.lunch_dining_rounded,
+    'dinner' => Icons.dinner_dining_rounded,
+    _ => Icons.cookie_rounded,
+  };
 }
 
 class _EditEntrySheet extends ConsumerStatefulWidget {
@@ -486,9 +483,7 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
   @override
   void initState() {
     super.initState();
-    _grams = TextEditingController(
-      text: widget.entry.grams.round().toString(),
-    );
+    _grams = TextEditingController(text: widget.entry.grams.round().toString());
   }
 
   @override
@@ -523,10 +518,7 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
         TextField(
           controller: _grams,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(
-            labelText: '份量',
-            suffixText: 'g',
-          ),
+          decoration: const InputDecoration(labelText: '份量', suffixText: 'g'),
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 16),
@@ -602,31 +594,29 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
                   ? null
                   : () async {
                       final newGrams = double.tryParse(_grams.text.trim());
-                      if (newGrams == null || newGrams <= 0 || newGrams > 3000) {
-                        showAppSnack(
-                          context,
-                          '请输入 1–3000g 的份量',
-                          error: true,
-                        );
+                      if (newGrams == null ||
+                          newGrams <= 0 ||
+                          newGrams > 3000) {
+                        showAppSnack(context, '请输入 1–3000g 的份量', error: true);
                         return;
                       }
                       setState(() => _saving = true);
                       final messenger = ScaffoldMessenger.of(context);
                       try {
-                        final patchRatio =
-                            entry.grams <= 0 ? 1.0 : newGrams / entry.grams;
-                        await ref.read(databaseProvider).updateMealEntry(
+                        final patchRatio = entry.grams <= 0
+                            ? 1.0
+                            : newGrams / entry.grams;
+                        await ref
+                            .read(databaseProvider)
+                            .updateMealEntry(
                               entry.id,
                               MealEntriesCompanion(
                                 grams: Value(newGrams),
-                                calories:
-                                    Value(entry.calories * patchRatio),
-                                proteinG:
-                                    Value(entry.proteinG * patchRatio),
+                                calories: Value(entry.calories * patchRatio),
+                                proteinG: Value(entry.proteinG * patchRatio),
                                 fatG: Value(entry.fatG * patchRatio),
                                 carbsG: Value(entry.carbsG * patchRatio),
-                                sodiumMg:
-                                    Value(entry.sodiumMg * patchRatio),
+                                sodiumMg: Value(entry.sodiumMg * patchRatio),
                               ),
                             );
                         if (!context.mounted) return;

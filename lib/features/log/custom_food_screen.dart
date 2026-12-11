@@ -74,11 +74,7 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
       showAppSnack(context, '给食物起个名字', error: true);
       return;
     }
-    if (calories < 0 ||
-        protein < 0 ||
-        fat < 0 ||
-        carbs < 0 ||
-        sodium < 0) {
+    if (calories < 0 || protein < 0 || fat < 0 || carbs < 0 || sodium < 0) {
       showAppSnack(context, '营养值不能是负数', error: true);
       return;
     }
@@ -97,7 +93,9 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
       final label = _portionLabel.text.trim().isEmpty
           ? '1 份'
           : _portionLabel.text.trim();
-      await ref.read(databaseProvider).addCustomFood(
+      await ref
+          .read(databaseProvider)
+          .addCustomFood(
             FoodsCompanion.insert(
               id: const Uuid().v4(),
               name: name,
@@ -117,9 +115,7 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
       ref.invalidate(foodsProvider);
       if (!mounted) return;
       Navigator.of(context).pop();
-      messenger.showSnackBar(
-        SnackBar(content: Text('已创建自定义食物：$name')),
-      );
+      messenger.showSnackBar(SnackBar(content: Text('已创建自定义食物：$name')));
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -192,9 +188,7 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
                           const SizedBox(height: 12),
                           DropdownButtonFormField<String>(
                             initialValue: _category,
-                            decoration: const InputDecoration(
-                              labelText: '分类',
-                            ),
+                            decoration: const InputDecoration(labelText: '分类'),
                             dropdownColor: AppColors.surface,
                             items: [
                               for (final category in _customCategories)
@@ -233,19 +227,11 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
                           Row(
                             children: [
                               Expanded(
-                                child: _numberField(
-                                  _fat,
-                                  '脂肪',
-                                  'g / 100g',
-                                ),
+                                child: _numberField(_fat, '脂肪', 'g / 100g'),
                               ),
                               const SizedBox(width: 10),
                               Expanded(
-                                child: _numberField(
-                                  _carbs,
-                                  '碳水',
-                                  'g / 100g',
-                                ),
+                                child: _numberField(_carbs, '碳水', 'g / 100g'),
                               ),
                             ],
                           ),
@@ -316,10 +302,7 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
     return TextField(
       controller: controller,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      decoration: InputDecoration(
-        labelText: label,
-        suffixText: suffix,
-      ),
+      decoration: InputDecoration(labelText: label, suffixText: suffix),
     );
   }
 }

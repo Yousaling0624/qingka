@@ -6,21 +6,11 @@ void main() {
   group('NutritionMath', () {
     test('Mifflin-St Jeor BMR', () {
       expect(
-        NutritionMath.bmr(
-          sex: 'male',
-          weightKg: 75,
-          heightCm: 175,
-          age: 30,
-        ),
+        NutritionMath.bmr(sex: 'male', weightKg: 75, heightCm: 175, age: 30),
         closeTo(1698.75, 0.01),
       );
       expect(
-        NutritionMath.bmr(
-          sex: 'female',
-          weightKg: 60,
-          heightCm: 165,
-          age: 30,
-        ),
+        NutritionMath.bmr(sex: 'female', weightKg: 60, heightCm: 165, age: 30),
         closeTo(1320.25, 0.01),
       );
     });

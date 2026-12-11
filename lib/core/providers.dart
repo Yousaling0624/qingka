@@ -78,8 +78,9 @@ class SelectedDayNotifier extends Notifier<DateTime> {
   }
 }
 
-final selectedDayProvider =
-    NotifierProvider<SelectedDayNotifier, DateTime>(SelectedDayNotifier.new);
+final selectedDayProvider = NotifierProvider<SelectedDayNotifier, DateTime>(
+  SelectedDayNotifier.new,
+);
 
 final nowProvider = StreamProvider<DateTime>((ref) {
   return Stream<DateTime>.periodic(
@@ -122,7 +123,8 @@ final sevenDayAverageProvider = FutureProvider<double>((ref) async {
 final fastingPlanProvider = Provider<FastingPlan>((ref) {
   final settings = ref.watch(settingsProvider).value ?? const {};
   final enabled = settings[SettingsKeys.fastingEnabled] != 'false';
-  final start = int.tryParse(settings[SettingsKeys.fastingStartHour] ?? '') ?? 12;
+  final start =
+      int.tryParse(settings[SettingsKeys.fastingStartHour] ?? '') ?? 12;
   var end = int.tryParse(settings[SettingsKeys.fastingEndHour] ?? '') ?? 20;
   if (start < 0 || start > 23 || end < 0 || end > 23 || start >= end) {
     return FastingPlan.defaults;
@@ -159,7 +161,9 @@ class FoodSearchQueryNotifier extends Notifier<String> {
 }
 
 final foodSearchQueryProvider =
-    NotifierProvider<FoodSearchQueryNotifier, String>(FoodSearchQueryNotifier.new);
+    NotifierProvider<FoodSearchQueryNotifier, String>(
+      FoodSearchQueryNotifier.new,
+    );
 
 final foodSearchResultsProvider = StreamProvider<List<Food>>((ref) {
   final db = ref.watch(databaseProvider);
@@ -181,11 +185,12 @@ class RecommendationSeedNotifier extends Notifier<int> {
 
 final recommendationSeedProvider =
     NotifierProvider<RecommendationSeedNotifier, int>(
-  RecommendationSeedNotifier.new,
-);
+      RecommendationSeedNotifier.new,
+    );
 
-final recommendationsProvider =
-    FutureProvider<List<MealRecommendation>>((ref) async {
+final recommendationsProvider = FutureProvider<List<MealRecommendation>>((
+  ref,
+) async {
   final targets = ref.watch(macroTargetsProvider);
   if (targets == null) return const [];
   final foods = await ref.watch(foodsProvider.future);

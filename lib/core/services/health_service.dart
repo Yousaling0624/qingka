@@ -38,10 +38,7 @@ class HealthService {
 
     try {
       await _ensureConfigured();
-      final types = [
-        HealthDataType.ACTIVE_ENERGY_BURNED,
-        HealthDataType.STEPS,
-      ];
+      final types = [HealthDataType.ACTIVE_ENERGY_BURNED, HealthDataType.STEPS];
       final granted = await _health.requestAuthorization(
         types,
         permissions: [HealthDataAccess.READ, HealthDataAccess.READ],
@@ -110,8 +107,10 @@ class HealthService {
 
   HealthSummary _demoSummary({String source = '演示数据'}) {
     final now = DateTime.now();
-    final dayFraction = ((now.hour * 60 + now.minute) / (24 * 60))
-        .clamp(0.15, 1.0);
+    final dayFraction = ((now.hour * 60 + now.minute) / (24 * 60)).clamp(
+      0.15,
+      1.0,
+    );
     final baseActive = 380 + (now.day % 7) * 22;
     final active = baseActive * dayFraction;
     final steps = (7000 + (now.day % 5) * 900) * dayFraction;

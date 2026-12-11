@@ -17,23 +17,16 @@ final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     initialLocation: '/',
     routes: [
-      GoRoute(
-        path: '/',
-        builder: (context, state) => const RootGate(),
-      ),
+      GoRoute(path: '/', builder: (context, state) => const RootGate()),
       GoRoute(
         path: '/add-food',
-        builder: (context, state) => AddFoodScreen(
-          mealType: _mealFrom(state),
-          day: _dayFrom(state),
-        ),
+        builder: (context, state) =>
+            AddFoodScreen(mealType: _mealFrom(state), day: _dayFrom(state)),
       ),
       GoRoute(
         path: '/photo',
-        builder: (context, state) => PhotoFlowScreen(
-          mealType: _mealFrom(state),
-          day: _dayFrom(state),
-        ),
+        builder: (context, state) =>
+            PhotoFlowScreen(mealType: _mealFrom(state), day: _dayFrom(state)),
       ),
       GoRoute(
         path: '/food/new',

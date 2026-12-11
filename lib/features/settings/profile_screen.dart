@@ -83,7 +83,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await ref.read(databaseProvider).saveProfile(
+      await ref
+          .read(databaseProvider)
+          .saveProfile(
             ProfilesCompanion(
               sex: Value(_sex),
               birthYear: Value(DateTime.now().year - age),
@@ -202,21 +204,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 ),
                               ),
                               const SizedBox(width: 10),
-                              Expanded(
-                                child: _field(_height, '身高', 'cm'),
-                              ),
+                              Expanded(child: _field(_height, '身高', 'cm')),
                             ],
                           ),
                           const SizedBox(height: 12),
                           Row(
                             children: [
-                              Expanded(
-                                child: _field(_weight, '当前体重', 'kg'),
-                              ),
+                              Expanded(child: _field(_weight, '当前体重', 'kg')),
                               const SizedBox(width: 10),
-                              Expanded(
-                                child: _field(_goal, '目标体重', 'kg'),
-                              ),
+                              Expanded(child: _field(_goal, '目标体重', 'kg')),
                             ],
                           ),
                         ],
@@ -283,8 +279,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             divisions: 3,
                             activeColor: AppColors.mint,
                             inactiveColor: Colors.white12,
-                            label:
-                                '${_weeklyRate.toStringAsFixed(2)} kg/周',
+                            label: '${_weeklyRate.toStringAsFixed(2)} kg/周',
                             onChanged: (value) =>
                                 setState(() => _weeklyRate = value),
                           ),
@@ -335,12 +330,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }) {
     return TextField(
       controller: controller,
-      keyboardType: keyboardType ??
-          const TextInputType.numberWithOptions(decimal: true),
-      decoration: InputDecoration(
-        labelText: label,
-        suffixText: suffix,
-      ),
+      keyboardType:
+          keyboardType ?? const TextInputType.numberWithOptions(decimal: true),
+      decoration: InputDecoration(labelText: label, suffixText: suffix),
     );
   }
 }

@@ -67,10 +67,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       bmr: bmr,
       tdee: tdee,
       calories: calories,
-      macros: NutritionMath.macrosFor(
-        calories: calories,
-        weightKg: _weight,
-      ),
+      macros: NutritionMath.macrosFor(calories: calories, weightKg: _weight),
     );
   }
 
@@ -143,10 +140,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           sodiumMg: preview.macros.sodiumMg,
         ),
       );
-      await db.setSetting(
-        SettingsKeys.fastingEnabled,
-        _fasting.toString(),
-      );
+      await db.setSetting(SettingsKeys.fastingEnabled, _fasting.toString());
       await db.setSetting(SettingsKeys.fastingStartHour, '12');
       await db.setSetting(SettingsKeys.fastingEndHour, '20');
       await db.setSetting(SettingsKeys.fastingProtocol, '16:8');
@@ -282,11 +276,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           const SizedBox(height: 8),
           const Text(
             '只需要几十秒。所有数据默认只保存在这台手机上。',
-            style: TextStyle(
-              fontSize: 13,
-              color: AppColors.muted,
-              height: 1.5,
-            ),
+            style: TextStyle(fontSize: 13, color: AppColors.muted, height: 1.5),
           ),
           const SizedBox(height: 24),
           Row(
@@ -333,8 +323,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     Expanded(
                       child: TextField(
                         controller: _heightController,
-                        keyboardType:
-                            const TextInputType.numberWithOptions(decimal: true),
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
                         decoration: const InputDecoration(
                           labelText: '身高',
                           suffixText: 'cm',
@@ -350,8 +341,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     Expanded(
                       child: TextField(
                         controller: _weightController,
-                        keyboardType:
-                            const TextInputType.numberWithOptions(decimal: true),
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
                         decoration: const InputDecoration(
                           labelText: '当前体重',
                           suffixText: 'kg',
@@ -363,8 +355,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     Expanded(
                       child: TextField(
                         controller: _goalController,
-                        keyboardType:
-                            const TextInputType.numberWithOptions(decimal: true),
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
                         decoration: const InputDecoration(
                           labelText: '目标体重',
                           suffixText: 'kg',
@@ -385,8 +378,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.auto_awesome_rounded,
-                    size: 18, color: AppColors.mint),
+                Icon(
+                  Icons.auto_awesome_rounded,
+                  size: 18,
+                  color: AppColors.mint,
+                ),
                 SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -424,11 +420,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           const SizedBox(height: 8),
           const Text(
             '活动量只用于估算日常消耗，之后会优先读取手机健康数据。',
-            style: TextStyle(
-              fontSize: 13,
-              color: AppColors.muted,
-              height: 1.5,
-            ),
+            style: TextStyle(fontSize: 13, color: AppColors.muted, height: 1.5),
           ),
           const SizedBox(height: 20),
           for (final option in _activities) ...[
@@ -496,10 +488,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               children: [
                 const Text(
                   '预计每日热量目标',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.muted,
-                  ),
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
                 ),
                 const SizedBox(height: 4),
                 Text(
@@ -607,7 +596,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.camera_alt_rounded, size: 20, color: AppColors.orange),
+                Icon(
+                  Icons.camera_alt_rounded,
+                  size: 20,
+                  color: AppColors.orange,
+                ),
                 SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -751,8 +744,9 @@ class _ActivityOption extends StatelessWidget {
               width: 38,
               height: 38,
               decoration: BoxDecoration(
-                color: (selected ? AppColors.mint : AppColors.muted)
-                    .withValues(alpha: 0.12),
+                color: (selected ? AppColors.mint : AppColors.muted).withValues(
+                  alpha: 0.12,
+                ),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Icon(
@@ -894,9 +888,9 @@ const _activities = [
 ];
 
 String _activityLabel(String key) => switch (key) {
-      'sedentary' => '久坐',
-      'light' => '轻度',
-      'moderate' => '中度',
-      'active' => '活跃',
-      _ => '中度',
-    };
+  'sedentary' => '久坐',
+  'light' => '轻度',
+  'moderate' => '中度',
+  'active' => '活跃',
+  _ => '中度',
+};

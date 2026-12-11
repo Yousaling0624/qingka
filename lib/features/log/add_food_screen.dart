@@ -27,11 +27,7 @@ const _categories = [
 ];
 
 class AddFoodScreen extends ConsumerStatefulWidget {
-  const AddFoodScreen({
-    super.key,
-    required this.mealType,
-    required this.day,
-  });
+  const AddFoodScreen({super.key, required this.mealType, required this.day});
 
   final String mealType;
   final DateTime day;
@@ -171,8 +167,8 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                     final filtered = _category == '全部'
                         ? foods
                         : foods
-                            .where((food) => food.category == _category)
-                            .toList();
+                              .where((food) => food.category == _category)
+                              .toList();
                     if (filtered.isEmpty) {
                       return const EmptyState(
                         icon: Icons.search_off_rounded,
@@ -326,15 +322,15 @@ class _FoodRow extends StatelessWidget {
   }
 
   Color _categoryColor(String category) => switch (category) {
-        '主食' => AppColors.orange,
-        '肉蛋' => const Color(0xFFFF8FA3),
-        '水产' => const Color(0xFF7FB2FF),
-        '蔬菜' => AppColors.mint,
-        '水果' => const Color(0xFFFFD166),
-        '豆奶' => const Color(0xFFB8A1FF),
-        '汤粥' => const Color(0xFF9ED8FF),
-        _ => AppColors.mint,
-      };
+    '主食' => AppColors.orange,
+    '肉蛋' => const Color(0xFFFF8FA3),
+    '水产' => const Color(0xFF7FB2FF),
+    '蔬菜' => AppColors.mint,
+    '水果' => const Color(0xFFFFD166),
+    '豆奶' => const Color(0xFFB8A1FF),
+    '汤粥' => const Color(0xFF9ED8FF),
+    _ => AppColors.mint,
+  };
 }
 
 Future<void> showPortionSheet(
@@ -421,12 +417,7 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final meal in const [
-              'breakfast',
-              'lunch',
-              'dinner',
-              'snack',
-            ])
+            for (final meal in const ['breakfast', 'lunch', 'dinner', 'snack'])
               GlassPill(
                 label: mealTypeLabel(meal),
                 selected: _meal == meal,
@@ -459,8 +450,9 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
             GlassPill(
               label: '半份',
               onTap: () => setState(
-                () => _grams.text =
-                    (food.defaultPortionGrams / 2).round().toString(),
+                () => _grams.text = (food.defaultPortionGrams / 2)
+                    .round()
+                    .toString(),
               ),
             ),
             GlassPill(
@@ -546,7 +538,9 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
       final food = widget.food;
       final ratio = grams / 100;
       final calories = food.caloriesPer100g * ratio;
-      await ref.read(databaseProvider).addMealEntry(
+      await ref
+          .read(databaseProvider)
+          .addMealEntry(
             MealEntriesCompanion.insert(
               id: const Uuid().v4(),
               eatenAt: _eatenAt,
@@ -564,11 +558,7 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
       if (!mounted) return;
       Navigator.of(context).pop();
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            '已添加 ${food.name} · ${calories.round()} kcal',
-          ),
-        ),
+        SnackBar(content: Text('已添加 ${food.name} · ${calories.round()} kcal')),
       );
     } catch (e) {
       if (!mounted) return;

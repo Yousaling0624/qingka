@@ -177,8 +177,7 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
                                 Expanded(
                                   child: StatColumn(
                                     label: '活动热量',
-                                    value:
-                                        '${health.activeCalories.round()}',
+                                    value: '${health.activeCalories.round()}',
                                     unit: 'kcal',
                                     color: AppColors.mint,
                                   ),
@@ -215,8 +214,9 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
                             ? const SizedBox(
                                 width: 18,
                                 height: 18,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               )
                             : const Icon(Icons.sync_rounded, size: 19),
                         label: Text(_syncing ? '同步中…' : '立即同步'),
