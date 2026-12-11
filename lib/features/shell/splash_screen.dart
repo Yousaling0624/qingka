@@ -66,8 +66,7 @@ class SplashScreen extends StatelessWidget {
                   child: const LinearProgressIndicator(
                     minHeight: 3,
                     backgroundColor: Color(0x22FFFFFF),
-                    valueColor:
-                        AlwaysStoppedAnimation<Color>(AppColors.mint),
+                    valueColor: AlwaysStoppedAnimation<Color>(AppColors.mint),
                   ),
                 ),
               ),
@@ -109,10 +108,7 @@ class GateErrorScreen extends StatelessWidget {
                   const SizedBox(height: 14),
                   const Text(
                     '初始化失败',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                    ),
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 8),
                   Text(

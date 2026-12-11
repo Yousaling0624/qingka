@@ -69,10 +69,7 @@ class _RingPainter extends CustomPainter {
       ..shader = SweepGradient(
         startAngle: -math.pi / 2,
         endAngle: math.pi * 3 / 2,
-        colors: [
-          color.withValues(alpha: 0.35),
-          color,
-        ],
+        colors: [color.withValues(alpha: 0.35), color],
         transform: const GradientRotation(-math.pi / 2),
       ).createShader(rect);
     canvas.drawArc(rect, -math.pi / 2, math.pi * 2 * clamped, false, arc);
@@ -81,8 +78,8 @@ class _RingPainter extends CustomPainter {
       final angle = -math.pi / 2 + math.pi * 2 * clamped;
       final radius = rect.width / 2;
       final center = Offset(rect.center.dx, rect.center.dy);
-      final dot = center +
-          Offset(math.cos(angle) * radius, math.sin(angle) * radius);
+      final dot =
+          center + Offset(math.cos(angle) * radius, math.sin(angle) * radius);
       canvas.drawCircle(
         dot,
         4.5,

@@ -87,14 +87,13 @@ class AiConfig {
     String? apiKey,
     bool? enabled,
     int? dailyLimit,
-  }) =>
-      AiConfig(
-        baseUrl: baseUrl ?? this.baseUrl,
-        model: model ?? this.model,
-        apiKey: apiKey ?? this.apiKey,
-        enabled: enabled ?? this.enabled,
-        dailyLimit: dailyLimit ?? this.dailyLimit,
-      );
+  }) => AiConfig(
+    baseUrl: baseUrl ?? this.baseUrl,
+    model: model ?? this.model,
+    apiKey: apiKey ?? this.apiKey,
+    enabled: enabled ?? this.enabled,
+    dailyLimit: dailyLimit ?? this.dailyLimit,
+  );
 }
 
 class AiFoodItem {
@@ -282,8 +281,12 @@ class FastingPlan {
     if (endHour > startHour) {
       return DateTime(day.year, day.month, day.day, endHour);
     }
-    return DateTime(day.year, day.month, day.day, endHour)
-        .add(const Duration(days: 1));
+    return DateTime(
+      day.year,
+      day.month,
+      day.day,
+      endHour,
+    ).add(const Duration(days: 1));
   }
 
   bool isEatingWindow(DateTime now) {
@@ -346,8 +349,10 @@ class FastingStatus {
     if (isEatingWindow) {
       final total = windowEnd.difference(windowStart);
       if (total.inSeconds <= 0) return 0;
-      return (now.difference(windowStart).inSeconds / total.inSeconds)
-          .clamp(0.0, 1.0);
+      return (now.difference(windowStart).inSeconds / total.inSeconds).clamp(
+        0.0,
+        1.0,
+      );
     }
     final total = _fastingDuration();
     if (total.inSeconds <= 0) return 0;

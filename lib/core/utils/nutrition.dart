@@ -17,8 +17,7 @@ class MacroTargets {
 }
 
 class NutritionMath {
-  static int ageFromBirthYear(int birthYear) =>
-      DateTime.now().year - birthYear;
+  static int ageFromBirthYear(int birthYear) => DateTime.now().year - birthYear;
 
   static double bmr({
     required String sex,

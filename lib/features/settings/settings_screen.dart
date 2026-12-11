@@ -202,11 +202,7 @@ class SettingsScreen extends ConsumerWidget {
           child: Text(
             '食物数据来自自建中餐库与公开许可来源\n健康数据优先读取 Health Connect',
             textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 10,
-              color: AppColors.muted,
-              height: 1.6,
-            ),
+            style: TextStyle(fontSize: 10, color: AppColors.muted, height: 1.6),
           ),
         ),
       ],
@@ -311,9 +307,7 @@ class SettingsScreen extends ConsumerWidget {
       ref.invalidate(sevenDayAverageProvider);
       ref.invalidate(daySummariesProvider);
       ref.invalidate(aiConfigProvider);
-      messenger.showSnackBar(
-        const SnackBar(content: Text('已清空，重新开始吧')),
-      );
+      messenger.showSnackBar(const SnackBar(content: Text('已清空，重新开始吧')));
     } catch (e) {
       if (!context.mounted) return;
       showAppSnack(context, '清空失败：$e', error: true);

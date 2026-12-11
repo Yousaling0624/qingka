@@ -63,9 +63,7 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
       await db.setSetting(SettingsKeys.fastingProtocol, _protocol);
       if (!mounted) return;
       Navigator.of(context).pop();
-      messenger.showSnackBar(
-        const SnackBar(content: Text('轻断食设置已保存')),
-      );
+      messenger.showSnackBar(const SnackBar(content: Text('轻断食设置已保存')));
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -258,8 +256,8 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
                                   fontWeight: FontWeight.w700,
                                   color: _enabled
                                       ? status.isEatingWindow
-                                          ? AppColors.mint
-                                          : AppColors.orange
+                                            ? AppColors.mint
+                                            : AppColors.orange
                                       : AppColors.muted,
                                 ),
                               ),
@@ -269,8 +267,8 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
                           Text(
                             _enabled
                                 ? (status.isEatingWindow
-                                    ? '进食窗口剩余 ${formatDuration(status.remaining(now))}'
-                                    : '距离下次进食 ${formatDuration(status.remaining(now))}')
+                                      ? '进食窗口剩余 ${formatDuration(status.remaining(now))}'
+                                      : '距离下次进食 ${formatDuration(status.remaining(now))}')
                                 : '随时可以记录，推荐仍然会参考今天的剩余额度。',
                             textAlign: TextAlign.center,
                             style: const TextStyle(
@@ -335,8 +333,9 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
                             ? const SizedBox(
                                 width: 18,
                                 height: 18,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               )
                             : const Icon(Icons.check_rounded, size: 19),
                         label: Text(_saving ? '保存中…' : '保存设置'),

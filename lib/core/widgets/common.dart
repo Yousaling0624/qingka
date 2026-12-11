@@ -53,10 +53,7 @@ class SectionHeader extends StatelessWidget {
                 ),
                 if (subtitle != null) ...[
                   const SizedBox(height: 2),
-                  Text(
-                    subtitle!,
-                    style: TextStyle(fontSize: 12, color: muted),
-                  ),
+                  Text(subtitle!, style: TextStyle(fontSize: 12, color: muted)),
                 ],
               ],
             ),
@@ -93,7 +90,8 @@ class ProgressBar extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             ColoredBox(
-              color: background ??
+              color:
+                  background ??
                   (isDark
                       ? Colors.white.withValues(alpha: 0.08)
                       : Colors.black.withValues(alpha: 0.06)),
@@ -106,10 +104,7 @@ class ProgressBar extends StatelessWidget {
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(99),
                     gradient: LinearGradient(
-                      colors: [
-                        color.withValues(alpha: 0.55),
-                        color,
-                      ],
+                      colors: [color.withValues(alpha: 0.55), color],
                     ),
                   ),
                 ),
@@ -150,7 +145,10 @@ class MacroProgressRow extends StatelessWidget {
             children: [
               Text(
                 label,
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
               const Spacer(),
               Text(
@@ -208,7 +206,8 @@ class StatColumn extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 19,
                   fontWeight: FontWeight.w800,
-                  color: color ?? (isDark ? AppColors.text : AppColors.lightText),
+                  color:
+                      color ?? (isDark ? AppColors.text : AppColors.lightText),
                 ),
               ),
               if (unit != null)
@@ -251,8 +250,9 @@ class EmptyState extends StatelessWidget {
             height: 58,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: (isDark ? Colors.white : Colors.black)
-                  .withValues(alpha: isDark ? 0.06 : 0.04),
+              color: (isDark ? Colors.white : Colors.black).withValues(
+                alpha: isDark ? 0.06 : 0.04,
+              ),
             ),
             child: Icon(
               icon,
@@ -274,10 +274,7 @@ class EmptyState extends StatelessWidget {
               textAlign: TextAlign.center,
             ),
           ],
-          if (action != null) ...[
-            const SizedBox(height: 16),
-            action!,
-          ],
+          if (action != null) ...[const SizedBox(height: 16), action!],
         ],
       ),
     );
@@ -375,11 +372,7 @@ class SettingsTile extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             trailing ??
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 20,
-                  color: muted,
-                ),
+                Icon(Icons.chevron_right_rounded, size: 20, color: muted),
           ],
         ),
       ),

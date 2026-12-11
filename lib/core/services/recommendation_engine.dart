@@ -17,10 +17,12 @@ class RecommendationEngine {
     Set<String> avoid = const {},
   }) {
     final mealType = mealTypeForTime(now);
-    final remainingCalories =
-        (targets.calories - totals.calories).clamp(200, 1400).toDouble();
-    final remainingProtein =
-        (targets.proteinG - totals.proteinG).clamp(0, 200).toDouble();
+    final remainingCalories = (targets.calories - totals.calories)
+        .clamp(200, 1400)
+        .toDouble();
+    final remainingProtein = (targets.proteinG - totals.proteinG)
+        .clamp(0, 200)
+        .toDouble();
 
     final candidates = _candidates(foods, mealType, avoid);
     if (candidates.isEmpty) return const [];
@@ -55,7 +57,8 @@ class RecommendationEngine {
       if (food.caloriesPer100g < 10) return false;
       final name = food.name.toLowerCase();
       for (final token in avoid) {
-        if (token.trim().isNotEmpty && name.contains(token.trim().toLowerCase())) {
+        if (token.trim().isNotEmpty &&
+            name.contains(token.trim().toLowerCase())) {
           return false;
         }
       }
@@ -71,14 +74,21 @@ class RecommendationEngine {
     required double remainingProtein,
     required int index,
   }) {
-    final protein = _pick(shuffled, used, (f) =>
-        f.category == '肉蛋' ||
-        f.category == '水产' ||
-        (f.category == '豆奶' && f.proteinPer100g >= 5) ||
-        (f.category == '菜品' && f.proteinPer100g >= 8));
+    final protein = _pick(
+      shuffled,
+      used,
+      (f) =>
+          f.category == '肉蛋' ||
+          f.category == '水产' ||
+          (f.category == '豆奶' && f.proteinPer100g >= 5) ||
+          (f.category == '菜品' && f.proteinPer100g >= 8),
+    );
     final carb = _pick(shuffled, used, (f) => f.category == '主食');
-    final veg = _pick(shuffled, used, (f) =>
-        f.category == '蔬菜' || f.category == '水果' || f.category == '汤粥');
+    final veg = _pick(
+      shuffled,
+      used,
+      (f) => f.category == '蔬菜' || f.category == '水果' || f.category == '汤粥',
+    );
 
     final items = <RecommendedItem>[];
     if (protein != null) {
@@ -128,18 +138,20 @@ class RecommendationEngine {
     final reason = needsProtein > 8
         ? '蛋白质还差 ${needsProtein.round()}g，这组优先补蛋白'
         : totalCalories < remainingCalories * 0.55
-            ? '热量还有余量，可以再加一份水果或酸奶'
-            : '热量和宏量比较接近今天的剩余额度';
+        ? '热量还有余量，可以再加一份水果或酸奶'
+        : '热量和宏量比较接近今天的剩余额度';
 
-    final isReady = items.every((item) => const {
-          '菜品',
-          '主食',
-          '水果',
-          '豆奶',
-          '零食',
-          '饮品',
-          '汤粥',
-        }.contains(item.food.category));
+    final isReady = items.every(
+      (item) => const {
+        '菜品',
+        '主食',
+        '水果',
+        '豆奶',
+        '零食',
+        '饮品',
+        '汤粥',
+      }.contains(item.food.category),
+    );
 
     return MealRecommendation(
       title: index == 0 ? '主推荐' : '替换 ${index + 1}',

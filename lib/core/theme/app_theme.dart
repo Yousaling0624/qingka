@@ -77,9 +77,7 @@ class AppTheme {
           fontWeight: FontWeight.w700,
           letterSpacing: -0.5,
         ),
-        titleLarge: textTheme.titleLarge?.copyWith(
-          fontWeight: FontWeight.w700,
-        ),
+        titleLarge: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
         titleMedium: textTheme.titleMedium?.copyWith(
           fontWeight: FontWeight.w600,
         ),
@@ -108,8 +106,10 @@ class AppTheme {
         hintStyle: TextStyle(
           color: isDark ? AppColors.muted : AppColors.lightMuted,
         ),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(18),
           borderSide: BorderSide.none,
@@ -132,12 +132,11 @@ class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor:
-            isDark ? const Color(0xFF1B2A25) : const Color(0xFF263A33),
+        backgroundColor: isDark
+            ? const Color(0xFF1B2A25)
+            : const Color(0xFF263A33),
         contentTextStyle: const TextStyle(color: Colors.white),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -154,18 +153,15 @@ class AppTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
           ),
-          side: BorderSide(
-            color: isDark ? Colors.white24 : Colors.black12,
-          ),
+          side: BorderSide(color: isDark ? Colors.white24 : Colors.black12),
         ),
       ),
       chipTheme: base.chipTheme.copyWith(
-        backgroundColor:
-            isDark ? Colors.white.withValues(alpha: 0.06) : Colors.black12,
+        backgroundColor: isDark
+            ? Colors.white.withValues(alpha: 0.06)
+            : Colors.black12,
         side: BorderSide(color: isDark ? AppColors.stroke : Colors.black12),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         labelStyle: TextStyle(
           color: isDark ? AppColors.text : AppColors.lightText,
           fontWeight: FontWeight.w600,
@@ -179,9 +175,7 @@ class AppTheme {
       dialogTheme: DialogThemeData(
         backgroundColor: isDark ? AppColors.surface : Colors.white,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(28),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
       ),
     );
   }
