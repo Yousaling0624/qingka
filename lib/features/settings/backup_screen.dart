@@ -50,10 +50,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       );
     } catch (e) {
       messenger.showSnackBar(
-        SnackBar(
-          content: Text('无法打开文件选择器：$e'),
-          backgroundColor: AppColors.red,
-        ),
+        SnackBar(content: Text('无法打开文件选择器：$e'), backgroundColor: AppColors.red),
       );
       return;
     }
@@ -63,10 +60,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       content = utf8.decode(await file.readAsBytes());
     } catch (e) {
       messenger.showSnackBar(
-        SnackBar(
-          content: Text('读取文件失败：$e'),
-          backgroundColor: AppColors.red,
-        ),
+        SnackBar(content: Text('读取文件失败：$e'), backgroundColor: AppColors.red),
       );
       return;
     }
@@ -106,26 +100,18 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       ref.invalidate(aiConfigProvider);
       if (!mounted) return;
       router.go('/');
-      messenger.showSnackBar(
-        const SnackBar(content: Text('备份已导入')),
-      );
+      messenger.showSnackBar(const SnackBar(content: Text('备份已导入')));
     } on BackupException catch (e) {
       if (!mounted) return;
       setState(() => _importing = false);
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(e.message),
-          backgroundColor: AppColors.red,
-        ),
+        SnackBar(content: Text(e.message), backgroundColor: AppColors.red),
       );
     } catch (e) {
       if (!mounted) return;
       setState(() => _importing = false);
       messenger.showSnackBar(
-        SnackBar(
-          content: Text('导入失败：$e'),
-          backgroundColor: AppColors.red,
-        ),
+        SnackBar(content: Text('导入失败：$e'), backgroundColor: AppColors.red),
       );
     }
   }
@@ -177,8 +163,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                               shape: BoxShape.circle,
                               color: AppColors.mint.withValues(alpha: 0.12),
                               border: Border.all(
-                                color:
-                                    AppColors.mint.withValues(alpha: 0.22),
+                                color: AppColors.mint.withValues(alpha: 0.22),
                               ),
                             ),
                             child: const Icon(
@@ -254,11 +239,11 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                                         strokeWidth: 2,
                                       ),
                                     )
-                                  : const Icon(Icons.download_rounded,
-                                      size: 18),
-                              label: Text(
-                                _exporting ? '正在生成…' : '导出 JSON 备份',
-                              ),
+                                  : const Icon(
+                                      Icons.download_rounded,
+                                      size: 18,
+                                    ),
+                              label: Text(_exporting ? '正在生成…' : '导出 JSON 备份'),
                             ),
                           ),
                         ],
@@ -313,11 +298,11 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                                         strokeWidth: 2,
                                       ),
                                     )
-                                  : const Icon(Icons.upload_file_rounded,
-                                      size: 18),
-                              label: Text(
-                                _importing ? '正在导入…' : '选择备份文件',
-                              ),
+                                  : const Icon(
+                                      Icons.upload_file_rounded,
+                                      size: 18,
+                                    ),
+                              label: Text(_importing ? '正在导入…' : '选择备份文件'),
                             ),
                           ),
                         ],

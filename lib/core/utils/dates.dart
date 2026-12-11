@@ -1,9 +1,9 @@
 import 'package:intl/intl.dart';
 
-DateTime startOfDay(DateTime date) =>
-    DateTime(date.year, date.month, date.day);
+DateTime startOfDay(DateTime date) => DateTime(date.year, date.month, date.day);
 
-DateTime endOfDay(DateTime date) => startOfDay(date).add(const Duration(days: 1));
+DateTime endOfDay(DateTime date) =>
+    startOfDay(date).add(const Duration(days: 1));
 
 bool isSameDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;
@@ -21,12 +21,12 @@ String formatDateTime(DateTime date) =>
     '${date.month}月${date.day}日 ${formatTime(date)}';
 
 String mealTypeLabel(String type) => switch (type) {
-      'breakfast' => '早餐',
-      'lunch' => '午餐',
-      'dinner' => '晚餐',
-      'snack' => '加餐',
-      _ => '记录',
-    };
+  'breakfast' => '早餐',
+  'lunch' => '午餐',
+  'dinner' => '晚餐',
+  'snack' => '加餐',
+  _ => '记录',
+};
 
 String mealTypeForTime(DateTime time) {
   final hour = time.hour;

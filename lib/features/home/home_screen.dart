@@ -25,7 +25,8 @@ class HomeScreen extends ConsumerWidget {
     final totals = ref.watch(dayTotalsProvider);
     final healthAsync = ref.watch(todayHealthProvider);
     final averageAsync = ref.watch(sevenDayAverageProvider);
-    final entries = ref.watch(todayEntriesProvider).value ?? const <MealEntry>[];
+    final entries =
+        ref.watch(todayEntriesProvider).value ?? const <MealEntry>[];
     final plan = ref.watch(fastingPlanProvider);
     final fasting = ref.watch(fastingStatusProvider);
     final now = ref.watch(nowProvider).value ?? DateTime.now();
@@ -36,16 +37,12 @@ class HomeScreen extends ConsumerWidget {
       );
     }
 
-    final fallbackActive =
-        (averageAsync.value ?? 0) > 0
-            ? averageAsync.value!
-            : NutritionMath.estimatedActiveCalories(profile.activityLevel);
-    final health = healthAsync.value ??
-        HealthSummary(
-          activeCalories: fallbackActive,
-          steps: 0,
-          source: '估算',
-        );
+    final fallbackActive = (averageAsync.value ?? 0) > 0
+        ? averageAsync.value!
+        : NutritionMath.estimatedActiveCalories(profile.activityLevel);
+    final health =
+        healthAsync.value ??
+        HealthSummary(activeCalories: fallbackActive, steps: 0, source: '估算');
     final bmr = NutritionMath.bmr(
       sex: profile.sex,
       weightKg: profile.weightKg,
@@ -56,8 +53,9 @@ class HomeScreen extends ConsumerWidget {
     final deficit = burn - totals.calories;
     final targetCalories = targets?.calories ?? 0;
     final remaining = targetCalories - totals.calories;
-    final progress =
-        targetCalories > 0 ? totals.calories / targetCalories : 0.0;
+    final progress = targetCalories > 0
+        ? totals.calories / targetCalories
+        : 0.0;
     final meal = mealTypeForTime(now);
     final dayCount = DateTime.now().difference(profile.createdAt).inDays + 1;
 
@@ -101,8 +99,7 @@ class HomeScreen extends ConsumerWidget {
             children: [
               Expanded(
                 child: FilledButton.icon(
-                  onPressed: () =>
-                      context.push('/photo?meal=$meal'),
+                  onPressed: () => context.push('/photo?meal=$meal'),
                   icon: const Icon(Icons.camera_alt_rounded, size: 19),
                   label: const Text('拍照记录'),
                 ),
@@ -177,9 +174,7 @@ class _TopBar extends StatelessWidget {
           decoration: BoxDecoration(
             color: AppColors.mint.withValues(alpha: 0.10),
             borderRadius: BorderRadius.circular(99),
-            border: Border.all(
-              color: AppColors.mint.withValues(alpha: 0.24),
-            ),
+            border: Border.all(color: AppColors.mint.withValues(alpha: 0.24)),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -338,10 +333,10 @@ class _HeroCard extends StatelessWidget {
   }
 
   Widget _divider() => Container(
-        width: 1,
-        height: 28,
-        color: Colors.white.withValues(alpha: 0.10),
-      );
+    width: 1,
+    height: 28,
+    color: Colors.white.withValues(alpha: 0.10),
+  );
 }
 
 class _SourcePill extends StatelessWidget {
@@ -362,8 +357,8 @@ class _SourcePill extends StatelessWidget {
     final label = loading
         ? '同步中'
         : stale
-            ? '缓存数据'
-            : source;
+        ? '缓存数据'
+        : source;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
@@ -417,10 +412,7 @@ class _MacroCard extends StatelessWidget {
               const Spacer(),
               Text(
                 '目标 ${targets.calories} kcal',
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.muted,
-                ),
+                style: const TextStyle(fontSize: 11, color: AppColors.muted),
               ),
             ],
           ),
@@ -503,8 +495,8 @@ class _FastingCard extends StatelessWidget {
     final accent = !plan.enabled
         ? AppColors.muted
         : status.isEatingWindow
-            ? AppColors.mint
-            : AppColors.orange;
+        ? AppColors.mint
+        : AppColors.orange;
     final remaining = status.remaining(now);
     return GlassCard(
       radius: 26,
@@ -541,8 +533,10 @@ class _FastingCard extends StatelessWidget {
               ),
               if (plan.enabled)
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: accent.withValues(alpha: 0.10),
                     borderRadius: BorderRadius.circular(99),
@@ -575,10 +569,7 @@ class _FastingCard extends StatelessWidget {
               children: [
                 Text(
                   status.isEatingWindow ? '进食窗口剩余' : '距离下次进食',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: AppColors.muted,
-                  ),
+                  style: const TextStyle(fontSize: 11, color: AppColors.muted),
                 ),
                 const Spacer(),
                 Text(
@@ -723,9 +714,9 @@ class _TodayEntriesCard extends StatelessWidget {
   }
 
   IconData _mealIcon(String mealType) => switch (mealType) {
-        'breakfast' => Icons.free_breakfast_rounded,
-        'lunch' => Icons.lunch_dining_rounded,
-        'dinner' => Icons.dinner_dining_rounded,
-        _ => Icons.cookie_rounded,
-      };
+    'breakfast' => Icons.free_breakfast_rounded,
+    'lunch' => Icons.lunch_dining_rounded,
+    'dinner' => Icons.dinner_dining_rounded,
+    _ => Icons.cookie_rounded,
+  };
 }

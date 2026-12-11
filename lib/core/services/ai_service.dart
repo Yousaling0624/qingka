@@ -17,14 +17,15 @@ class AiException implements Exception {
 
 class AiService {
   AiService({Dio? dio, FlutterSecureStorage? storage})
-      : _dio = dio ??
-            Dio(
-              BaseOptions(
-                connectTimeout: const Duration(seconds: 20),
-                receiveTimeout: const Duration(seconds: 60),
-              ),
+    : _dio =
+          dio ??
+          Dio(
+            BaseOptions(
+              connectTimeout: const Duration(seconds: 20),
+              receiveTimeout: const Duration(seconds: 60),
             ),
-        _storage = storage ?? const FlutterSecureStorage();
+          ),
+      _storage = storage ?? const FlutterSecureStorage();
 
   final Dio _dio;
   final FlutterSecureStorage _storage;
@@ -32,14 +33,13 @@ class AiService {
 
   Future<AiConfig> loadConfig(AppDatabase db) async {
     final baseUrl =
-        await db.getSetting(SettingsKeys.aiBaseUrl) ?? AiConfig.defaults.baseUrl;
+        await db.getSetting(SettingsKeys.aiBaseUrl) ??
+        AiConfig.defaults.baseUrl;
     final model =
         await db.getSetting(SettingsKeys.aiModel) ?? AiConfig.defaults.model;
-    final enabled =
-        (await db.getSetting(SettingsKeys.aiEnabled)) != 'false';
-    final dailyLimit = int.tryParse(
-          await db.getSetting(SettingsKeys.aiDailyLimit) ?? '',
-        ) ??
+    final enabled = (await db.getSetting(SettingsKeys.aiEnabled)) != 'false';
+    final dailyLimit =
+        int.tryParse(await db.getSetting(SettingsKeys.aiDailyLimit) ?? '') ??
         AiConfig.defaults.dailyLimit;
     final apiKey = await _storage.read(key: _keyStorageKey) ?? '';
     return AiConfig(
@@ -55,7 +55,10 @@ class AiService {
     await db.setSetting(SettingsKeys.aiBaseUrl, config.baseUrl.trim());
     await db.setSetting(SettingsKeys.aiModel, config.model.trim());
     await db.setSetting(SettingsKeys.aiEnabled, config.enabled.toString());
-    await db.setSetting(SettingsKeys.aiDailyLimit, config.dailyLimit.toString());
+    await db.setSetting(
+      SettingsKeys.aiDailyLimit,
+      config.dailyLimit.toString(),
+    );
     if (config.apiKey.trim().isEmpty) {
       await _storage.delete(key: _keyStorageKey);
     } else {
@@ -123,7 +126,8 @@ class AiService {
 
     final today = _dateKey(DateTime.now());
     final usedDate = await db.getSetting(SettingsKeys.aiRequestsDate);
-    final usedCount = int.tryParse(
+    final usedCount =
+        int.tryParse(
           await db.getSetting(SettingsKeys.aiRequestsCount) ?? '0',
         ) ??
         0;
@@ -146,17 +150,11 @@ class AiService {
       'max_tokens': 700,
       'response_format': {'type': 'json_object'},
       'messages': [
-        {
-          'role': 'system',
-          'content': _systemPrompt,
-        },
+        {'role': 'system', 'content': _systemPrompt},
         {
           'role': 'user',
           'content': [
-            {
-              'type': 'text',
-              'text': '请分析这张食物照片，按菜品拆分并估算份量与营养。',
-            },
+            {'type': 'text', 'text': '请分析这张食物照片，按菜品拆分并估算份量与营养。'},
             {
               'type': 'image_url',
               'image_url': {'url': dataUrl},
@@ -320,9 +318,7 @@ class AiService {
     if (json is! Map) throw AiException('模型返回的 JSON 不是对象');
     final rawDishes = json['dishes'];
     if (rawDishes is! List || rawDishes.isEmpty) {
-      throw AiException(
-        json['note']?.toString() ?? '没有识别到食物，请换一张照片',
-      );
+      throw AiException(json['note']?.toString() ?? '没有识别到食物，请换一张照片');
     }
     final items = <AiFoodItem>[];
     for (final raw in rawDishes) {
@@ -342,8 +338,7 @@ class AiService {
           fatG: _num(raw['fat_g'], 0).clamp(0, 500).toDouble(),
           carbsG: _num(raw['carbs_g'], 0).clamp(0, 500).toDouble(),
           sodiumMg: _num(raw['sodium_mg'], 0).clamp(0, 20000).toDouble(),
-          confidence:
-              _num(raw['confidence'], 0.6).clamp(0.0, 1.0).toDouble(),
+          confidence: _num(raw['confidence'], 0.6).clamp(0.0, 1.0).toDouble(),
           gramsMin: range is List && range.length >= 2
               ? _num(range[0], grams).toDouble()
               : null,
@@ -357,9 +352,7 @@ class AiService {
               ? _num(calRange[1], calories).toDouble()
               : null,
           assumptions: (raw['assumptions'] is List)
-              ? (raw['assumptions'] as List)
-                  .map((e) => e.toString())
-                  .toList()
+              ? (raw['assumptions'] as List).map((e) => e.toString()).toList()
               : const [],
         ),
       );

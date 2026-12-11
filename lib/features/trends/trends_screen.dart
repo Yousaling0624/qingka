@@ -85,15 +85,13 @@ class TrendsScreen extends ConsumerWidget {
                 Expanded(
                   child: StatColumn(
                     label: '平均缺口',
-                    value: avgDeficit == null
-                        ? '--'
-                        : '${avgDeficit.round()}',
+                    value: avgDeficit == null ? '--' : '${avgDeficit.round()}',
                     unit: 'kcal',
                     color: avgDeficit == null
                         ? null
                         : avgDeficit >= 0
-                            ? AppColors.mint
-                            : AppColors.orange,
+                        ? AppColors.mint
+                        : AppColors.orange,
                   ),
                 ),
               ],
@@ -117,7 +115,8 @@ class TrendsScreen extends ConsumerWidget {
                     ),
                     const Spacer(),
                     TextButton(
-                      onPressed: () => _addWeight(context, ref, profile, weights),
+                      onPressed: () =>
+                          _addWeight(context, ref, profile, weights),
                       style: TextButton.styleFrom(
                         foregroundColor: AppColors.mint,
                         minimumSize: const Size(0, 32),
@@ -133,7 +132,8 @@ class TrendsScreen extends ConsumerWidget {
                     title: '还没有体重记录',
                     message: '每周固定时间称一次，看趋势比看单次数字更有意义。',
                     action: FilledButton.tonalIcon(
-                      onPressed: () => _addWeight(context, ref, profile, weights),
+                      onPressed: () =>
+                          _addWeight(context, ref, profile, weights),
                       icon: const Icon(Icons.add_rounded, size: 18),
                       label: const Text('记录第一次'),
                     ),
@@ -170,10 +170,7 @@ class TrendsScreen extends ConsumerWidget {
               children: [
                 const Text(
                   '每日热量缺口',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 3),
                 const Text(
@@ -212,10 +209,10 @@ class TrendsScreen extends ConsumerWidget {
   }
 
   Widget _divider() => Container(
-        width: 1,
-        height: 28,
-        color: Colors.white.withValues(alpha: 0.10),
-      );
+    width: 1,
+    height: 28,
+    color: Colors.white.withValues(alpha: 0.10),
+  );
 
   Future<void> _addWeight(
     BuildContext context,
@@ -286,10 +283,7 @@ class _WeightDialogState extends State<_WeightDialog> {
         controller: _controller,
         autofocus: true,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        decoration: const InputDecoration(
-          labelText: '体重',
-          suffixText: 'kg',
-        ),
+        decoration: const InputDecoration(labelText: '体重', suffixText: 'kg'),
       ),
       actions: [
         TextButton(
@@ -297,10 +291,8 @@ class _WeightDialogState extends State<_WeightDialog> {
           child: const Text('取消'),
         ),
         FilledButton(
-          onPressed: () => Navigator.pop(
-            context,
-            double.tryParse(_controller.text.trim()),
-          ),
+          onPressed: () =>
+              Navigator.pop(context, double.tryParse(_controller.text.trim())),
           child: const Text('保存'),
         ),
       ],
@@ -356,10 +348,7 @@ class _WeightHeader extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 3),
             child: Text(
               '目标 ${goal.toStringAsFixed(1)} kg',
-              style: const TextStyle(
-                fontSize: 11,
-                color: AppColors.muted,
-              ),
+              style: const TextStyle(fontSize: 11, color: AppColors.muted),
             ),
           ),
       ],
@@ -441,10 +430,7 @@ class _WeightChart extends StatelessWidget {
                   space: 6,
                   child: Text(
                     value.round().toString(),
-                    style: const TextStyle(
-                      fontSize: 9,
-                      color: AppColors.muted,
-                    ),
+                    style: const TextStyle(fontSize: 9, color: AppColors.muted),
                   ),
                 ),
               ),
@@ -507,10 +493,10 @@ class _WeightChart extends StatelessWidget {
                 show: true,
                 getDotPainter: (spot, percent, barData, index) =>
                     FlDotCirclePainter(
-                  radius: 3,
-                  color: AppColors.mint,
-                  strokeWidth: 0,
-                ),
+                      radius: 3,
+                      color: AppColors.mint,
+                      strokeWidth: 0,
+                    ),
               ),
               belowBarData: BarAreaData(
                 show: true,
@@ -596,10 +582,7 @@ class _DeficitChart extends StatelessWidget {
                 space: 6,
                 child: Text(
                   value.round().toString(),
-                  style: const TextStyle(
-                    fontSize: 9,
-                    color: AppColors.muted,
-                  ),
+                  style: const TextStyle(fontSize: 9, color: AppColors.muted),
                 ),
               ),
             ),
@@ -622,10 +605,7 @@ class _DeficitChart extends StatelessWidget {
                   space: 6,
                   child: Text(
                     formatShortDate(summaries[index].day),
-                    style: const TextStyle(
-                      fontSize: 9,
-                      color: AppColors.muted,
-                    ),
+                    style: const TextStyle(fontSize: 9, color: AppColors.muted),
                   ),
                 );
               },
@@ -661,8 +641,8 @@ class _DeficitChart extends StatelessWidget {
                   color: summaries[i].intake <= 0
                       ? Colors.white.withValues(alpha: 0.06)
                       : summaries[i].deficit >= 0
-                          ? AppColors.mint
-                          : AppColors.orange,
+                      ? AppColors.mint
+                      : AppColors.orange,
                   width: 8,
                   borderRadius: BorderRadius.circular(4),
                 ),

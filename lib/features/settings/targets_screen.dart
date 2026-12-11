@@ -30,9 +30,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
   void initState() {
     super.initState();
     final target = ref.read(targetsProvider).value;
-    _calories = TextEditingController(
-      text: target?.calories.toString() ?? '',
-    );
+    _calories = TextEditingController(text: target?.calories.toString() ?? '');
     _protein = TextEditingController(
       text: target == null ? '' : target.proteinG.round().toString(),
     );
@@ -67,8 +65,9 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
         showAppSnack(context, '还没有个人资料', error: true);
         return;
       }
-      final active =
-          await ref.read(healthServiceProvider).sevenDayAverageActiveCalories();
+      final active = await ref
+          .read(healthServiceProvider)
+          .sevenDayAverageActiveCalories();
       final activeValue = active > 0
           ? active
           : NutritionMath.estimatedActiveCalories(profile.activityLevel);
@@ -79,8 +78,9 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
         age: NutritionMath.ageFromBirthYear(profile.birthYear),
       );
       final tdee = bmr + activeValue;
-      final deficit =
-          NutritionMath.dailyDeficitFromWeeklyRate(profile.weeklyRateKg);
+      final deficit = NutritionMath.dailyDeficitFromWeeklyRate(
+        profile.weeklyRateKg,
+      );
       final calories = NutritionMath.safeCalorieTarget(
         tdee: tdee,
         deficit: deficit,
@@ -99,10 +99,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
         _sodium.text = macros.sodiumMg.toString();
       });
       if (!mounted) return;
-      showAppSnack(
-        context,
-        active > 0 ? '已按近 7 天活动量计算' : '已按资料中的活动量估算',
-      );
+      showAppSnack(context, active > 0 ? '已按近 7 天活动量计算' : '已按资料中的活动量估算');
     } catch (e) {
       if (!mounted) return;
       showAppSnack(context, '计算失败：$e', error: true);
@@ -138,7 +135,9 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await ref.read(databaseProvider).addTarget(
+      await ref
+          .read(databaseProvider)
+          .addTarget(
             TargetsCompanion.insert(
               calories: calories,
               proteinG: protein,
@@ -150,9 +149,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
           );
       if (!mounted) return;
       Navigator.of(context).pop();
-      messenger.showSnackBar(
-        const SnackBar(content: Text('每日目标已更新')),
-      );
+      messenger.showSnackBar(const SnackBar(content: Text('每日目标已更新')));
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -208,9 +205,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
                           const SizedBox(height: 12),
                           Row(
                             children: [
-                              Expanded(
-                                child: _field(_protein, '蛋白质', 'g'),
-                              ),
+                              Expanded(child: _field(_protein, '蛋白质', 'g')),
                               const SizedBox(width: 10),
                               Expanded(child: _field(_fat, '脂肪', 'g')),
                             ],
@@ -283,8 +278,9 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
                             ? const SizedBox(
                                 width: 18,
                                 height: 18,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               )
                             : const Icon(Icons.check_rounded, size: 19),
                         label: Text(_saving ? '保存中…' : '保存为目标'),
@@ -308,12 +304,9 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
   }) {
     return TextField(
       controller: controller,
-      keyboardType: keyboardType ??
-          const TextInputType.numberWithOptions(decimal: true),
-      decoration: InputDecoration(
-        labelText: label,
-        suffixText: suffix,
-      ),
+      keyboardType:
+          keyboardType ?? const TextInputType.numberWithOptions(decimal: true),
+      decoration: InputDecoration(labelText: label, suffixText: suffix),
     );
   }
 }

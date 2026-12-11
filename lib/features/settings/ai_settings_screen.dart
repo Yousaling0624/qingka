@@ -47,13 +47,13 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
   }
 
   AiConfig _currentConfig() => AiConfig(
-        baseUrl: _baseUrl.text.trim(),
-        model: _model.text.trim(),
-        apiKey: _apiKey.text.trim(),
-        enabled: _enabled,
-        dailyLimit: int.tryParse(_dailyLimit.text.trim()) ??
-            AiConfig.defaults.dailyLimit,
-      );
+    baseUrl: _baseUrl.text.trim(),
+    model: _model.text.trim(),
+    apiKey: _apiKey.text.trim(),
+    enabled: _enabled,
+    dailyLimit:
+        int.tryParse(_dailyLimit.text.trim()) ?? AiConfig.defaults.dailyLimit,
+  );
 
   Future<void> _test() async {
     if (_testing) return;
@@ -76,8 +76,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
   Future<void> _save() async {
     if (_saving) return;
     final config = _currentConfig();
-    if (config.enabled &&
-        (config.baseUrl.isEmpty || config.model.isEmpty)) {
+    if (config.enabled && (config.baseUrl.isEmpty || config.model.isEmpty)) {
       showAppSnack(context, '请填写 Base URL 和模型名', error: true);
       return;
     }
@@ -94,9 +93,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
       ref.invalidate(aiConfigProvider);
       if (!mounted) return;
       Navigator.of(context).pop();
-      messenger.showSnackBar(
-        const SnackBar(content: Text('AI 配置已保存')),
-      );
+      messenger.showSnackBar(const SnackBar(content: Text('AI 配置已保存')));
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -121,9 +118,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
       return const AppBackground(
         child: Scaffold(
           backgroundColor: Colors.transparent,
-          body: Center(
-            child: CircularProgressIndicator(color: AppColors.mint),
-          ),
+          body: Center(child: CircularProgressIndicator(color: AppColors.mint)),
         ),
       );
     }
@@ -281,8 +276,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
                             keyboardType: TextInputType.url,
                             decoration: const InputDecoration(
                               labelText: 'Base URL',
-                              hintText:
-                                  'https://dashscope.aliyuncs.com/compatible-mode/v1',
+                              hintText: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
                             ),
                           ),
                           const SizedBox(height: 12),
@@ -379,8 +373,10 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
                                       strokeWidth: 2,
                                     ),
                                   )
-                                : const Icon(Icons.wifi_tethering_rounded,
-                                    size: 18),
+                                : const Icon(
+                                    Icons.wifi_tethering_rounded,
+                                    size: 18,
+                                  ),
                             label: const Text('测试配置'),
                           ),
                         ),

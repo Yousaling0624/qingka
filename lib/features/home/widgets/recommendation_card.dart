@@ -188,8 +188,9 @@ class _MainRecommendation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tagColor =
-        recommendation.tag == '即食' ? AppColors.mint : AppColors.orange;
+    final tagColor = recommendation.tag == '即食'
+        ? AppColors.mint
+        : AppColors.orange;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -329,12 +330,14 @@ class _AlternativeTile extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: (isDark ? Colors.white : Colors.black)
-              .withValues(alpha: isDark ? 0.045 : 0.035),
+          color: (isDark ? Colors.white : Colors.black).withValues(
+            alpha: isDark ? 0.045 : 0.035,
+          ),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: (isDark ? Colors.white : Colors.black)
-                .withValues(alpha: isDark ? 0.10 : 0.08),
+            color: (isDark ? Colors.white : Colors.black).withValues(
+              alpha: isDark ? 0.10 : 0.08,
+            ),
           ),
         ),
         child: Row(

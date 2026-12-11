@@ -8,7 +8,6 @@ import 'app_theme.dart';
 /// visual language but is much cheaper on low-end Android devices.
 final ValueNotifier<bool> reduceGlassNotifier = ValueNotifier<bool>(false);
 
-
 class AppBackground extends StatelessWidget {
   const AppBackground({super.key, required this.child});
 
@@ -332,12 +331,7 @@ class GlassSheet extends StatelessWidget {
 }
 
 class GradientText extends StatelessWidget {
-  const GradientText(
-    this.text, {
-    super.key,
-    required this.style,
-    this.colors,
-  });
+  const GradientText(this.text, {super.key, required this.style, this.colors});
 
   final String text;
   final TextStyle style;
@@ -345,7 +339,8 @@ class GradientText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = colors ??
+    final palette =
+        colors ??
         [
           Theme.of(context).colorScheme.primary,
           Theme.of(context).colorScheme.secondary,

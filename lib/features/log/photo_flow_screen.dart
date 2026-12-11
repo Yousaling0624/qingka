@@ -88,7 +88,9 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
     });
     try {
       final config = await ref.read(aiConfigProvider.future);
-      final result = await ref.read(aiServiceProvider).analyzeImage(
+      final result = await ref
+          .read(aiServiceProvider)
+          .analyzeImage(
             path: path,
             config: config,
             db: ref.read(databaseProvider),
@@ -232,11 +234,11 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
                         onPressed: _loading
                             ? null
                             : () => setState(() {
-                                  _result = null;
-                                  _items = [];
-                                  _error = null;
-                                  _imagePath = null;
-                                }),
+                                _result = null;
+                                _items = [];
+                                _error = null;
+                                _imagePath = null;
+                              }),
                         style: TextButton.styleFrom(
                           foregroundColor: AppColors.mint,
                         ),
@@ -420,7 +422,11 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.info_outline_rounded, size: 17, color: AppColors.muted),
+              Icon(
+                Icons.info_outline_rounded,
+                size: 17,
+                color: AppColors.muted,
+              ),
               SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -461,10 +467,7 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
                       color: Colors.white.withValues(alpha: 0.04),
                       child: const Text(
                         '图片预览不可用',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppColors.muted,
-                        ),
+                        style: TextStyle(fontSize: 11, color: AppColors.muted),
                       ),
                     ),
                   ),
@@ -532,9 +535,7 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
               ],
               OutlinedButton.icon(
                 onPressed: _addManualItem,
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 44),
-                ),
+                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
                 icon: const Icon(Icons.add_rounded, size: 18),
                 label: const Text('补充一项'),
               ),
@@ -673,13 +674,13 @@ class _AiItemCard extends StatelessWidget {
     final confidenceColor = item.confidence >= 0.75
         ? AppColors.mint
         : item.confidence >= 0.5
-            ? AppColors.orange
-            : AppColors.red;
+        ? AppColors.orange
+        : AppColors.red;
     final confidenceLabel = item.confidence >= 0.75
         ? '高'
         : item.confidence >= 0.5
-            ? '中'
-            : '低';
+        ? '中'
+        : '低';
     final ranges = <String>[];
     if (item.gramsMin != null && item.gramsMax != null) {
       ranges.add('份量 ${item.gramsMin!.round()}–${item.gramsMax!.round()}g');
@@ -745,8 +746,10 @@ class _AiItemCard extends StatelessWidget {
               GestureDetector(
                 onTap: onEditGrams,
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 5,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.mint.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(9),
@@ -788,10 +791,7 @@ class _AiItemCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             '蛋白 ${item.proteinG.round()}g · 脂肪 ${item.fatG.round()}g · 碳水 ${item.carbsG.round()}g',
-            style: const TextStyle(
-              fontSize: 9.5,
-              color: AppColors.muted,
-            ),
+            style: const TextStyle(fontSize: 9.5, color: AppColors.muted),
           ),
           if (ranges.isNotEmpty) ...[
             const SizedBox(height: 7),
@@ -828,8 +828,9 @@ class _GramsDialog extends StatefulWidget {
 }
 
 class _GramsDialogState extends State<_GramsDialog> {
-  late final TextEditingController _controller =
-      TextEditingController(text: widget.initial);
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial,
+  );
 
   @override
   void dispose() {
@@ -845,10 +846,7 @@ class _GramsDialogState extends State<_GramsDialog> {
         controller: _controller,
         autofocus: true,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        decoration: const InputDecoration(
-          labelText: '可食部分',
-          suffixText: 'g',
-        ),
+        decoration: const InputDecoration(labelText: '可食部分', suffixText: 'g'),
       ),
       actions: [
         TextButton(
@@ -856,10 +854,8 @@ class _GramsDialogState extends State<_GramsDialog> {
           child: const Text('取消'),
         ),
         FilledButton(
-          onPressed: () => Navigator.pop(
-            context,
-            double.tryParse(_controller.text.trim()),
-          ),
+          onPressed: () =>
+              Navigator.pop(context, double.tryParse(_controller.text.trim())),
           child: const Text('确定'),
         ),
       ],
@@ -941,8 +937,9 @@ class _ManualItemDialogState extends State<_ManualItemDialog> {
                 Expanded(
                   child: TextField(
                     controller: _grams,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     decoration: const InputDecoration(
                       labelText: '份量',
                       suffixText: 'g',
@@ -953,8 +950,9 @@ class _ManualItemDialogState extends State<_ManualItemDialog> {
                 Expanded(
                   child: TextField(
                     controller: _calories,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     decoration: const InputDecoration(
                       labelText: '热量',
                       suffixText: 'kcal',
@@ -969,8 +967,9 @@ class _ManualItemDialogState extends State<_ManualItemDialog> {
                 Expanded(
                   child: TextField(
                     controller: _protein,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     decoration: const InputDecoration(
                       labelText: '蛋白',
                       suffixText: 'g',
@@ -981,8 +980,9 @@ class _ManualItemDialogState extends State<_ManualItemDialog> {
                 Expanded(
                   child: TextField(
                     controller: _fat,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     decoration: const InputDecoration(
                       labelText: '脂肪',
                       suffixText: 'g',
@@ -994,8 +994,9 @@ class _ManualItemDialogState extends State<_ManualItemDialog> {
             const SizedBox(height: 10),
             TextField(
               controller: _carbs,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               decoration: const InputDecoration(
                 labelText: '碳水',
                 suffixText: 'g',
