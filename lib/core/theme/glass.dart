@@ -92,7 +92,7 @@ class GlassCard extends StatelessWidget {
   const GlassCard({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(20),
+    this.padding = const EdgeInsets.all(AppSpacing.s20),
     this.radius = 28,
     this.blur = 18,
     this.tint,
@@ -199,9 +199,12 @@ class GlassPill extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = color ?? Theme.of(context).colorScheme.primary;
     return GlassCard(
-      radius: 999,
+      radius: AppRadii.r999,
       blur: 14,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.s14,
+        vertical: AppSpacing.s9,
+      ),
       tint: selected ? accent : null,
       onTap: onTap,
       child: Row(
@@ -215,12 +218,12 @@ class GlassPill extends StatelessWidget {
                   ? (isDark ? Colors.black : Colors.white)
                   : (isDark ? AppColors.muted : AppColors.lightMuted),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: AppSpacing.s6),
           ],
           Text(
             label,
             style: TextStyle(
-              fontSize: 13,
+              fontSize: AppFontSizes.s13,
               fontWeight: FontWeight.w600,
               color: selected
                   ? (isDark ? Colors.black : Colors.white)
@@ -272,7 +275,12 @@ class GlassSheet extends StatelessWidget {
   const GlassSheet({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.fromLTRB(20, 12, 20, 24),
+    this.padding = const EdgeInsets.fromLTRB(
+      AppSpacing.s20,
+      AppSpacing.s12,
+      AppSpacing.s20,
+      AppSpacing.s24,
+    ),
   });
 
   final Widget child;
@@ -284,7 +292,9 @@ class GlassSheet extends StatelessWidget {
     return ValueListenableBuilder<bool>(
       valueListenable: reduceGlassNotifier,
       builder: (context, reduce, _) => ClipRRect(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+        borderRadius: const BorderRadius.vertical(
+          top: Radius.circular(AppRadii.r32),
+        ),
         child: BackdropFilter(
           filter: ImageFilter.blur(
             sigmaX: reduce ? 0 : 24,
@@ -297,7 +307,7 @@ class GlassSheet extends StatelessWidget {
                   ? AppColors.sheet.withValues(alpha: 0.88)
                   : Colors.white.withValues(alpha: 0.92),
               borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(32),
+                top: Radius.circular(AppRadii.r32),
               ),
               border: Border(
                 top: BorderSide(
@@ -313,10 +323,10 @@ class GlassSheet extends StatelessWidget {
                 Container(
                   width: 38,
                   height: 4,
-                  margin: const EdgeInsets.only(bottom: 16),
+                  margin: const EdgeInsets.only(bottom: AppSpacing.s16),
                   decoration: BoxDecoration(
                     color: isDark ? Colors.white24 : Colors.black12,
-                    borderRadius: BorderRadius.circular(99),
+                    borderRadius: BorderRadius.circular(AppRadii.r99),
                   ),
                 ),
                 child,

@@ -144,7 +144,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
           backgroundColor: Colors.transparent,
           body: Center(
             child: Padding(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(AppSpacing.s24),
               child: GlassCard(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -153,16 +153,16 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
                       '读取 AI 配置失败',
                       style: TextStyle(fontWeight: FontWeight.w700),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: AppSpacing.s8),
                     Text(
                       '${configAsync.error}',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
-                        fontSize: 11,
+                        fontSize: AppFontSizes.s11,
                         color: AppColors.muted,
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: AppSpacing.s14),
                     FilledButton(
                       onPressed: () => ref.invalidate(aiConfigProvider),
                       child: const Text('重试'),
@@ -183,7 +183,12 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.s16,
+                  AppSpacing.s8,
+                  AppSpacing.s16,
+                  AppSpacing.s4,
+                ),
                 child: Row(
                   children: [
                     GlassIconButton(
@@ -191,12 +196,12 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
                       tooltip: '返回',
                       onTap: () => context.pop(),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: AppSpacing.s12),
                     const Expanded(
                       child: Text(
                         'AI 识别',
                         style: TextStyle(
-                          fontSize: 21,
+                          fontSize: AppFontSizes.s21,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
@@ -206,11 +211,16 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
               ),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 32),
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.s20,
+                    AppSpacing.s10,
+                    AppSpacing.s20,
+                    AppSpacing.s32,
+                  ),
                   children: [
                     GlassCard(
-                      radius: 24,
-                      padding: const EdgeInsets.all(16),
+                      radius: AppRadii.r24,
+                      padding: const EdgeInsets.all(AppSpacing.s16),
                       child: Row(
                         children: [
                           const Icon(
@@ -218,7 +228,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
                             size: 21,
                             color: AppColors.mint,
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: AppSpacing.s12),
                           const Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -226,15 +236,15 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
                                 Text(
                                   '启用拍照识别',
                                   style: TextStyle(
-                                    fontSize: 14,
+                                    fontSize: AppFontSizes.s14,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
-                                SizedBox(height: 2),
+                                SizedBox(height: AppSpacing.s2),
                                 Text(
                                   '没有 API Key 时会返回演示结果',
                                   style: TextStyle(
-                                    fontSize: 10.5,
+                                    fontSize: AppFontSizes.s10_5,
                                     color: AppColors.muted,
                                   ),
                                 ),
@@ -250,17 +260,17 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: AppSpacing.s14),
                     const Text(
                       '预设',
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: AppFontSizes.s13,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: AppSpacing.s8),
                     Wrap(
-                      spacing: 8,
+                      spacing: AppSpacing.s8,
                       runSpacing: 8,
                       children: [
                         GlassPill(
@@ -281,10 +291,10 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: AppSpacing.s14),
                     GlassCard(
-                      radius: 24,
-                      padding: const EdgeInsets.all(16),
+                      radius: AppRadii.r24,
+                      padding: const EdgeInsets.all(AppSpacing.s16),
                       child: Column(
                         children: [
                           TextField(
@@ -295,7 +305,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
                               hintText: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
                             ),
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: AppSpacing.s12),
                           TextField(
                             controller: _model,
                             decoration: const InputDecoration(
@@ -303,7 +313,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
                               hintText: 'qwen3-vl-plus',
                             ),
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: AppSpacing.s12),
                           TextField(
                             controller: _apiKey,
                             obscureText: _obscure,
@@ -324,7 +334,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
                               ),
                             ),
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: AppSpacing.s12),
                           TextField(
                             controller: _dailyLimit,
                             keyboardType: TextInputType.number,
@@ -336,10 +346,10 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: AppSpacing.s14),
                     const GlassCard(
-                      radius: 20,
-                      padding: EdgeInsets.all(15),
+                      radius: AppRadii.r20,
+                      padding: EdgeInsets.all(AppSpacing.s15),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -350,21 +360,21 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
                                 size: 16,
                                 color: AppColors.mint,
                               ),
-                              SizedBox(width: 8),
+                              SizedBox(width: AppSpacing.s8),
                               Text(
                                 'Key 存在系统安全存储，不写入备份文件',
                                 style: TextStyle(
-                                  fontSize: 10.5,
+                                  fontSize: AppFontSizes.s10_5,
                                   color: AppColors.muted,
                                 ),
                               ),
                             ],
                           ),
-                          SizedBox(height: 8),
+                          SizedBox(height: AppSpacing.s8),
                           Text(
                             '支持任意 OpenAI 兼容的视觉模型接口（DashScope、豆包、OpenAI、Gemini 兼容网关等）。Qwen3-VL-Plus 官方价约 ¥4/千张图片，以实际账单为准；每日次数限制可防止误用。',
                             style: TextStyle(
-                              fontSize: 10.5,
+                              fontSize: AppFontSizes.s10_5,
                               color: AppColors.muted,
                               height: 1.55,
                             ),
@@ -372,7 +382,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: AppSpacing.s18),
                     Row(
                       children: [
                         Expanded(
@@ -396,7 +406,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
                             label: const Text('测试配置'),
                           ),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: AppSpacing.s10),
                         Expanded(
                           child: FilledButton.icon(
                             onPressed: _saving ? null : _save,

@@ -166,7 +166,12 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.s16,
+                  AppSpacing.s8,
+                  AppSpacing.s16,
+                  AppSpacing.s4,
+                ),
                 child: Row(
                   children: [
                     GlassIconButton(
@@ -174,12 +179,12 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
                       tooltip: '返回',
                       onTap: () => context.pop(),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: AppSpacing.s12),
                     const Expanded(
                       child: Text(
                         '每日目标',
                         style: TextStyle(
-                          fontSize: 21,
+                          fontSize: AppFontSizes.s21,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
@@ -189,11 +194,16 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
               ),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 32),
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.s20,
+                    AppSpacing.s10,
+                    AppSpacing.s20,
+                    AppSpacing.s32,
+                  ),
                   children: [
                     GlassCard(
-                      radius: 24,
-                      padding: const EdgeInsets.all(16),
+                      radius: AppRadii.r24,
+                      padding: const EdgeInsets.all(AppSpacing.s16),
                       child: Column(
                         children: [
                           _field(
@@ -202,19 +212,19 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
                             'kcal',
                             keyboardType: TextInputType.number,
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: AppSpacing.s12),
                           Row(
                             children: [
                               Expanded(child: _field(_protein, '蛋白质', 'g')),
-                              const SizedBox(width: 10),
+                              const SizedBox(width: AppSpacing.s10),
                               Expanded(child: _field(_fat, '脂肪', 'g')),
                             ],
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: AppSpacing.s12),
                           Row(
                             children: [
                               Expanded(child: _field(_carbs, '碳水', 'g')),
-                              const SizedBox(width: 10),
+                              const SizedBox(width: AppSpacing.s10),
                               Expanded(
                                 child: _field(
                                   _sodium,
@@ -228,7 +238,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: AppSpacing.s12),
                     OutlinedButton.icon(
                       onPressed: _calculating ? null : _autoCalculate,
                       style: OutlinedButton.styleFrom(
@@ -243,10 +253,10 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
                           : const Icon(Icons.auto_awesome_rounded, size: 18),
                       label: const Text('按资料和活动量自动计算'),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: AppSpacing.s14),
                     const GlassCard(
-                      radius: 20,
-                      padding: EdgeInsets.all(15),
+                      radius: AppRadii.r20,
+                      padding: EdgeInsets.all(AppSpacing.s15),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -255,12 +265,12 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
                             size: 17,
                             color: AppColors.mint,
                           ),
-                          SizedBox(width: 9),
+                          SizedBox(width: AppSpacing.s9),
                           Expanded(
                             child: Text(
                               '自动计算使用 Mifflin-St Jeor 基础代谢 + 近 7 天活动热量，并按每周减重速度算缺口。目标不会低于基础代谢或 1200/1500 kcal 的安全下限。',
                               style: TextStyle(
-                                fontSize: 10.5,
+                                fontSize: AppFontSizes.s10_5,
                                 color: AppColors.muted,
                                 height: 1.55,
                               ),
@@ -269,7 +279,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: AppSpacing.s20),
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton.icon(

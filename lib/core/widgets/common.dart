@@ -3,7 +3,12 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../theme/glass.dart';
 
-const pagePadding = EdgeInsets.fromLTRB(20, 8, 20, 132);
+const pagePadding = EdgeInsets.fromLTRB(
+  AppSpacing.s20,
+  AppSpacing.s8,
+  AppSpacing.s20,
+  AppSpacing.s132,
+);
 
 String formatDuration(Duration duration) {
   final safe = duration.isNegative ? Duration.zero : duration;
@@ -35,7 +40,10 @@ class SectionHeader extends StatelessWidget {
         ? AppColors.muted
         : AppColors.lightMuted;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10, top: 4),
+      padding: const EdgeInsets.only(
+        bottom: AppSpacing.s10,
+        top: AppSpacing.s4,
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
@@ -46,14 +54,17 @@ class SectionHeader extends StatelessWidget {
                 Text(
                   title,
                   style: const TextStyle(
-                    fontSize: 18,
+                    fontSize: AppFontSizes.s18,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.2,
                   ),
                 ),
                 if (subtitle != null) ...[
-                  const SizedBox(height: 2),
-                  Text(subtitle!, style: TextStyle(fontSize: 12, color: muted)),
+                  const SizedBox(height: AppSpacing.s2),
+                  Text(
+                    subtitle!,
+                    style: TextStyle(fontSize: AppFontSizes.s12, color: muted),
+                  ),
                 ],
               ],
             ),
@@ -85,7 +96,7 @@ class ProgressBar extends StatelessWidget {
     return SizedBox(
       height: height,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(99),
+        borderRadius: BorderRadius.circular(AppRadii.r99),
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -102,7 +113,7 @@ class ProgressBar extends StatelessWidget {
                 widthFactor: value.clamp(0.0, 1.0),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(99),
+                    borderRadius: BorderRadius.circular(AppRadii.r99),
                     gradient: LinearGradient(
                       colors: [color.withValues(alpha: 0.55), color],
                     ),
@@ -138,7 +149,7 @@ class MacroProgressRow extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final muted = isDark ? AppColors.muted : AppColors.lightMuted;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.s7),
       child: Column(
         children: [
           Row(
@@ -146,18 +157,18 @@ class MacroProgressRow extends StatelessWidget {
               Text(
                 label,
                 style: const TextStyle(
-                  fontSize: 13,
+                  fontSize: AppFontSizes.s13,
                   fontWeight: FontWeight.w600,
                 ),
               ),
               const Spacer(),
               Text(
                 '${value.round()} / ${target.round()} $unit',
-                style: TextStyle(fontSize: 12, color: muted),
+                style: TextStyle(fontSize: AppFontSizes.s12, color: muted),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: AppSpacing.s6),
           ProgressBar(
             value: target <= 0 ? 0 : value / target,
             color: value > target && target > 0 ? AppColors.orange : color,
@@ -195,16 +206,20 @@ class StatColumn extends StatelessWidget {
       children: [
         Text(
           label,
-          style: TextStyle(fontSize: 11, color: muted, letterSpacing: 0.2),
+          style: TextStyle(
+            fontSize: AppFontSizes.s11,
+            color: muted,
+            letterSpacing: 0.2,
+          ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: AppSpacing.s4),
         RichText(
           text: TextSpan(
             children: [
               TextSpan(
                 text: value,
                 style: TextStyle(
-                  fontSize: 19,
+                  fontSize: AppFontSizes.s19,
                   fontWeight: FontWeight.w800,
                   color:
                       color ?? (isDark ? AppColors.text : AppColors.lightText),
@@ -213,7 +228,7 @@ class StatColumn extends StatelessWidget {
               if (unit != null)
                 TextSpan(
                   text: ' $unit',
-                  style: TextStyle(fontSize: 10, color: muted),
+                  style: TextStyle(fontSize: AppFontSizes.s10, color: muted),
                 ),
             ],
           ),
@@ -242,7 +257,10 @@ class EmptyState extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final muted = isDark ? AppColors.muted : AppColors.lightMuted;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 12),
+      padding: const EdgeInsets.symmetric(
+        vertical: AppSpacing.s26,
+        horizontal: AppSpacing.s12,
+      ),
       child: Column(
         children: [
           Container(
@@ -260,21 +278,31 @@ class EmptyState extends StatelessWidget {
               color: isDark ? AppColors.mint : AppColors.mintDeep,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.s12),
           Text(
             title,
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+            style: const TextStyle(
+              fontSize: AppFontSizes.s15,
+              fontWeight: FontWeight.w700,
+            ),
             textAlign: TextAlign.center,
           ),
           if (message != null) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: AppSpacing.s6),
             Text(
               message!,
-              style: TextStyle(fontSize: 12, color: muted, height: 1.5),
+              style: TextStyle(
+                fontSize: AppFontSizes.s12,
+                color: muted,
+                height: 1.5,
+              ),
               textAlign: TextAlign.center,
             ),
           ],
-          if (action != null) ...[const SizedBox(height: 16), action!],
+          if (action != null) ...[
+            const SizedBox(height: AppSpacing.s16),
+            action!,
+          ],
         ],
       ),
     );
@@ -290,8 +318,11 @@ class SettingsGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return GlassCard(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-      radius: 24,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.s6,
+        vertical: AppSpacing.s4,
+      ),
+      radius: AppRadii.r24,
       child: Column(
         children: [
           for (var i = 0; i < children.length; i++) ...[
@@ -334,9 +365,12 @@ class SettingsTile extends StatelessWidget {
     final accent = iconColor ?? (isDark ? AppColors.mint : AppColors.mintDeep);
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(AppRadii.r18),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.s10,
+          vertical: AppSpacing.s11,
+        ),
         child: Row(
           children: [
             Container(
@@ -344,11 +378,11 @@ class SettingsTile extends StatelessWidget {
               height: 36,
               decoration: BoxDecoration(
                 color: accent.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(AppRadii.r12),
               ),
               child: Icon(icon, size: 19, color: accent),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: AppSpacing.s12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -356,21 +390,24 @@ class SettingsTile extends StatelessWidget {
                   Text(
                     title,
                     style: const TextStyle(
-                      fontSize: 14,
+                      fontSize: AppFontSizes.s14,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                   if (subtitle != null) ...[
-                    const SizedBox(height: 2),
+                    const SizedBox(height: AppSpacing.s2),
                     Text(
                       subtitle!,
-                      style: TextStyle(fontSize: 11.5, color: muted),
+                      style: TextStyle(
+                        fontSize: AppFontSizes.s11_5,
+                        color: muted,
+                      ),
                     ),
                   ],
                 ],
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: AppSpacing.s8),
             trailing ??
                 Icon(Icons.chevron_right_rounded, size: 20, color: muted),
           ],

@@ -64,7 +64,12 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.s16,
+                  AppSpacing.s8,
+                  AppSpacing.s16,
+                  AppSpacing.s4,
+                ),
                 child: Row(
                   children: [
                     GlassIconButton(
@@ -72,7 +77,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                       tooltip: '返回',
                       onTap: () => context.pop(),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: AppSpacing.s12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -80,14 +85,14 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                           const Text(
                             '添加食物',
                             style: TextStyle(
-                              fontSize: 21,
+                              fontSize: AppFontSizes.s21,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
                           Text(
                             '${formatDateCn(widget.day)} · ${mealTypeLabel(widget.mealType)}',
                             style: const TextStyle(
-                              fontSize: 11,
+                              fontSize: AppFontSizes.s11,
                               color: AppColors.muted,
                             ),
                           ),
@@ -108,7 +113,12 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.s20,
+                  AppSpacing.s12,
+                  AppSpacing.s20,
+                  AppSpacing.s0,
+                ),
                 child: TextField(
                   controller: _search,
                   textInputAction: TextInputAction.search,
@@ -134,14 +144,17 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: AppSpacing.s10),
               SizedBox(
                 height: 38,
                 child: ListView.separated(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.s20,
+                  ),
                   scrollDirection: Axis.horizontal,
                   itemCount: _categories.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(width: AppSpacing.s8),
                   itemBuilder: (context, index) {
                     final category = _categories[index];
                     return GlassPill(
@@ -152,7 +165,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                   },
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: AppSpacing.s10),
               Expanded(
                 child: results.when(
                   loading: () => const Center(
@@ -181,9 +194,15 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                       );
                     }
                     return ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(20, 2, 20, 20),
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.s20,
+                        AppSpacing.s2,
+                        AppSpacing.s20,
+                        AppSpacing.s20,
+                      ),
                       itemCount: filtered.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      separatorBuilder: (_, _) =>
+                          const SizedBox(height: AppSpacing.s8),
                       itemBuilder: (context, index) {
                         final food = filtered[index];
                         return _FoodRow(
@@ -202,7 +221,12 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
               ),
               SafeArea(
                 top: false,
-                minimum: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                minimum: const EdgeInsets.fromLTRB(
+                  AppSpacing.s20,
+                  AppSpacing.s4,
+                  AppSpacing.s20,
+                  AppSpacing.s12,
+                ),
                 child: Row(
                   children: [
                     Expanded(
@@ -215,7 +239,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                         label: const Text('自定义食物'),
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: AppSpacing.s10),
                     Expanded(
                       child: FilledButton.icon(
                         onPressed: () {
@@ -256,12 +280,15 @@ class _FoodRow extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(AppRadii.r18),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.s14,
+            vertical: AppSpacing.s12,
+          ),
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: 0.045),
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(AppRadii.r18),
             border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
           ),
           child: Row(
@@ -272,18 +299,18 @@ class _FoodRow extends StatelessWidget {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: _categoryColor(food.category).withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(AppRadii.r12),
                 ),
                 child: Text(
                   food.name.isEmpty ? '?' : food.name.substring(0, 1),
                   style: TextStyle(
-                    fontSize: 16,
+                    fontSize: AppFontSizes.s16,
                     fontWeight: FontWeight.w700,
                     color: _categoryColor(food.category),
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: AppSpacing.s12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -293,30 +320,30 @@ class _FoodRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 14,
+                        fontSize: AppFontSizes.s14,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: AppSpacing.s3),
                     Text(
                       '${food.category} · ${food.caloriesPer100g.round()} kcal/100g · 蛋白 ${food.proteinPer100g.round()}g',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 10.5,
+                        fontSize: AppFontSizes.s10_5,
                         color: AppColors.muted,
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: AppSpacing.s8),
               Container(
                 width: 30,
                 height: 30,
                 decoration: BoxDecoration(
                   color: AppColors.mint.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(AppRadii.r10),
                 ),
                 child: const Icon(
                   Icons.add_rounded,
@@ -415,16 +442,22 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
       children: [
         Text(
           food.name,
-          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+          style: const TextStyle(
+            fontSize: AppFontSizes.s22,
+            fontWeight: FontWeight.w800,
+          ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: AppSpacing.s4),
         Text(
           '${food.category} · 每 100g ${food.caloriesPer100g.round()} kcal',
-          style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+          style: const TextStyle(
+            fontSize: AppFontSizes.s11_5,
+            color: AppColors.muted,
+          ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: AppSpacing.s16),
         Wrap(
-          spacing: 8,
+          spacing: AppSpacing.s8,
           runSpacing: 8,
           children: [
             for (final meal in const ['breakfast', 'lunch', 'dinner', 'snack'])
@@ -435,7 +468,7 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
               ),
           ],
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: AppSpacing.s14),
         TextField(
           controller: _grams,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -446,9 +479,9 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
           ),
           onChanged: (_) => setState(() {}),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: AppSpacing.s10),
         Wrap(
-          spacing: 8,
+          spacing: AppSpacing.s8,
           runSpacing: 8,
           children: [
             GlassPill(
@@ -471,12 +504,12 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
             ),
           ],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: AppSpacing.s16),
         Container(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(AppSpacing.s14),
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: 0.04),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(AppRadii.r16),
           ),
           child: Row(
             children: [
@@ -512,12 +545,15 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
             ],
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpacing.s8),
         Text(
           '钠 ${(food.sodiumPer100g * _ratio).round()} mg',
-          style: const TextStyle(fontSize: 11, color: AppColors.muted),
+          style: const TextStyle(
+            fontSize: AppFontSizes.s11,
+            color: AppColors.muted,
+          ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: AppSpacing.s16),
         SizedBox(
           width: double.infinity,
           child: FilledButton.icon(

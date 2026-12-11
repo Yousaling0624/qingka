@@ -90,7 +90,12 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.s16,
+                  AppSpacing.s8,
+                  AppSpacing.s16,
+                  AppSpacing.s4,
+                ),
                 child: Row(
                   children: [
                     GlassIconButton(
@@ -98,12 +103,12 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
                       tooltip: '返回',
                       onTap: () => context.pop(),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: AppSpacing.s12),
                     const Expanded(
                       child: Text(
                         '轻断食',
                         style: TextStyle(
-                          fontSize: 21,
+                          fontSize: AppFontSizes.s21,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
@@ -113,11 +118,16 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
               ),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 32),
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.s20,
+                    AppSpacing.s10,
+                    AppSpacing.s20,
+                    AppSpacing.s32,
+                  ),
                   children: [
                     GlassCard(
-                      radius: 24,
-                      padding: const EdgeInsets.all(16),
+                      radius: AppRadii.r24,
+                      padding: const EdgeInsets.all(AppSpacing.s16),
                       child: Row(
                         children: [
                           const Icon(
@@ -125,7 +135,7 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
                             size: 21,
                             color: AppColors.mint,
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: AppSpacing.s12),
                           const Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -133,15 +143,15 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
                                 Text(
                                   '启用轻断食',
                                   style: TextStyle(
-                                    fontSize: 14,
+                                    fontSize: AppFontSizes.s14,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
-                                SizedBox(height: 2),
+                                SizedBox(height: AppSpacing.s2),
                                 Text(
                                   '关闭后按三餐模式记录，不再提示断食窗口',
                                   style: TextStyle(
-                                    fontSize: 10.5,
+                                    fontSize: AppFontSizes.s10_5,
                                     color: AppColors.muted,
                                   ),
                                 ),
@@ -157,17 +167,17 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: AppSpacing.s16),
                     const Text(
                       '选择方案',
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: AppFontSizes.s13,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: AppSpacing.s8),
                     Wrap(
-                      spacing: 8,
+                      spacing: AppSpacing.s8,
                       runSpacing: 8,
                       children: [
                         for (final protocol in const [
@@ -183,21 +193,21 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
                           ),
                       ],
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: AppSpacing.s14),
                     GlassCard(
-                      radius: 24,
-                      padding: const EdgeInsets.all(16),
+                      radius: AppRadii.r24,
+                      padding: const EdgeInsets.all(AppSpacing.s16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
                             '进食窗口',
                             style: TextStyle(
-                              fontSize: 14,
+                              fontSize: AppFontSizes.s14,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
-                          const SizedBox(height: 10),
+                          const SizedBox(height: AppSpacing.s10),
                           Row(
                             children: [
                               Expanded(
@@ -208,7 +218,7 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
                                       setState(() => _start = value),
                                 ),
                               ),
-                              const SizedBox(width: 10),
+                              const SizedBox(width: AppSpacing.s10),
                               Expanded(
                                 child: _HourDropdown(
                                   label: '结束',
@@ -220,11 +230,11 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
                             ],
                           ),
                           if (!valid) ...[
-                            const SizedBox(height: 8),
+                            const SizedBox(height: AppSpacing.s8),
                             const Text(
                               '结束时间要晚于开始时间',
                               style: TextStyle(
-                                fontSize: 10.5,
+                                fontSize: AppFontSizes.s10_5,
                                 color: AppColors.orange,
                               ),
                             ),
@@ -232,11 +242,11 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: AppSpacing.s14),
                     GlassCard(
-                      radius: 24,
+                      radius: AppRadii.r24,
                       tint: AppColors.mint,
-                      padding: const EdgeInsets.all(18),
+                      padding: const EdgeInsets.all(AppSpacing.s18),
                       child: Column(
                         children: [
                           Row(
@@ -244,7 +254,7 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
                               const Text(
                                 '现在',
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: AppFontSizes.s12,
                                   color: AppColors.muted,
                                 ),
                               ),
@@ -252,7 +262,7 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
                               Text(
                                 _enabled ? status.label : '三餐模式',
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: AppFontSizes.s12,
                                   fontWeight: FontWeight.w700,
                                   color: _enabled
                                       ? status.isEatingWindow
@@ -263,7 +273,7 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 10),
+                          const SizedBox(height: AppSpacing.s10),
                           Text(
                             _enabled
                                 ? (status.isEatingWindow
@@ -272,16 +282,16 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
                                 : '随时可以记录，推荐仍然会参考今天的剩余额度。',
                             textAlign: TextAlign.center,
                             style: const TextStyle(
-                              fontSize: 12,
+                              fontSize: AppFontSizes.s12,
                               color: AppColors.muted,
                               height: 1.5,
                             ),
                           ),
-                          const SizedBox(height: 10),
+                          const SizedBox(height: AppSpacing.s10),
                           Text(
                             '${formatHour(_start)}–${formatHour(_end)} 进食 · ${24 - (_end - _start)} 小时断食',
                             style: const TextStyle(
-                              fontSize: 11,
+                              fontSize: AppFontSizes.s11,
                               color: AppColors.mint,
                               fontWeight: FontWeight.w600,
                             ),
@@ -289,34 +299,34 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: AppSpacing.s14),
                     const GlassCard(
-                      radius: 20,
-                      padding: EdgeInsets.all(15),
+                      radius: AppRadii.r20,
+                      padding: EdgeInsets.all(AppSpacing.s15),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             '小提示',
                             style: TextStyle(
-                              fontSize: 13,
+                              fontSize: AppFontSizes.s13,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
-                          SizedBox(height: 7),
+                          SizedBox(height: AppSpacing.s7),
                           Text(
                             '16:8 表示每天 16 小时断食、8 小时进食。建议先从 14:10 或 16:8 开始；断食期间可以喝水、无糖茶或黑咖啡。',
                             style: TextStyle(
-                              fontSize: 10.5,
+                              fontSize: AppFontSizes.s10_5,
                               color: AppColors.muted,
                               height: 1.55,
                             ),
                           ),
-                          SizedBox(height: 7),
+                          SizedBox(height: AppSpacing.s7),
                           Text(
                             '孕期、哺乳期、低血糖、胃病或进食障碍人群不建议自行尝试。出现头晕、心慌等不适请停止。',
                             style: TextStyle(
-                              fontSize: 10.5,
+                              fontSize: AppFontSizes.s10_5,
                               color: AppColors.orange,
                               height: 1.55,
                             ),
@@ -324,7 +334,7 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: AppSpacing.s18),
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton.icon(
@@ -370,14 +380,17 @@ class _HourDropdown extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(fontSize: 11, color: AppColors.muted),
+          style: const TextStyle(
+            fontSize: AppFontSizes.s11,
+            color: AppColors.muted,
+          ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: AppSpacing.s6),
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s12),
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: 0.055),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(AppRadii.r16),
             border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
           ),
           child: DropdownButtonHideUnderline(
@@ -385,7 +398,7 @@ class _HourDropdown extends StatelessWidget {
               value: value,
               isExpanded: true,
               dropdownColor: AppColors.surface,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(AppRadii.r16),
               icon: const Icon(
                 Icons.expand_more_rounded,
                 size: 18,
@@ -397,7 +410,7 @@ class _HourDropdown extends StatelessWidget {
                     value: hour,
                     child: Text(
                       formatHour(hour),
-                      style: const TextStyle(fontSize: 13),
+                      style: const TextStyle(fontSize: AppFontSizes.s13),
                     ),
                   ),
               ],

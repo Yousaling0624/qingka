@@ -39,30 +39,30 @@ class SplashScreen extends StatelessWidget {
                   color: AppColors.onMint,
                 ),
               ),
-              const SizedBox(height: 22),
+              const SizedBox(height: AppSpacing.s22),
               const GradientText(
                 '轻卡',
                 style: TextStyle(
-                  fontSize: 40,
+                  fontSize: AppFontSizes.s40,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 2,
                 ),
                 colors: [AppColors.mint, AppColors.orange],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpacing.s8),
               Text(
                 '把每天的热量，变轻一点',
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: AppFontSizes.s13,
                   color: AppColors.muted.withValues(alpha: 0.9),
                   letterSpacing: 0.6,
                 ),
               ),
-              const SizedBox(height: 34),
+              const SizedBox(height: AppSpacing.s34),
               SizedBox(
                 width: 118,
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(99),
+                  borderRadius: BorderRadius.circular(AppRadii.r99),
                   child: const LinearProgressIndicator(
                     minHeight: 3,
                     backgroundColor: AppColors.stroke,
@@ -95,7 +95,7 @@ class GateErrorScreen extends StatelessWidget {
         backgroundColor: Colors.transparent,
         body: Center(
           child: Padding(
-            padding: const EdgeInsets.all(28),
+            padding: const EdgeInsets.all(AppSpacing.s28),
             child: GlassCard(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -105,22 +105,25 @@ class GateErrorScreen extends StatelessWidget {
                     color: AppColors.orange,
                     size: 38,
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: AppSpacing.s14),
                   const Text(
                     '初始化失败',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                    style: TextStyle(
+                      fontSize: AppFontSizes.s18,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: AppSpacing.s8),
                   Text(
                     message,
                     textAlign: TextAlign.center,
                     style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: AppFontSizes.s12,
                       color: AppColors.muted,
                       height: 1.5,
                     ),
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: AppSpacing.s18),
                   FilledButton.icon(
                     onPressed: onRetry,
                     icon: const Icon(Icons.refresh_rounded),
