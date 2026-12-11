@@ -99,7 +99,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                           ),
                           child: const Icon(
                             Icons.camera_alt_rounded,
-                            color: Color(0xFF04241A),
+                            color: AppColors.onMint,
                             size: 25,
                           ),
                         ),

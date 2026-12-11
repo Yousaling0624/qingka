@@ -3,16 +3,30 @@ import 'package:flutter/material.dart';
 class AppColors {
   static const bg = Color(0xFF060A09);
   static const bg2 = Color(0xFF0A1210);
+  static const bg3 = Color(0xFF07110D);
   static const surface = Color(0xFF111B18);
+  static const sheet = Color(0xFF0D1613);
+  static const snack = Color(0xFF1B2A25);
+  static const snackLight = Color(0xFF263A33);
   static const mint = Color(0xFF6EF3C0);
   static const mintDeep = Color(0xFF2ED3A0);
+  static const onMint = Color(0xFF04241A);
   static const orange = Color(0xFFFFB067);
+  static const onOrange = Color(0xFF2A1604);
   static const red = Color(0xFFFF6B6B);
+  static const focus = Color(0xFF4C7BFF);
+  static const blue = Color(0xFF7FB2FF);
+  static const pink = Color(0xFFFF8FA3);
+  static const yellow = Color(0xFFFFD166);
+  static const purple = Color(0xFFB8A1FF);
+  static const sky = Color(0xFF9ED8FF);
   static const text = Color(0xFFF1F7F4);
   static const muted = Color(0xFF93A39D);
   static const stroke = Color(0x22FFFFFF);
 
   static const lightBg = Color(0xFFF2F7F4);
+  static const lightBg2 = Color(0xFFEAF4EF);
+  static const lightBg3 = Color(0xFFF7F3EC);
   static const lightSurface = Color(0xFFFFFFFF);
   static const lightText = Color(0xFF10201A);
   static const lightMuted = Color(0xFF61736C);
@@ -22,9 +36,9 @@ class AppTheme {
   static ThemeData dark() {
     const scheme = ColorScheme.dark(
       primary: AppColors.mint,
-      onPrimary: Color(0xFF04241A),
+      onPrimary: AppColors.onMint,
       secondary: AppColors.orange,
-      onSecondary: Color(0xFF2A1604),
+      onSecondary: AppColors.onOrange,
       surface: AppColors.surface,
       onSurface: AppColors.text,
       error: AppColors.red,
@@ -119,9 +133,7 @@ class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: isDark
-            ? const Color(0xFF1B2A25)
-            : const Color(0xFF263A33),
+        backgroundColor: isDark ? AppColors.snack : AppColors.snackLight,
         contentTextStyle: const TextStyle(color: Colors.white),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
