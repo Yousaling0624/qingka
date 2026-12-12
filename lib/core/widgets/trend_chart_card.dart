@@ -147,11 +147,16 @@ class _WeightHeader extends StatelessWidget {
             ),
             const Spacer(),
             if (goalWeight != null)
-              Padding(
-                padding: EdgeInsets.only(bottom: t.space.xxs),
-                child: Text(
-                  '目标 ${goalWeight!.toStringAsFixed(1)} kg',
-                  style: t.text.caption,
+              Flexible(
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: t.space.xxs),
+                  child: Text(
+                    '目标 ${goalWeight!.toStringAsFixed(1)} kg',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: t.text.caption,
+                  ),
                 ),
               ),
           ],

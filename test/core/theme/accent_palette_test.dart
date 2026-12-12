@@ -25,10 +25,19 @@ void main() {
       }
     });
 
-    test('default seed is the requested teal', () {
-      expect(AccentPalette.defaultSeed, const Color(0xFF2B9A9A));
-      expect(AccentPreset.values.first.seed, AccentPalette.defaultSeed);
-      expect(AccentPreset.values.first.label, '水鸭青');
+    test('fog is the default accent and leads the preset list', () {
+      expect(AccentPalette.defaultSeed, const Color(0xFF5B8DEF));
+      expect(AccentPreset.fallback, AccentPreset.fog);
+      expect(AccentPreset.values.first, AccentPreset.fog);
+      expect(AccentPreset.fog.label, '雾蓝');
+      expect(AccentPreset.values.map((preset) => preset.id), [
+        'fog',
+        'coral',
+        'amber',
+        'teal',
+        'wisteria',
+        'pine',
+      ]);
     });
 
     test('accentSoft is the seed composited at 12% over white', () {
@@ -51,7 +60,7 @@ void main() {
     });
 
     test('dark palette keeps strong readable on the dark card', () {
-      const surface = Color(0xFF151F1C);
+      const surface = Color(0xFF1C1C1E);
       for (final preset in AccentPreset.values) {
         final palette = AccentPalette.fromSeed(
           preset.seed,
@@ -62,6 +71,23 @@ void main() {
           AccentPalette.contrastRatio(palette.accentStrong, surface),
           greaterThanOrEqualTo(4.5),
           reason: '${preset.label} strong must pass AA on dark card',
+        );
+      }
+    });
+
+    test('dark accent is roughly 8% lighter than the seed', () {
+      for (final preset in AccentPreset.values) {
+        final palette = AccentPalette.fromSeed(
+          preset.seed,
+          surface: const Color(0xFF1C1C1E),
+          brightness: Brightness.dark,
+        );
+        final seedHsl = HSLColor.fromColor(preset.seed);
+        final accentHsl = HSLColor.fromColor(palette.accent);
+        expect(
+          accentHsl.lightness,
+          closeTo((seedHsl.lightness + 0.08).clamp(0.0, 1.0), 0.005),
+          reason: '${preset.label} data accent should lift 8% in dark mode',
         );
       }
     });
