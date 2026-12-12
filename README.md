@@ -42,6 +42,7 @@ Key 通过 `flutter_secure_storage` 存进 Android 安全存储（key 名 `ai.ap
 - 只有浮动底栏使用背景模糊（28dp），页面卡片与底部弹层均为实色；「我的 → 关闭底栏模糊」可切换为不透明底栏。
 - 数字字体为随包分发的 Manrope 400–700（SIL OFL，许可页可查），启用 tabular figures 防止数字跳动；中文使用系统字体。
 - 动效集中在 `lib/core/theme/app_motion.dart`：按压缩放 150ms、选中 200ms、环/数字 600ms，并尊重系统「移除动画」设置。
+- 根页面使用 `AppPageScaffold` 的大标题滚动框架；二级页使用 `AppDetailScaffold` 的 52dp 紧凑标题栏与可选固定底部操作，长列表通过 sliver 懒加载。
 
 ## 目录结构
 
