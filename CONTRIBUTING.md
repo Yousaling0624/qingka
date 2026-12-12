@@ -52,7 +52,7 @@ dart format .
   - 动效时长与曲线：`AppMotion`
   - Bento 卡片与通用控件：`lib/core/widgets/bento.dart`
   - 浮动底栏与实色弹层：`lib/core/theme/glass.dart`
-  - 根页面框架：`lib/core/widgets/app_page_scaffold.dart`；旧页面仍可用 `pagePaddingFor`
+  - 根页面框架：`lib/core/widgets/app_page_scaffold.dart`；二级页框架：`lib/core/widgets/app_detail_scaffold.dart`；旧页面仍可用 `pagePaddingFor`
 - 新增代码禁止硬编码 `Color(0x...)`、魔法字号和魔法圆角。
 - 存量页面仍有字面量，属于已知债务；只在改到的范围内逐步收敛，不做无关全量替换。
 - 浅色与深色主题都必须可用，跟随系统为默认；强调色通过 `AccentPalette` 派生，页面不得直接写死强调色。
