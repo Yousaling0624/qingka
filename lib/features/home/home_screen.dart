@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../core/db/app_database.dart';
 import '../../core/models/models.dart';
@@ -8,14 +9,12 @@ import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/nutrition.dart';
-import '../../core/widgets/app_card.dart';
+import '../../core/widgets/animated_number.dart';
+import '../../core/widgets/app_page_scaffold.dart';
 import '../../core/widgets/app_tag.dart';
-import '../../core/widgets/calorie_ring_card.dart';
+import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
-import '../../core/widgets/demo_banner.dart';
-import '../../core/widgets/fasting_card.dart';
-import '../../core/widgets/macro_bar.dart';
-import '../../core/widgets/meal_summary_list.dart';
+import '../../core/widgets/weight_dialog.dart';
 import 'widgets/recommendation_card.dart';
 
 part 'widgets/home_widgets.dart';
@@ -27,7 +26,6 @@ class HomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final t = context.tokens;
     final profile = ref.watch(profileProvider).value;
     final targets = ref.watch(macroTargetsProvider);
     final totals = ref.watch(dayTotalsProvider);
@@ -39,6 +37,9 @@ class HomeScreen extends ConsumerWidget {
     final fasting = ref.watch(fastingStatusProvider);
     final demoHealth = ref.watch(healthDemoProvider);
     final now = ref.watch(nowProvider).value ?? DateTime.now();
+    final weights = ref.watch(weightLogsProvider).value ?? const <WeightLog>[];
+    final summaries =
+        ref.watch(daySummariesProvider).value ?? const <DaySummary>[];
 
     if (profile == null) {
       return const Center(child: CircularProgressIndicator(strokeWidth: 2.4));
@@ -62,74 +63,124 @@ class HomeScreen extends ConsumerWidget {
     final remaining = targetCalories - totals.calories;
     final dayCount = DateTime.now().difference(profile.createdAt).inDays + 1;
     final meal = mealTypeForTime(now);
-    final day = Uri.encodeComponent(startOfDay(now).toIso8601String());
+    final t = context.tokens;
 
-    return RefreshIndicator(
-      color: t.accentStrong,
-      backgroundColor: t.card,
+    Future<void> addWeight() async {
+      final initial = weights.isNotEmpty
+          ? weights.last.weightKg
+          : profile.weightKg;
+      final value = await showWeightDialog(context, initial: initial);
+      if (value == null) return;
+      if (value < 20 || value > 300) {
+        if (!context.mounted) return;
+        showAppSnack(context, '体重请在 20–300 kg 之间', error: true);
+        return;
+      }
+      final db = ref.read(databaseProvider);
+      try {
+        await db.addWeightLog(
+          WeightLogsCompanion.insert(
+            id: const Uuid().v4(),
+            weightKg: value,
+            loggedAt: DateTime.now(),
+          ),
+        );
+        await db.updateProfileWeight(value);
+      } catch (e) {
+        if (!context.mounted) return;
+        showAppSnack(context, '记录失败：$e', error: true);
+        return;
+      }
+      if (!context.mounted) return;
+      showAppSnack(context, '体重已记录 · ${value.toStringAsFixed(1)} kg');
+    }
+
+    return AppPageScaffold(
+      title: _greeting(now),
+      subtitle: formatDateCn(now),
+      actions: [
+        AppTag(
+          label: '第 ${dayCount < 1 ? 1 : dayCount} 天',
+          foreground: t.accentStrong,
+          background: t.accentSoft,
+          icon: Icons.eco_rounded,
+        ),
+      ],
       onRefresh: () async {
         ref.invalidate(todayHealthProvider);
         ref.invalidate(sevenDayAverageProvider);
         ref.invalidate(daySummariesProvider);
+        ref.invalidate(weightLogsProvider);
         await ref.read(todayHealthProvider.future);
       },
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: pagePaddingFor(context),
-        children: [
-          _TopBar(now: now, dayCount: dayCount < 1 ? 1 : dayCount),
-          SizedBox(height: t.space.md),
-          if (demoHealth) ...[const DemoBanner(), SizedBox(height: t.space.md)],
-          CalorieRingCard(
-            intake: totals.calories,
-            burn: burn,
-            deficit: deficit,
-            remaining: remaining,
-            targetCalories: targetCalories,
-            bmr: bmr,
-            activeCalories: health.activeCalories,
-            onSetTarget: () => context.push('/settings/targets'),
-          ),
-          SizedBox(height: t.space.gap),
-          if (targets != null)
-            _MacroCard(
-              totals: totals,
-              targets: targets,
-              hasEntries: entries.isNotEmpty,
-            )
-          else
-            const _NoTargetsCard(),
-          SizedBox(height: t.space.gap),
-          const RecommendationCard(),
-          SizedBox(height: t.space.gap),
-          FastingCard(
-            plan: plan,
-            status: fasting,
-            now: now,
-            onOpenSettings: () => context.push('/settings/fasting'),
-          ),
-          SizedBox(height: t.space.gap),
-          if (entries.isEmpty)
-            AppCard(
-              child: EmptyState(
-                icon: Icons.photo_camera_outlined,
-                title: '拍一张，开始今天的记录',
-                message: '照片识别或手动输入，第一餐只要半分钟。',
-                action: FilledButton.tonalIcon(
-                  onPressed: () => context.push('/photo?meal=$meal&day=$day'),
-                  icon: const Icon(Icons.photo_camera_rounded, size: 18),
-                  label: const Text('拍照记录'),
+      children: [
+        if (demoHealth) ...[const _DemoLine(), SizedBox(height: t.space.gap)],
+        _EnergyCard(
+          intake: totals.calories,
+          remaining: remaining,
+          targetCalories: targetCalories,
+          burn: burn,
+          bmr: bmr,
+          activeCalories: health.activeCalories,
+          targets: targets,
+          totals: totals,
+          onSetTarget: () => context.push('/settings/targets'),
+        ),
+        SizedBox(height: t.space.gap),
+        SizedBox(
+          height: AppMetrics.halfCardHeight,
+          child: Row(
+            children: [
+              Expanded(
+                child: _FastingHalfCard(
+                  plan: plan,
+                  status: fasting,
+                  now: now,
+                  onTap: () => context.push('/settings/fasting'),
                 ),
               ),
-            )
-          else
-            MealSummaryList(
-              entries: entries,
-              onOpenAll: onOpenLog,
-              onMealTap: (_) => onOpenLog(),
-            ),
-        ],
-      ),
+              SizedBox(width: t.space.gap),
+              Expanded(
+                child: _WeightHalfCard(
+                  weights: weights,
+                  fallbackWeight: profile.weightKg,
+                  onTap: addWeight,
+                ),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(height: t.space.gap),
+        SizedBox(
+          height: AppMetrics.halfCardHeight,
+          child: Row(
+            children: [
+              Expanded(
+                child: _TodayHalfCard(
+                  entryCount: entries.length,
+                  calories: totals.calories,
+                  onTap: onOpenLog,
+                ),
+              ),
+              SizedBox(width: t.space.gap),
+              Expanded(
+                child: _SevenDayHalfCard(
+                  summaries: summaries,
+                  deficit: deficit,
+                ),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(height: t.space.xxl),
+        const RecommendationCard(),
+        SizedBox(height: t.space.xxl),
+        _AiCaptureCard(
+          onTap: () => context.push(
+            '/photo?meal=$meal&day=${Uri.encodeComponent(startOfDay(now).toIso8601String())}',
+          ),
+        ),
+      ],
     );
   }
 }

@@ -676,6 +676,9 @@ abstract final class AppMetrics {
   /// Settings rows and the inset of their hairline dividers.
   static const double settingRowHeight = 56;
   static const double dividerIndent = 56;
+
+  /// Fixed height that keeps the two half-card rows on the home page aligned.
+  static const double halfCardHeight = 168;
 }
 
 /// Public colors kept for legacy screens and platform glue.
