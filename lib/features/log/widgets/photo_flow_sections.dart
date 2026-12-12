@@ -2,94 +2,93 @@ part of '../photo_flow_screen.dart';
 
 extension on _PhotoFlowScreenState {
   Widget _buildBody() {
+    final t = context.tokens;
     if (_loading) {
       return Center(
-        child: GlassCard(
-          radius: AppRadii.r26,
-          padding: const EdgeInsets.all(AppSpacing.s26),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(
-                width: 34,
-                height: 34,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.4,
-                  color: AppColors.mint,
-                ),
+        child: Padding(
+          padding: EdgeInsets.all(t.space.page),
+          child: SizedBox(
+            width: double.infinity,
+            child: AppCard(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 32,
+                    height: 32,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.4,
+                      color: t.accentStrong,
+                    ),
+                  ),
+                  SizedBox(height: t.space.lg),
+                  Text('正在识别食物…', style: t.text.section),
+                  SizedBox(height: t.space.xs),
+                  Text(
+                    '通常需要 3–8 秒，请保持网络畅通。',
+                    textAlign: TextAlign.center,
+                    style: t.text.caption,
+                  ),
+                ],
               ),
-              const SizedBox(height: AppSpacing.s16),
-              const Text(
-                '正在识别食物…',
-                style: TextStyle(
-                  fontSize: AppFontSizes.s16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.s6),
-              Text(
-                '通常需要 3–8 秒，请保持网络畅通。',
-                style: TextStyle(
-                  fontSize: AppFontSizes.s11,
-                  color: AppColors.muted.withValues(alpha: 0.9),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       );
     }
     if (_error != null) {
       return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.s20),
-          child: GlassCard(
-            radius: AppRadii.r26,
-            padding: const EdgeInsets.all(AppSpacing.s22),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.cloud_off_rounded,
-                  size: 38,
-                  color: AppColors.orange,
-                ),
-                const SizedBox(height: AppSpacing.s12),
-                const Text(
-                  '识别没有完成',
-                  style: TextStyle(
-                    fontSize: AppFontSizes.s17,
-                    fontWeight: FontWeight.w700,
+        child: SingleChildScrollView(
+          padding: EdgeInsets.all(t.space.page),
+          child: SizedBox(
+            width: double.infinity,
+            child: AppCard(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 52,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      color: t.warningSoft,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.cloud_off_rounded,
+                      size: 26,
+                      color: t.warningStrong,
+                    ),
                   ),
-                ),
-                const SizedBox(height: AppSpacing.s7),
-                Text(
-                  _error!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: AppFontSizes.s11_5,
-                    color: AppColors.muted,
-                    height: 1.5,
+                  SizedBox(height: t.space.md),
+                  Text('识别没有完成', style: t.text.section),
+                  SizedBox(height: t.space.xs),
+                  Text(
+                    _error!,
+                    textAlign: TextAlign.center,
+                    style: t.text.body.copyWith(color: t.textSecondary),
                   ),
-                ),
-                const SizedBox(height: AppSpacing.s16),
-                if (_imagePath != null)
-                  FilledButton.icon(
-                    onPressed: _analyze,
-                    icon: const Icon(Icons.refresh_rounded, size: 18),
-                    label: const Text('重试'),
+                  SizedBox(height: t.space.lg),
+                  if (_imagePath != null)
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: _analyze,
+                        icon: const Icon(Icons.refresh_rounded, size: 18),
+                        label: const Text('重试'),
+                      ),
+                    ),
+                  SizedBox(height: t.space.xs),
+                  TextButton(
+                    onPressed: () {
+                      final day = Uri.encodeComponent(
+                        widget.day.toIso8601String(),
+                      );
+                      context.push('/add-food?meal=$_meal&day=$day');
+                    },
+                    child: const Text('先手动添加'),
                   ),
-                const SizedBox(height: AppSpacing.s8),
-                TextButton(
-                  onPressed: () {
-                    final day = Uri.encodeComponent(
-                      widget.day.toIso8601String(),
-                    );
-                    context.push('/add-food?meal=$_meal&day=$day');
-                  },
-                  child: const Text('先手动添加'),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -102,60 +101,50 @@ extension on _PhotoFlowScreenState {
   }
 
   Widget _buildPicker() {
+    final t = context.tokens;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.s20,
-        AppSpacing.s8,
-        AppSpacing.s20,
-        AppSpacing.s24,
+      padding: EdgeInsets.fromLTRB(
+        t.space.page,
+        t.space.md,
+        t.space.page,
+        t.space.xxl,
       ),
       children: [
-        GlassCard(
-          radius: AppRadii.r28,
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.s22,
-            AppSpacing.s28,
-            AppSpacing.s22,
-            AppSpacing.s24,
+        AppCard(
+          padding: EdgeInsets.fromLTRB(
+            t.space.lg,
+            t.space.xxl,
+            t.space.lg,
+            t.space.lg,
           ),
           child: Column(
             children: [
               Container(
-                width: 74,
-                height: 74,
+                width: 72,
+                height: 72,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: AppColors.mint.withValues(alpha: 0.10),
-                  border: Border.all(
-                    color: AppColors.mint.withValues(alpha: 0.22),
-                  ),
+                  color: t.accentSoft,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.camera_alt_rounded,
                   size: 32,
-                  color: AppColors.mint,
+                  color: t.accentStrong,
                 ),
               ),
-              const SizedBox(height: AppSpacing.s18),
-              const Text(
+              SizedBox(height: t.space.lg),
+              Text(
                 '拍一张，或者从相册选一张',
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: AppFontSizes.s18,
-                  fontWeight: FontWeight.w800,
-                ),
+                style: t.text.section,
               ),
-              const SizedBox(height: AppSpacing.s7),
-              const Text(
+              SizedBox(height: t.space.xs),
+              Text(
                 '尽量俯拍、光线充足，把整盘食物放进画面。酱汁和油会影响估算，保存前可以改份量。',
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: AppFontSizes.s11_5,
-                  color: AppColors.muted,
-                  height: 1.55,
-                ),
+                style: t.text.body.copyWith(color: t.textSecondary),
               ),
-              const SizedBox(height: AppSpacing.s20),
+              SizedBox(height: t.space.lg),
               Row(
                 children: [
                   Expanded(
@@ -165,7 +154,7 @@ extension on _PhotoFlowScreenState {
                       label: const Text('拍照'),
                     ),
                   ),
-                  const SizedBox(width: AppSpacing.s10),
+                  SizedBox(width: t.space.md),
                   Expanded(
                     child: OutlinedButton.icon(
                       onPressed: () => _pick(ImageSource.gallery),
@@ -178,34 +167,31 @@ extension on _PhotoFlowScreenState {
             ],
           ),
         ),
-        const SizedBox(height: AppSpacing.s14),
-        TextButton.icon(
-          onPressed: _demo,
-          style: TextButton.styleFrom(foregroundColor: AppColors.orange),
-          icon: const Icon(Icons.science_rounded, size: 18),
-          label: const Text('先用演示识别看看'),
+        SizedBox(height: t.space.xs),
+        Center(
+          child: TextButton.icon(
+            onPressed: _demo,
+            style: TextButton.styleFrom(foregroundColor: t.warningStrong),
+            icon: const Icon(Icons.science_rounded, size: 18),
+            label: const Text('先用演示识别看看'),
+          ),
         ),
-        const SizedBox(height: AppSpacing.s18),
-        const GlassCard(
-          radius: AppRadii.r20,
-          padding: EdgeInsets.all(AppSpacing.s16),
+        SizedBox(height: t.space.sm),
+        AppCard(
+          padding: EdgeInsets.all(t.space.md),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(
                 Icons.info_outline_rounded,
-                size: 17,
-                color: AppColors.muted,
+                size: 18,
+                color: t.textSecondary,
               ),
-              SizedBox(width: AppSpacing.s10),
+              SizedBox(width: t.space.sm),
               Expanded(
                 child: Text(
                   '没有配置 API Key 时，识别会返回固定的演示结果。到「我的 → AI 识别」里配置后即可识别真实照片。',
-                  style: TextStyle(
-                    fontSize: AppFontSizes.s10_5,
-                    color: AppColors.muted,
-                    height: 1.55,
-                  ),
+                  style: t.text.caption,
                 ),
               ),
             ],
@@ -216,21 +202,22 @@ extension on _PhotoFlowScreenState {
   }
 
   Widget _buildResult() {
+    final t = context.tokens;
     final result = _result!;
     return Column(
       children: [
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.s20,
-              AppSpacing.s8,
-              AppSpacing.s20,
-              AppSpacing.s12,
+            padding: EdgeInsets.fromLTRB(
+              t.space.page,
+              t.space.md,
+              t.space.page,
+              t.space.md,
             ),
             children: [
-              if (_imagePath != null)
+              if (_imagePath != null) ...[
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadii.r22),
+                  borderRadius: BorderRadius.circular(t.radii.card),
                   child: Image.file(
                     File(_imagePath!),
                     height: 176,
@@ -239,43 +226,33 @@ extension on _PhotoFlowScreenState {
                     errorBuilder: (_, _, _) => Container(
                       height: 120,
                       alignment: Alignment.center,
-                      color: Colors.white.withValues(alpha: 0.04),
-                      child: const Text(
-                        '图片预览不可用',
-                        style: TextStyle(
-                          fontSize: AppFontSizes.s11,
-                          color: AppColors.muted,
-                        ),
-                      ),
+                      color: t.cardMuted,
+                      child: Text('图片预览不可用', style: t.text.caption),
                     ),
                   ),
                 ),
-              if (_imagePath != null) const SizedBox(height: AppSpacing.s12),
-              if (result.mock)
+                SizedBox(height: t.space.md),
+              ],
+              if (result.mock) ...[
                 Container(
-                  margin: const EdgeInsets.only(bottom: AppSpacing.s12),
-                  padding: const EdgeInsets.all(AppSpacing.s13),
+                  padding: EdgeInsets.all(t.space.md),
                   decoration: BoxDecoration(
-                    color: AppColors.orange.withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(AppRadii.r16),
-                    border: Border.all(
-                      color: AppColors.orange.withValues(alpha: 0.24),
-                    ),
+                    color: t.warningSoft,
+                    borderRadius: BorderRadius.circular(t.radii.small),
                   ),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.science_rounded,
                         size: 18,
-                        color: AppColors.orange,
+                        color: t.warningStrong,
                       ),
-                      const SizedBox(width: AppSpacing.s9),
-                      const Expanded(
+                      SizedBox(width: t.space.sm),
+                      Expanded(
                         child: Text(
                           '这是演示结果。配置 API Key 后可识别真实照片。',
-                          style: TextStyle(
-                            fontSize: AppFontSizes.s11,
-                            color: AppColors.orange,
+                          style: t.text.caption.copyWith(
+                            color: t.warningStrong,
                             height: 1.45,
                           ),
                         ),
@@ -283,27 +260,20 @@ extension on _PhotoFlowScreenState {
                       TextButton(
                         onPressed: () => context.push('/settings/ai'),
                         style: TextButton.styleFrom(
-                          foregroundColor: AppColors.orange,
-                          minimumSize: const Size(0, 30),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.s6,
-                          ),
+                          foregroundColor: t.warningStrong,
+                          minimumSize: const Size(0, 32),
+                          padding: EdgeInsets.symmetric(horizontal: t.space.xs),
                         ),
                         child: const Text('去配置'),
                       ),
                     ],
                   ),
                 ),
+                SizedBox(height: t.space.md),
+              ],
               if (result.note != null && result.note!.isNotEmpty) ...[
-                Text(
-                  result.note!,
-                  style: const TextStyle(
-                    fontSize: AppFontSizes.s11,
-                    color: AppColors.muted,
-                    height: 1.5,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.s10),
+                Text(result.note!, style: t.text.caption),
+                SizedBox(height: t.space.sm),
               ],
               for (var i = 0; i < _items.length; i++) ...[
                 _AiItemCard(
@@ -311,41 +281,32 @@ extension on _PhotoFlowScreenState {
                   onEditGrams: () => _editGrams(i),
                   onRemove: () => rebuild(() => _items.removeAt(i)),
                 ),
-                const SizedBox(height: AppSpacing.s9),
+                SizedBox(height: t.space.sm),
               ],
+              SizedBox(height: t.space.xxs),
               OutlinedButton.icon(
                 onPressed: _addManualItem,
                 style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
                 icon: const Icon(Icons.add_rounded, size: 18),
                 label: const Text('补充一项'),
               ),
-              const SizedBox(height: AppSpacing.s14),
-              GlassCard(
-                radius: AppRadii.r22,
-                padding: const EdgeInsets.all(AppSpacing.s16),
+              SizedBox(height: t.space.md),
+              AppCard(
                 child: Column(
                   children: [
                     Row(
                       children: [
-                        const Text(
-                          '这一餐合计',
-                          style: TextStyle(
-                            fontSize: AppFontSizes.s13,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+                        Text('这一餐合计', style: t.text.cardTitle),
                         const Spacer(),
                         Text(
                           '${_totalCalories.round()} kcal',
-                          style: const TextStyle(
-                            fontSize: AppFontSizes.s18,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.mint,
+                          style: t.text.numberLarge.copyWith(
+                            color: t.accentStrong,
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: AppSpacing.s12),
+                    SizedBox(height: t.space.md),
                     Row(
                       children: [
                         Expanded(
@@ -354,6 +315,7 @@ extension on _PhotoFlowScreenState {
                             value:
                                 '${_items.fold<double>(0, (s, e) => s + e.proteinG).round()}',
                             unit: 'g',
+                            color: t.protein,
                           ),
                         ),
                         Expanded(
@@ -362,6 +324,7 @@ extension on _PhotoFlowScreenState {
                             value:
                                 '${_items.fold<double>(0, (s, e) => s + e.fatG).round()}',
                             unit: 'g',
+                            color: t.fat,
                           ),
                         ),
                         Expanded(
@@ -370,6 +333,7 @@ extension on _PhotoFlowScreenState {
                             value:
                                 '${_items.fold<double>(0, (s, e) => s + e.carbsG).round()}',
                             unit: 'g',
+                            color: t.carbs,
                           ),
                         ),
                         Expanded(
@@ -378,6 +342,7 @@ extension on _PhotoFlowScreenState {
                             value:
                                 '${_items.fold<double>(0, (s, e) => s + e.sodiumMg).round()}',
                             unit: 'mg',
+                            color: t.sodium,
                           ),
                         ),
                       ],
@@ -385,18 +350,12 @@ extension on _PhotoFlowScreenState {
                   ],
                 ),
               ),
-              const SizedBox(height: AppSpacing.s14),
-              const Text(
-                '记到哪一餐',
-                style: TextStyle(
-                  fontSize: AppFontSizes.s13,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.s8),
+              SizedBox(height: t.space.md),
+              Text('记到哪一餐', style: t.text.cardTitle),
+              SizedBox(height: t.space.sm),
               Wrap(
-                spacing: AppSpacing.s8,
-                runSpacing: 8,
+                spacing: t.space.sm,
+                runSpacing: t.space.sm,
                 children: [
                   for (final meal in const [
                     'breakfast',
@@ -416,11 +375,11 @@ extension on _PhotoFlowScreenState {
         ),
         SafeArea(
           top: false,
-          minimum: const EdgeInsets.fromLTRB(
-            AppSpacing.s20,
-            AppSpacing.s4,
-            AppSpacing.s20,
-            AppSpacing.s12,
+          minimum: EdgeInsets.fromLTRB(
+            t.space.page,
+            t.space.sm,
+            t.space.page,
+            t.space.md,
           ),
           child: SizedBox(
             width: double.infinity,

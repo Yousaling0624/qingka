@@ -5,9 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/db/app_database.dart';
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
 import '../../core/utils/nutrition.dart';
+import '../../core/widgets/app_card.dart';
 import '../../core/widgets/common.dart';
 
 part 'widgets/onboarding_steps.dart';
@@ -165,6 +166,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     return AppBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
@@ -172,50 +174,43 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.s24,
-                  AppSpacing.s12,
-                  AppSpacing.s24,
-                  AppSpacing.s4,
+                padding: EdgeInsets.fromLTRB(
+                  t.space.xxl,
+                  t.space.md,
+                  t.space.xxl,
+                  t.space.xxs,
                 ),
                 child: Row(
                   children: [
                     Container(
                       width: 34,
                       height: 34,
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
+                        color: t.accentSoft,
                         shape: BoxShape.circle,
-                        gradient: LinearGradient(
-                          colors: [AppColors.mint, AppColors.mintDeep],
-                        ),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.eco_rounded,
                         size: 19,
-                        color: AppColors.onMint,
+                        color: t.accentStrong,
                       ),
                     ),
-                    const SizedBox(width: AppSpacing.s9),
-                    const Text(
-                      '轻卡',
-                      style: TextStyle(
-                        fontSize: AppFontSizes.s18,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1,
-                      ),
-                    ),
+                    SizedBox(width: t.space.md),
+                    Text('轻卡', style: t.text.section),
                     const Spacer(),
                     for (var i = 0; i < 3; i++)
                       AnimatedContainer(
                         duration: const Duration(milliseconds: 220),
-                        margin: const EdgeInsets.only(left: AppSpacing.s6),
+                        margin: EdgeInsets.only(left: t.space.xs),
                         width: i == _step ? 22 : 7,
                         height: 7,
                         decoration: BoxDecoration(
-                          color: i <= _step
-                              ? AppColors.mint
-                              : Colors.white.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(AppRadii.r99),
+                          color: i == _step
+                              ? t.accentStrong
+                              : i < _step
+                              ? t.accent
+                              : t.divider,
+                          borderRadius: BorderRadius.circular(t.radii.pill),
                         ),
                       ),
                   ],
@@ -233,11 +228,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.s20,
-                  AppSpacing.s8,
-                  AppSpacing.s20,
-                  AppSpacing.s16,
+                padding: EdgeInsets.fromLTRB(
+                  t.space.xxl,
+                  t.space.sm,
+                  t.space.xxl,
+                  t.space.lg,
                 ),
                 child: Row(
                   children: [
@@ -248,19 +243,19 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           child: const Text('上一步'),
                         ),
                       ),
-                      const SizedBox(width: AppSpacing.s12),
+                      SizedBox(width: t.space.md),
                     ],
                     Expanded(
                       flex: _step > 0 ? 2 : 1,
                       child: FilledButton(
                         onPressed: _saving ? null : _next,
                         child: _saving
-                            ? const SizedBox(
+                            ? SizedBox(
                                 width: 20,
                                 height: 20,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2.2,
-                                  color: AppColors.onMint,
+                                  color: t.onAccent,
                                 ),
                               )
                             : Text(_step == 2 ? '开始使用' : '下一步'),

@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart' show Color, ThemeMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'db/app_database.dart';
@@ -6,8 +7,35 @@ import 'services/ai_service.dart';
 import 'services/backup_service.dart';
 import 'services/health_service.dart';
 import 'services/recommendation_engine.dart';
+import 'theme/ui_preferences.dart';
 import 'utils/dates.dart';
 import 'utils/nutrition.dart';
+
+final uiPreferencesStoreProvider = Provider<UiPreferencesStore>((ref) {
+  // main.dart overrides this with a SharedPreferences-backed store.
+  return UiPreferencesStore.memory();
+});
+
+class UiPreferencesNotifier extends Notifier<UiPreferences> {
+  @override
+  UiPreferences build() => ref.read(uiPreferencesStoreProvider).load();
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    if (state.themeMode == mode) return;
+    state = state.copyWith(themeMode: mode);
+    await ref.read(uiPreferencesStoreProvider).saveThemeMode(mode);
+  }
+
+  Future<void> setAccent({required String id, required Color seed}) async {
+    state = state.copyWith(accentId: id, accentSeed: seed);
+    await ref.read(uiPreferencesStoreProvider).saveAccent(id, seed);
+  }
+}
+
+final uiPreferencesProvider =
+    NotifierProvider<UiPreferencesNotifier, UiPreferences>(
+      UiPreferencesNotifier.new,
+    );
 
 final databaseProvider = Provider<AppDatabase>((ref) {
   final db = AppDatabase();
@@ -233,7 +261,9 @@ final daySummariesProvider = FutureProvider<List<DaySummary>>((ref) async {
   if (profile == null) return const [];
 
   final end = startOfDay(DateTime.now()).add(const Duration(days: 1));
-  final start = end.subtract(const Duration(days: 14));
+  // 30 days so the trends page can switch between 7 / 14 / 30 without a
+  // second query. UI slices the tail; other consumers keep their own windows.
+  final start = end.subtract(const Duration(days: 30));
   final entries = await db.getEntriesBetween(start, end);
   final samples = await db.getHealthSamplesBetween(start, end);
 
@@ -257,7 +287,7 @@ final daySummariesProvider = FutureProvider<List<DaySummary>>((ref) async {
       : NutritionMath.estimatedActiveCalories(profile.activityLevel);
 
   final result = <DaySummary>[];
-  for (var i = 0; i < 14; i++) {
+  for (var i = 0; i < 30; i++) {
     final day = start.add(Duration(days: i));
     var intake = 0.0;
     for (final entry in entries) {

@@ -25,8 +25,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/photo',
-        builder: (context, state) =>
-            PhotoFlowScreen(mealType: _mealFrom(state), day: _dayFrom(state)),
+        builder: (context, state) => PhotoFlowScreen(
+          mealType: _mealFrom(state),
+          day: _dayFrom(state),
+          initialSource: _sourceFrom(state),
+        ),
       ),
       GoRoute(
         path: '/food/new',
@@ -73,4 +76,9 @@ DateTime _dayFrom(GoRouterState state) {
   final raw = state.uri.queryParameters['day'];
   final parsed = raw == null ? null : DateTime.tryParse(raw);
   return parsed == null ? startOfDay(DateTime.now()) : startOfDay(parsed);
+}
+
+String? _sourceFrom(GoRouterState state) {
+  final raw = state.uri.queryParameters['source'];
+  return raw == 'camera' || raw == 'gallery' ? raw : null;
 }

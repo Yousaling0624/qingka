@@ -29,37 +29,40 @@ class _ChoiceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    final t = context.tokens;
+    final fg = selected ? t.accentStrong : t.textSecondary;
+    return PressableScale(
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.s18),
+        curve: Curves.easeOut,
+        padding: EdgeInsets.symmetric(vertical: t.space.xl),
         decoration: BoxDecoration(
-          color: selected
-              ? AppColors.mint.withValues(alpha: 0.12)
-              : Colors.white.withValues(alpha: 0.045),
-          borderRadius: BorderRadius.circular(AppRadii.r20),
+          color: selected ? t.accentSoft : t.card,
+          borderRadius: BorderRadius.circular(t.radii.card),
           border: Border.all(
-            color: selected
-                ? AppColors.mint.withValues(alpha: 0.6)
-                : Colors.white.withValues(alpha: 0.10),
+            color: selected ? t.accentStrong : t.divider,
+            width: selected ? 1.5 : 1,
           ),
+          boxShadow: selected ? null : t.shadows.card,
         ),
         child: Column(
           children: [
-            Icon(
-              icon,
-              size: 28,
-              color: selected ? AppColors.mint : AppColors.muted,
-            ),
-            const SizedBox(height: AppSpacing.s7),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: AppFontSizes.s14,
-                fontWeight: FontWeight.w700,
-                color: selected ? AppColors.mint : AppColors.text,
-              ),
+            Icon(icon, size: 28, color: fg),
+            SizedBox(height: t.space.sm),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(title, style: t.text.bodyStrong.copyWith(color: fg)),
+                if (selected) ...[
+                  SizedBox(width: t.space.xxs),
+                  Icon(
+                    Icons.check_circle_rounded,
+                    size: 16,
+                    color: t.accentStrong,
+                  ),
+                ],
+              ],
             ),
           ],
         ),
@@ -81,24 +84,25 @@ class _ActivityOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    final t = context.tokens;
+    final fg = selected ? t.accentStrong : t.textPrimary;
+    return PressableScale(
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.s16,
-          vertical: AppSpacing.s13,
+        curve: Curves.easeOut,
+        padding: EdgeInsets.symmetric(
+          horizontal: t.space.lg,
+          vertical: t.space.md,
         ),
         decoration: BoxDecoration(
-          color: selected
-              ? AppColors.mint.withValues(alpha: 0.10)
-              : Colors.white.withValues(alpha: 0.04),
-          borderRadius: BorderRadius.circular(AppRadii.r20),
+          color: selected ? t.accentSoft : t.card,
+          borderRadius: BorderRadius.circular(t.radii.card),
           border: Border.all(
-            color: selected
-                ? AppColors.mint.withValues(alpha: 0.5)
-                : Colors.white.withValues(alpha: 0.09),
+            color: selected ? t.accentStrong : t.divider,
+            width: selected ? 1.5 : 1,
           ),
+          boxShadow: selected ? null : t.shadows.card,
         ),
         child: Row(
           children: [
@@ -106,47 +110,33 @@ class _ActivityOption extends StatelessWidget {
               width: 38,
               height: 38,
               decoration: BoxDecoration(
-                color: (selected ? AppColors.mint : AppColors.muted).withValues(
-                  alpha: 0.12,
-                ),
-                borderRadius: BorderRadius.circular(AppRadii.r12),
+                color: selected ? t.card : t.cardMuted,
+                borderRadius: BorderRadius.circular(t.radii.small),
               ),
               child: Icon(
                 data.icon,
                 size: 20,
-                color: selected ? AppColors.mint : AppColors.muted,
+                color: selected ? t.accentStrong : t.textSecondary,
               ),
             ),
-            const SizedBox(width: AppSpacing.s12),
+            SizedBox(width: t.space.md),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     data.title,
-                    style: TextStyle(
-                      fontSize: AppFontSizes.s14,
-                      fontWeight: FontWeight.w700,
-                      color: selected ? AppColors.mint : AppColors.text,
-                    ),
+                    style: t.text.bodyStrong.copyWith(color: fg),
                   ),
-                  const SizedBox(height: AppSpacing.s2),
-                  Text(
-                    data.subtitle,
-                    style: const TextStyle(
-                      fontSize: AppFontSizes.s11,
-                      color: AppColors.muted,
-                    ),
-                  ),
+                  SizedBox(height: t.space.xxs),
+                  Text(data.subtitle, style: t.text.caption),
                 ],
               ),
             ),
-            if (selected)
-              const Icon(
-                Icons.check_circle_rounded,
-                size: 20,
-                color: AppColors.mint,
-              ),
+            if (selected) ...[
+              SizedBox(width: t.space.sm),
+              Icon(Icons.check_circle_rounded, size: 20, color: t.accentStrong),
+            ],
           ],
         ),
       ),
@@ -171,38 +161,31 @@ class _SwitchRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     return Row(
       children: [
-        Icon(icon, size: 21, color: AppColors.mint),
-        const SizedBox(width: AppSpacing.s12),
+        Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: t.accentSoft,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, size: 19, color: t.accentStrong),
+        ),
+        SizedBox(width: t.space.md),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: AppFontSizes.s14,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.s3),
-              Text(
-                subtitle,
-                style: const TextStyle(
-                  fontSize: AppFontSizes.s11,
-                  color: AppColors.muted,
-                  height: 1.45,
-                ),
-              ),
+              Text(title, style: t.text.bodyStrong),
+              SizedBox(height: t.space.xxs),
+              Text(subtitle, style: t.text.caption),
             ],
           ),
         ),
-        Switch.adaptive(
-          value: value,
-          activeThumbColor: AppColors.mint,
-          onChanged: onChanged,
-        ),
+        SizedBox(width: t.space.sm),
+        Switch.adaptive(value: value, onChanged: onChanged),
       ],
     );
   }

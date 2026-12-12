@@ -2,12 +2,14 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
-import 'app_theme.dart';
+import '../widgets/app_card.dart';
+import 'app_tokens.dart';
 
 /// When true, glass surfaces stop blurring the backdrop. This keeps the
 /// visual language but is much cheaper on low-end Android devices.
 final ValueNotifier<bool> reduceGlassNotifier = ValueNotifier<bool>(false);
 
+/// Solid page background. The old mint glows and gradient wash are gone.
 class AppBackground extends StatelessWidget {
   const AppBackground({super.key, required this.child});
 
@@ -15,86 +17,19 @@ class AppBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: isDark
-                  ? const [AppColors.bg, AppColors.bg2, AppColors.bg3]
-                  : const [
-                      AppColors.lightBg,
-                      AppColors.lightBg2,
-                      AppColors.lightBg3,
-                    ],
-            ),
-          ),
-        ),
-        Positioned(
-          top: -140,
-          right: -100,
-          child: _Glow(
-            color: AppColors.mint.withValues(alpha: isDark ? 0.24 : 0.20),
-            size: 380,
-          ),
-        ),
-        Positioned(
-          top: 260,
-          left: -160,
-          child: _Glow(
-            color: AppColors.orange.withValues(alpha: isDark ? 0.13 : 0.12),
-            size: 340,
-          ),
-        ),
-        Positioned(
-          bottom: -160,
-          right: -80,
-          child: _Glow(
-            color: AppColors.focus.withValues(alpha: isDark ? 0.10 : 0.08),
-            size: 360,
-          ),
-        ),
-        Positioned.fill(child: child),
-      ],
-    );
+    return ColoredBox(color: context.tokens.background, child: child);
   }
 }
 
-class _Glow extends StatelessWidget {
-  const _Glow({required this.color, required this.size});
-
-  final Color color;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: RadialGradient(
-            colors: [color, color.withValues(alpha: 0)],
-            stops: const [0.0, 1.0],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
+/// Content surface. Despite the historical name this is now a solid white card
+/// with a soft shadow. Backdrop blur is reserved for navigation and sheets.
 class GlassCard extends StatelessWidget {
   const GlassCard({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(AppSpacing.s20),
-    this.radius = 28,
-    this.blur = 18,
+    this.padding = const EdgeInsets.all(AppSpacing.s16),
+    this.radius = AppRadii.r20,
+    this.blur = 0,
     this.tint,
     this.onTap,
     this.width,
@@ -114,66 +49,19 @@ class GlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<bool>(
-      valueListenable: reduceGlassNotifier,
-      builder: (context, reduce, _) {
-        final content = _buildCard(context, reduce);
-        if (onTap == null) return content;
-        return GestureDetector(
-          onTap: onTap,
-          behavior: HitTestBehavior.opaque,
-          child: content,
-        );
-      },
-    );
-  }
-
-  Widget _buildCard(BuildContext context, bool reduce) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final t = context.tokens;
     final br = borderRadius ?? BorderRadius.circular(radius);
-    final color = tint ?? Colors.white;
-    return ClipRRect(
+    final color = tint == null
+        ? t.card
+        : Color.alphaBlend(tint!.withValues(alpha: 0.06), t.card);
+    return AppCard(
+      padding: padding,
+      width: width,
+      height: height,
+      color: color,
       borderRadius: br,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: reduce ? 0 : blur,
-          sigmaY: reduce ? 0 : blur,
-        ),
-        child: Container(
-          width: width,
-          height: height,
-          padding: padding,
-          decoration: BoxDecoration(
-            borderRadius: br,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: isDark
-                  ? [
-                      color.withValues(alpha: 0.105),
-                      color.withValues(alpha: 0.035),
-                    ]
-                  : [
-                      Colors.white.withValues(alpha: 0.72),
-                      Colors.white.withValues(alpha: 0.42),
-                    ],
-            ),
-            border: Border.all(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.14)
-                  : Colors.white.withValues(alpha: 0.9),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.26 : 0.06),
-                blurRadius: reduce ? 12 : 34,
-                offset: const Offset(0, 16),
-              ),
-            ],
-          ),
-          child: child,
-        ),
-      ),
+      onTap: onTap,
+      child: child,
     );
   }
 }
@@ -196,41 +84,45 @@ class GlassPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final accent = color ?? Theme.of(context).colorScheme.primary;
-    return GlassCard(
-      radius: AppRadii.r999,
-      blur: 14,
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.s14,
-        vertical: AppSpacing.s9,
-      ),
-      tint: selected ? accent : null,
+    final t = context.tokens;
+    final selectedFg = color ?? t.accentStrong;
+    final selectedBg = color == null
+        ? t.accentSoft
+        : Color.alphaBlend(color!.withValues(alpha: 0.14), t.card);
+    final fg = selected ? selectedFg : t.textSecondary;
+    final bg = selected ? selectedBg : t.cardMuted;
+
+    return PressableScale(
       onTap: onTap,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(
-              icon,
-              size: 16,
-              color: selected
-                  ? (isDark ? Colors.black : Colors.white)
-                  : (isDark ? AppColors.muted : AppColors.lightMuted),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+        padding: EdgeInsets.symmetric(
+          horizontal: t.space.md,
+          vertical: t.space.xs + 1,
+        ),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(t.radii.pill),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 16, color: fg),
+              SizedBox(width: t.space.xs),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.2,
+                fontWeight: FontWeight.w600,
+                color: fg,
+              ),
             ),
-            const SizedBox(width: AppSpacing.s6),
           ],
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: AppFontSizes.s13,
-              fontWeight: FontWeight.w600,
-              color: selected
-                  ? (isDark ? Colors.black : Colors.white)
-                  : (isDark ? AppColors.text : AppColors.lightText),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -241,7 +133,7 @@ class GlassIconButton extends StatelessWidget {
     super.key,
     required this.icon,
     this.onTap,
-    this.size = 46,
+    this.size = 44,
     this.tooltip,
   });
 
@@ -252,25 +144,16 @@ class GlassIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final button = GlassCard(
-      width: size,
-      height: size,
-      radius: size / 2,
-      blur: 14,
-      padding: EdgeInsets.zero,
+    return AppIconButton(
+      icon: icon,
       onTap: onTap,
-      child: Icon(
-        icon,
-        size: 21,
-        color: isDark ? AppColors.text : AppColors.lightText,
-      ),
+      size: size,
+      tooltip: tooltip,
     );
-    if (tooltip == null) return button;
-    return Tooltip(message: tooltip!, child: button);
   }
 }
 
+/// The only other glass surface besides the bottom navigation.
 class GlassSheet extends StatelessWidget {
   const GlassSheet({
     super.key,
@@ -288,45 +171,37 @@ class GlassSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final t = context.tokens;
     return ValueListenableBuilder<bool>(
       valueListenable: reduceGlassNotifier,
       builder: (context, reduce, _) => ClipRRect(
-        borderRadius: const BorderRadius.vertical(
-          top: Radius.circular(AppRadii.r32),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(t.radii.sheet),
         ),
         child: BackdropFilter(
           filter: ImageFilter.blur(
-            sigmaX: reduce ? 0 : 24,
-            sigmaY: reduce ? 0 : 24,
+            sigmaX: reduce ? 0 : 20,
+            sigmaY: reduce ? 0 : 20,
           ),
           child: Container(
             padding: padding,
             decoration: BoxDecoration(
-              color: isDark
-                  ? AppColors.sheet.withValues(alpha: 0.88)
-                  : Colors.white.withValues(alpha: 0.92),
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(AppRadii.r32),
+              color: reduce ? t.card.withValues(alpha: 0.96) : t.glass,
+              borderRadius: BorderRadius.vertical(
+                top: Radius.circular(t.radii.sheet),
               ),
-              border: Border(
-                top: BorderSide(
-                  color: isDark
-                      ? Colors.white.withValues(alpha: 0.14)
-                      : Colors.white,
-                ),
-              ),
+              border: Border.all(color: t.glassBorder, width: 0.5),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  width: 38,
+                  width: 36,
                   height: 4,
-                  margin: const EdgeInsets.only(bottom: AppSpacing.s16),
+                  margin: EdgeInsets.only(bottom: t.space.lg),
                   decoration: BoxDecoration(
-                    color: isDark ? Colors.white24 : Colors.black12,
-                    borderRadius: BorderRadius.circular(AppRadii.r99),
+                    color: t.divider,
+                    borderRadius: BorderRadius.circular(t.radii.pill),
                   ),
                 ),
                 child,
@@ -335,33 +210,6 @@ class GlassSheet extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class GradientText extends StatelessWidget {
-  const GradientText(this.text, {super.key, required this.style, this.colors});
-
-  final String text;
-  final TextStyle style;
-  final List<Color>? colors;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette =
-        colors ??
-        [
-          Theme.of(context).colorScheme.primary,
-          Theme.of(context).colorScheme.secondary,
-        ];
-    return ShaderMask(
-      blendMode: BlendMode.srcIn,
-      shaderCallback: (bounds) => LinearGradient(
-        colors: palette,
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-      ).createShader(bounds),
-      child: Text(text, style: style),
     );
   }
 }

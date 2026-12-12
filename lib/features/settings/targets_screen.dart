@@ -5,9 +5,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/db/app_database.dart';
 import '../../core/providers.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
 import '../../core/utils/nutrition.dart';
+import '../../core/widgets/app_card.dart';
 import '../../core/widgets/common.dart';
 
 class TargetsScreen extends ConsumerStatefulWidget {
@@ -159,6 +160,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     return AppBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
@@ -166,27 +168,26 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.s16,
-                  AppSpacing.s8,
-                  AppSpacing.s16,
-                  AppSpacing.s4,
+                padding: EdgeInsets.fromLTRB(
+                  t.space.lg,
+                  t.space.sm,
+                  t.space.lg,
+                  t.space.xxs,
                 ),
                 child: Row(
                   children: [
-                    GlassIconButton(
+                    AppIconButton(
                       icon: Icons.arrow_back_rounded,
                       tooltip: '返回',
                       onTap: () => context.pop(),
                     ),
-                    const SizedBox(width: AppSpacing.s12),
-                    const Expanded(
+                    SizedBox(width: t.space.md),
+                    Expanded(
                       child: Text(
                         '每日目标',
-                        style: TextStyle(
-                          fontSize: AppFontSizes.s21,
-                          fontWeight: FontWeight.w800,
-                        ),
+                        style: t.text.pageTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ],
@@ -194,16 +195,15 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
               ),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.s20,
-                    AppSpacing.s10,
-                    AppSpacing.s20,
-                    AppSpacing.s32,
+                  padding: EdgeInsets.fromLTRB(
+                    t.space.page,
+                    t.space.md,
+                    t.space.page,
+                    t.space.xxl,
                   ),
                   children: [
-                    GlassCard(
-                      radius: AppRadii.r24,
-                      padding: const EdgeInsets.all(AppSpacing.s16),
+                    const SectionHeader(title: '热量与宏量'),
+                    AppCard(
                       child: Column(
                         children: [
                           _field(
@@ -212,19 +212,19 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
                             'kcal',
                             keyboardType: TextInputType.number,
                           ),
-                          const SizedBox(height: AppSpacing.s12),
+                          SizedBox(height: t.space.md),
                           Row(
                             children: [
                               Expanded(child: _field(_protein, '蛋白质', 'g')),
-                              const SizedBox(width: AppSpacing.s10),
+                              SizedBox(width: t.space.md),
                               Expanded(child: _field(_fat, '脂肪', 'g')),
                             ],
                           ),
-                          const SizedBox(height: AppSpacing.s12),
+                          SizedBox(height: t.space.md),
                           Row(
                             children: [
                               Expanded(child: _field(_carbs, '碳水', 'g')),
-                              const SizedBox(width: AppSpacing.s10),
+                              SizedBox(width: t.space.md),
                               Expanded(
                                 child: _field(
                                   _sodium,
@@ -238,65 +238,61 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.s12),
+                    SizedBox(height: t.space.gap),
                     OutlinedButton.icon(
                       onPressed: _calculating ? null : _autoCalculate,
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 46),
-                      ),
                       icon: _calculating
                           ? const SizedBox(
-                              width: 17,
-                              height: 17,
+                              width: 18,
+                              height: 18,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.auto_awesome_rounded, size: 18),
                       label: const Text('按资料和活动量自动计算'),
                     ),
-                    const SizedBox(height: AppSpacing.s14),
-                    const GlassCard(
-                      radius: AppRadii.r20,
-                      padding: EdgeInsets.all(AppSpacing.s15),
+                    SizedBox(height: t.space.lg),
+                    AppCard(
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Icon(
                             Icons.shield_outlined,
-                            size: 17,
-                            color: AppColors.mint,
+                            size: 18,
+                            color: t.accentStrong,
                           ),
-                          SizedBox(width: AppSpacing.s9),
+                          SizedBox(width: t.space.sm),
                           Expanded(
                             child: Text(
                               '自动计算使用 Mifflin-St Jeor 基础代谢 + 近 7 天活动热量，并按每周减重速度算缺口。目标不会低于基础代谢或 1200/1500 kcal 的安全下限。',
-                              style: TextStyle(
-                                fontSize: AppFontSizes.s10_5,
-                                color: AppColors.muted,
-                                height: 1.55,
-                              ),
+                              style: t.text.caption.copyWith(height: 1.6),
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.s20),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: _saving ? null : _save,
-                        icon: _saving
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.check_rounded, size: 19),
-                        label: Text(_saving ? '保存中…' : '保存为目标'),
-                      ),
-                    ),
                   ],
+                ),
+              ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  t.space.page,
+                  t.space.sm,
+                  t.space.page,
+                  t.space.md,
+                ),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _saving ? null : _save,
+                    icon: _saving
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.check_rounded, size: 19),
+                    label: Text(_saving ? '保存中…' : '保存为目标'),
+                  ),
                 ),
               ),
             ],

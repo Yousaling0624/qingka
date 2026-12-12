@@ -6,9 +6,10 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/db/app_database.dart';
 import '../../core/providers.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
 import '../../core/utils/dates.dart';
+import '../../core/widgets/app_card.dart';
 import '../../core/widgets/common.dart';
 
 const _categories = [
@@ -56,6 +57,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     final results = ref.watch(foodSearchResultsProvider);
     return AppBackground(
       child: Scaffold(
@@ -64,44 +66,40 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.s16,
-                  AppSpacing.s8,
-                  AppSpacing.s16,
-                  AppSpacing.s4,
+                padding: EdgeInsets.fromLTRB(
+                  t.space.page,
+                  t.space.sm,
+                  t.space.page,
+                  t.space.xs,
                 ),
                 child: Row(
                   children: [
-                    GlassIconButton(
+                    AppIconButton(
                       icon: Icons.arrow_back_rounded,
                       tooltip: '返回',
                       onTap: () => context.pop(),
                     ),
-                    const SizedBox(width: AppSpacing.s12),
+                    SizedBox(width: t.space.md),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            '添加食物',
-                            style: TextStyle(
-                              fontSize: AppFontSizes.s21,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
+                          Text('添加食物', style: t.text.pageTitle),
+                          SizedBox(height: t.space.xxxs),
                           Text(
                             '${formatDateCn(widget.day)} · ${mealTypeLabel(widget.mealType)}',
-                            style: const TextStyle(
-                              fontSize: AppFontSizes.s11,
-                              color: AppColors.muted,
-                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.text.caption,
                           ),
                         ],
                       ),
                     ),
-                    GlassIconButton(
+                    SizedBox(width: t.space.sm),
+                    AppIconButton(
                       icon: Icons.camera_alt_rounded,
                       tooltip: '拍照识别',
+                      filled: true,
                       onTap: () {
                         final day = Uri.encodeComponent(
                           widget.day.toIso8601String(),
@@ -113,11 +111,11 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.s20,
-                  AppSpacing.s12,
-                  AppSpacing.s20,
-                  AppSpacing.s0,
+                padding: EdgeInsets.fromLTRB(
+                  t.space.page,
+                  t.space.md,
+                  t.space.page,
+                  0,
                 ),
                 child: TextField(
                   controller: _search,
@@ -144,17 +142,14 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: AppSpacing.s10),
+              SizedBox(height: t.space.md),
               SizedBox(
-                height: 38,
+                height: 36,
                 child: ListView.separated(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.s20,
-                  ),
+                  padding: EdgeInsets.symmetric(horizontal: t.space.page),
                   scrollDirection: Axis.horizontal,
                   itemCount: _categories.length,
-                  separatorBuilder: (_, _) =>
-                      const SizedBox(width: AppSpacing.s8),
+                  separatorBuilder: (_, _) => SizedBox(width: t.space.sm),
                   itemBuilder: (context, index) {
                     final category = _categories[index];
                     return GlassPill(
@@ -165,19 +160,37 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                   },
                 ),
               ),
-              const SizedBox(height: AppSpacing.s10),
+              SizedBox(height: t.space.md),
               Expanded(
                 child: results.when(
-                  loading: () => const Center(
+                  loading: () => Center(
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: AppColors.mint,
+                      color: t.accentStrong,
                     ),
                   ),
                   error: (error, _) => Center(
-                    child: Text(
-                      '加载失败：$error',
-                      style: const TextStyle(color: AppColors.orange),
+                    child: Padding(
+                      padding: EdgeInsets.all(t.space.page),
+                      child: AppCard(
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.error_outline_rounded,
+                              color: t.warningStrong,
+                            ),
+                            SizedBox(width: t.space.sm),
+                            Expanded(
+                              child: Text(
+                                '加载失败：$error',
+                                style: t.text.caption.copyWith(
+                                  color: t.warningStrong,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                   data: (foods) {
@@ -187,22 +200,30 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                               .where((food) => food.category == _category)
                               .toList();
                     if (filtered.isEmpty) {
-                      return const EmptyState(
-                        icon: Icons.search_off_rounded,
-                        title: '没有找到',
-                        message: '换个关键词，或创建一个自定义食物。',
+                      return Center(
+                        child: SingleChildScrollView(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: t.space.page,
+                          ),
+                          child: const AppCard(
+                            child: EmptyState(
+                              icon: Icons.search_off_rounded,
+                              title: '没有找到',
+                              message: '换个关键词，或创建一个自定义食物。',
+                            ),
+                          ),
+                        ),
                       );
                     }
                     return ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.s20,
-                        AppSpacing.s2,
-                        AppSpacing.s20,
-                        AppSpacing.s20,
+                      padding: EdgeInsets.fromLTRB(
+                        t.space.page,
+                        t.space.xxs,
+                        t.space.page,
+                        t.space.lg,
                       ),
                       itemCount: filtered.length,
-                      separatorBuilder: (_, _) =>
-                          const SizedBox(height: AppSpacing.s8),
+                      separatorBuilder: (_, _) => SizedBox(height: t.space.sm),
                       itemBuilder: (context, index) {
                         final food = filtered[index];
                         return _FoodRow(
@@ -221,25 +242,22 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
               ),
               SafeArea(
                 top: false,
-                minimum: const EdgeInsets.fromLTRB(
-                  AppSpacing.s20,
-                  AppSpacing.s4,
-                  AppSpacing.s20,
-                  AppSpacing.s12,
+                minimum: EdgeInsets.fromLTRB(
+                  t.space.page,
+                  t.space.sm,
+                  t.space.page,
+                  t.space.md,
                 ),
                 child: Row(
                   children: [
                     Expanded(
-                      child: OutlinedButton.icon(
+                      child: FilledButton.tonalIcon(
                         onPressed: () => context.push('/food/new'),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(0, 46),
-                        ),
                         icon: const Icon(Icons.add_rounded, size: 18),
                         label: const Text('自定义食物'),
                       ),
                     ),
-                    const SizedBox(width: AppSpacing.s10),
+                    SizedBox(width: t.space.md),
                     Expanded(
                       child: FilledButton.icon(
                         onPressed: () {
@@ -250,9 +268,6 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                             '/photo?meal=${widget.mealType}&day=$day',
                           );
                         },
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size(0, 46),
-                        ),
                         icon: const Icon(Icons.camera_alt_rounded, size: 18),
                         label: const Text('拍照识别'),
                       ),
@@ -276,97 +291,74 @@ class _FoodRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadii.r18),
-        child: Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.s14,
-            vertical: AppSpacing.s12,
+    final t = context.tokens;
+    final categoryColor = _categoryColor(food.category, t);
+    return AppCard(
+      onTap: onTap,
+      padding: EdgeInsets.symmetric(
+        horizontal: t.space.md,
+        vertical: t.space.sm,
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: t.trackOf(categoryColor),
+              borderRadius: BorderRadius.circular(t.radii.small),
+            ),
+            child: Text(
+              food.name.isEmpty ? '?' : food.name.substring(0, 1),
+              style: t.text.cardTitle,
+            ),
           ),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.045),
-            borderRadius: BorderRadius.circular(AppRadii.r18),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+          SizedBox(width: t.space.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  food.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.text.bodyStrong,
+                ),
+                SizedBox(height: t.space.xxxs),
+                Text(
+                  '${food.category} · ${food.caloriesPer100g.round()} kcal/100g · 蛋白 ${food.proteinPer100g.round()}g',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.text.caption,
+                ),
+              ],
+            ),
           ),
-          child: Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: _categoryColor(food.category).withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(AppRadii.r12),
-                ),
-                child: Text(
-                  food.name.isEmpty ? '?' : food.name.substring(0, 1),
-                  style: TextStyle(
-                    fontSize: AppFontSizes.s16,
-                    fontWeight: FontWeight.w700,
-                    color: _categoryColor(food.category),
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.s12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      food.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: AppFontSizes.s14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.s3),
-                    Text(
-                      '${food.category} · ${food.caloriesPer100g.round()} kcal/100g · 蛋白 ${food.proteinPer100g.round()}g',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: AppFontSizes.s10_5,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: AppSpacing.s8),
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: AppColors.mint.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(AppRadii.r10),
-                ),
-                child: const Icon(
-                  Icons.add_rounded,
-                  size: 19,
-                  color: AppColors.mint,
-                ),
-              ),
-            ],
+          SizedBox(width: t.space.sm),
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: t.accentSoft,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(Icons.add_rounded, size: 20, color: t.accentStrong),
           ),
-        ),
+        ],
       ),
     );
   }
 
-  Color _categoryColor(String category) => switch (category) {
-    '主食' => AppColors.orange,
-    '肉蛋' => AppColors.pink,
-    '水产' => AppColors.blue,
-    '蔬菜' => AppColors.mint,
-    '水果' => AppColors.yellow,
-    '豆奶' => AppColors.purple,
-    '汤粥' => AppColors.sky,
-    _ => AppColors.mint,
+  Color _categoryColor(String category, AppTokens t) => switch (category) {
+    '主食' => t.carbs,
+    '肉蛋' => t.warningStrong,
+    '水产' => t.protein,
+    '蔬菜' => t.accentStrong,
+    '水果' => t.fat,
+    '豆奶' => t.protein,
+    '汤粥' => t.accentStrong,
+    _ => t.sodium,
   };
 }
 
@@ -436,29 +428,21 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     final food = widget.food;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          food.name,
-          style: const TextStyle(
-            fontSize: AppFontSizes.s22,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.s4),
+        Text(food.name, style: t.text.section),
+        SizedBox(height: t.space.xxxs),
         Text(
           '${food.category} · 每 100g ${food.caloriesPer100g.round()} kcal',
-          style: const TextStyle(
-            fontSize: AppFontSizes.s11_5,
-            color: AppColors.muted,
-          ),
+          style: t.text.caption,
         ),
-        const SizedBox(height: AppSpacing.s16),
+        SizedBox(height: t.space.lg),
         Wrap(
-          spacing: AppSpacing.s8,
-          runSpacing: 8,
+          spacing: t.space.sm,
+          runSpacing: t.space.sm,
           children: [
             for (final meal in const ['breakfast', 'lunch', 'dinner', 'snack'])
               GlassPill(
@@ -468,7 +452,7 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
               ),
           ],
         ),
-        const SizedBox(height: AppSpacing.s14),
+        SizedBox(height: t.space.md),
         TextField(
           controller: _grams,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -479,10 +463,10 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
           ),
           onChanged: (_) => setState(() {}),
         ),
-        const SizedBox(height: AppSpacing.s10),
+        SizedBox(height: t.space.sm),
         Wrap(
-          spacing: AppSpacing.s8,
-          runSpacing: 8,
+          spacing: t.space.sm,
+          runSpacing: t.space.sm,
           children: [
             GlassPill(
               label: '一份 ${food.portionLabel}',
@@ -504,56 +488,62 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.s16),
+        SizedBox(height: t.space.lg),
         Container(
-          padding: const EdgeInsets.all(AppSpacing.s14),
+          padding: EdgeInsets.all(t.space.md),
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.04),
-            borderRadius: BorderRadius.circular(AppRadii.r16),
+            color: t.cardMuted,
+            borderRadius: BorderRadius.circular(t.radii.small),
           ),
-          child: Row(
+          child: Column(
             children: [
-              Expanded(
-                child: StatColumn(
-                  label: '热量',
-                  value: '${(food.caloriesPer100g * _ratio).round()}',
-                  unit: 'kcal',
-                  color: AppColors.mint,
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: StatColumn(
+                      label: '热量',
+                      value: '${(food.caloriesPer100g * _ratio).round()}',
+                      unit: 'kcal',
+                      color: t.accentStrong,
+                    ),
+                  ),
+                  Expanded(
+                    child: StatColumn(
+                      label: '蛋白',
+                      value: '${(food.proteinPer100g * _ratio).round()}',
+                      unit: 'g',
+                      color: t.protein,
+                    ),
+                  ),
+                  Expanded(
+                    child: StatColumn(
+                      label: '脂肪',
+                      value: '${(food.fatPer100g * _ratio).round()}',
+                      unit: 'g',
+                      color: t.fat,
+                    ),
+                  ),
+                  Expanded(
+                    child: StatColumn(
+                      label: '碳水',
+                      value: '${(food.carbsPer100g * _ratio).round()}',
+                      unit: 'g',
+                      color: t.carbs,
+                    ),
+                  ),
+                ],
               ),
-              Expanded(
-                child: StatColumn(
-                  label: '蛋白',
-                  value: '${(food.proteinPer100g * _ratio).round()}',
-                  unit: 'g',
-                ),
-              ),
-              Expanded(
-                child: StatColumn(
-                  label: '脂肪',
-                  value: '${(food.fatPer100g * _ratio).round()}',
-                  unit: 'g',
-                ),
-              ),
-              Expanded(
-                child: StatColumn(
-                  label: '碳水',
-                  value: '${(food.carbsPer100g * _ratio).round()}',
-                  unit: 'g',
-                ),
+              SizedBox(height: t.space.sm),
+              Divider(height: 1, color: t.divider),
+              SizedBox(height: t.space.xs),
+              Text(
+                '钠 ${(food.sodiumPer100g * _ratio).round()} mg',
+                style: t.text.caption,
               ),
             ],
           ),
         ),
-        const SizedBox(height: AppSpacing.s8),
-        Text(
-          '钠 ${(food.sodiumPer100g * _ratio).round()} mg',
-          style: const TextStyle(
-            fontSize: AppFontSizes.s11,
-            color: AppColors.muted,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.s16),
+        SizedBox(height: t.space.lg),
         SizedBox(
           width: double.infinity,
           child: FilledButton.icon(
