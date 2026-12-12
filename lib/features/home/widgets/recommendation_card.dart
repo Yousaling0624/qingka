@@ -17,7 +17,7 @@ import '../../../core/widgets/common.dart';
 const double _tileHeight = 344;
 
 /// "下一餐" suggestions as a paged carousel. Each page is a bento card with
-/// nested food tiles, totals and a primary log action; the header's 换一换 pill
+/// flat food rows, totals and a primary log action; the header's 换一换 pill
 /// reshuffles the underlying recommendation seed.
 class RecommendationCard extends ConsumerStatefulWidget {
   const RecommendationCard({super.key});
@@ -124,28 +124,25 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
             ),
           ),
           SizedBox(height: t.space.md),
-          Row(
-            children: [
-              for (var i = 0; i < recs.length; i++)
-                AnimatedContainer(
-                  duration: AppMotion.nav,
-                  curve: Curves.easeOut,
-                  width: i == _page ? 16 : 6,
-                  height: 6,
-                  margin: EdgeInsets.only(right: t.space.xs),
-                  decoration: BoxDecoration(
-                    color: i == _page ? t.accentStrong : t.track,
-                    borderRadius: BorderRadius.circular(t.radii.pill),
+          Semantics(
+            label:
+                '第 ${_page.clamp(0, recs.length - 1) + 1} 页，共 ${recs.length} 页',
+            child: Row(
+              children: [
+                for (var i = 0; i < recs.length; i++)
+                  AnimatedContainer(
+                    duration: AppMotion.nav,
+                    curve: Curves.easeOut,
+                    width: i == _page ? 16 : 6,
+                    height: 6,
+                    margin: EdgeInsets.only(right: t.space.xs),
+                    decoration: BoxDecoration(
+                      color: i == _page ? t.accentStrong : t.track,
+                      borderRadius: BorderRadius.circular(t.radii.pill),
+                    ),
                   ),
-                ),
-              if (recs.length > 1) ...[
-                SizedBox(width: t.space.xs),
-                Text(
-                  '${_page.clamp(0, recs.length - 1) + 1}/${recs.length}',
-                  style: t.text.caption,
-                ),
               ],
-            ],
+            ),
           ),
         ],
       ],
@@ -276,18 +273,10 @@ class _RecommendationTile extends StatelessWidget {
             style: t.text.caption,
           ),
           SizedBox(height: t.space.md),
-          for (final item in visible)
-            Padding(
-              padding: EdgeInsets.only(bottom: t.space.sm),
-              child: NestedTile(
-                title: item.food.name,
-                subtitle: '${item.grams.round()} g',
-                trailing: Text(
-                  '${item.calories.round()} kcal',
-                  style: t.text.captionStrong,
-                ),
-              ),
-            ),
+          for (var i = 0; i < visible.length; i++) ...[
+            if (i > 0) Container(height: t.space.hairline, color: t.divider),
+            _RecommendationFoodRow(item: visible[i]),
+          ],
           if (items.length > visible.length)
             Text(
               '还有 ${items.length - visible.length} 种食材',
@@ -309,14 +298,63 @@ class _RecommendationTile extends StatelessWidget {
                 child: PillButton(
                   label: '记入${mealTypeLabel(meal)}',
                   style: PillButtonStyle.primary,
+                  height: AppMetrics.secondaryButtonHeight,
                   onPressed: onLog,
                 ),
               ),
               if (onAlternatives != null) ...[
                 SizedBox(width: t.space.sm),
-                PillButton(label: '其他', onPressed: onAlternatives),
+                PillButton(
+                  label: '其他',
+                  height: AppMetrics.secondaryButtonHeight,
+                  onPressed: onAlternatives,
+                ),
               ],
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RecommendationFoodRow extends StatelessWidget {
+  const _RecommendationFoodRow({required this.item});
+
+  final RecommendedItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: t.space.sm),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  item.food.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.text.bodyStrong,
+                ),
+                SizedBox(height: t.space.xxxs),
+                Text(
+                  formatGrams(item.grams),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.text.caption,
+                ),
+              ],
+            ),
+          ),
+          SizedBox(width: t.space.sm),
+          Text(
+            '${item.calories.round()} kcal',
+            style: t.text.numberSmall.copyWith(color: t.textSecondary),
           ),
         ],
       ),

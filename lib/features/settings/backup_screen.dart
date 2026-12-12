@@ -5,12 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/models/models.dart';
 import '../../core/providers.dart';
 import '../../core/services/backup_codec.dart';
 import '../../core/theme/app_tokens.dart';
-import '../../core/widgets/app_card.dart';
+import '../../core/utils/dates.dart';
 import '../../core/widgets/app_detail_scaffold.dart';
-import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
 
 class BackupScreen extends ConsumerStatefulWidget {
@@ -26,11 +26,21 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
   Future<void> _export() async {
     if (_exporting) return;
+    final messenger = ScaffoldMessenger.of(context);
     setState(() => _exporting = true);
     try {
       await ref.read(backupServiceProvider).shareBackup();
+      await ref
+          .read(databaseProvider)
+          .setSetting(
+            SettingsKeys.lastBackupAt,
+            DateTime.now().toIso8601String(),
+          );
+      ref.invalidate(settingsProvider);
       if (!mounted) return;
-      showAppSnack(context, '备份文件已生成，请在分享面板里保存');
+      messenger.showSnackBar(
+        const SnackBar(content: Text('备份文件已生成，请在分享面板里保存')),
+      );
     } catch (e) {
       if (!mounted) return;
       showAppSnack(context, '导出失败：$e', error: true);
@@ -58,7 +68,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       return;
     }
     if (file == null) return;
-    String? content;
+    String content;
     try {
       content = utf8.decode(await file.readAsBytes());
     } catch (e) {
@@ -74,15 +84,23 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       return;
     }
 
+    BackupPayload payload;
+    try {
+      payload = BackupCodec.decode(content);
+    } on BackupException catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(e.message), backgroundColor: errorColor),
+      );
+      return;
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('无法读取备份：$e'), backgroundColor: errorColor),
+      );
+      return;
+    }
+
     if (!mounted) return;
-    final ok = await confirmAction(
-      context,
-      title: '导入并覆盖本机数据？',
-      message:
-          '当前资料、目标、饮食记录、体重、健康缓存、食物库、断食记录和设置会被备份内容替换。API Key 不在备份里，导入后需要重新填写。',
-      confirmLabel: '导入',
-      destructive: true,
-    );
+    final ok = await _confirmImport(payload);
     if (!ok) return;
     if (!mounted) return;
 
@@ -100,6 +118,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       ref.invalidate(daySummariesProvider);
       ref.invalidate(aiConfigProvider);
       if (!mounted) return;
+      setState(() => _importing = false);
       router.go('/');
       messenger.showSnackBar(const SnackBar(content: Text('备份已导入')));
     } on BackupException catch (e) {
@@ -117,208 +136,122 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Future<bool> _confirmImport(BackupPayload payload) async {
     final t = context.tokens;
-    return AppDetailScaffold(
-      title: '备份与恢复',
-      children: [
-        AppCard(
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('导入并覆盖本机数据？'),
+        content: SingleChildScrollView(
           child: Column(
-            children: [
-              Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(
-                  color: t.accentSoft,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.shield_rounded,
-                  size: 30,
-                  color: t.accentStrong,
-                ),
-              ),
-              SizedBox(height: t.space.lg),
-              Text(
-                '把数据握在自己手里',
-                textAlign: TextAlign.center,
-                style: t.text.section,
-              ),
-              SizedBox(height: t.space.xs),
-              Text(
-                '导出为普通 JSON 文件，不依赖账号或云端。可以保存到网盘、电脑或另一台手机。',
-                textAlign: TextAlign.center,
-                style: t.text.caption.copyWith(height: 1.6),
-              ),
-            ],
-          ),
-        ),
-        SizedBox(height: t.space.lg),
-        const AppSectionTitle(title: '导出'),
-        AppCard(
-          child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Icon(
-                    Icons.ios_share_rounded,
-                    size: 20,
-                    color: t.accentStrong,
-                  ),
-                  SizedBox(width: t.space.sm),
-                  Text('导出备份', style: t.text.cardTitle),
-                ],
-              ),
-              SizedBox(height: t.space.sm),
+              if (payload.exportedAt != null) ...[
+                Text(
+                  '备份时间：${formatDateTime(payload.exportedAt!)}',
+                  style: t.text.caption,
+                ),
+                SizedBox(height: t.space.xs),
+              ],
               Text(
-                '包含个人资料、每日目标、饮食记录、体重、健康缓存、食物库、断食记录和设置。AI API Key 不会写入备份。',
-                style: t.text.caption.copyWith(height: 1.6),
+                '饮食记录 ${payload.entries.length} 条、体重 ${payload.weights.length} 次、食物 ${payload.foods.length} 种',
+                style: t.text.body,
               ),
               SizedBox(height: t.space.md),
-              const _BackupMetaBlock(),
-              SizedBox(height: t.space.lg),
-              PillButton(
-                label: _exporting ? '正在生成…' : '导出 JSON 备份',
-                style: PillButtonStyle.primary,
-                icon: _exporting ? null : Icons.download_rounded,
-                expand: true,
-                loading: _exporting,
-                onPressed: _exporting ? null : _export,
-              ),
-            ],
-          ),
-        ),
-        SizedBox(height: t.space.lg),
-        const AppSectionTitle(title: '恢复'),
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.restore_rounded, size: 20, color: t.warningStrong),
-                  SizedBox(width: t.space.sm),
-                  Text('从备份恢复', style: t.text.cardTitle),
-                ],
-              ),
-              SizedBox(height: t.space.sm),
-              Container(
-                width: double.infinity,
-                padding: EdgeInsets.all(t.space.md),
-                decoration: BoxDecoration(
-                  color: t.warningSoft,
-                  borderRadius: BorderRadius.circular(t.radii.small),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.warning_amber_rounded,
-                      size: 18,
-                      color: t.warningStrong,
-                    ),
-                    SizedBox(width: t.space.sm),
-                    Expanded(
-                      child: Text(
-                        '选择轻卡导出的 JSON 文件。导入会覆盖本机现有数据，请先导出当前数据留底。',
-                        style: t.text.caption.copyWith(
-                          color: t.warningStrong,
-                          height: 1.6,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              SizedBox(height: t.space.lg),
-              PillButton(
-                label: _importing ? '正在导入…' : '选择备份文件',
-                style: PillButtonStyle.secondary,
-                icon: _importing ? null : Icons.upload_file_rounded,
-                expand: true,
-                loading: _importing,
-                onPressed: _importing ? null : _import,
-              ),
-            ],
-          ),
-        ),
-        SizedBox(height: t.space.lg),
-        AppCard(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(
-                Icons.info_outline_rounded,
-                size: 18,
-                color: t.textSecondary,
-              ),
-              SizedBox(width: t.space.sm),
-              Expanded(
-                child: Text(
-                  '照片文件本身不会打包，记录里只保留照片路径；换机后照片预览可能失效，但营养记录不受影响。',
-                  style: t.text.caption.copyWith(height: 1.6),
+              Text(
+                '当前资料、目标、记录和设置会被替换；API Key 不在备份里，导入后需要重新填写。',
+                style: t.text.caption.copyWith(
+                  color: t.warningStrong,
+                  height: 1.5,
                 ),
               ),
             ],
           ),
         ),
-      ],
-    );
-  }
-}
-
-/// Muted metadata block describing the on-disk backup format.
-class _BackupMetaBlock extends StatelessWidget {
-  const _BackupMetaBlock();
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(t.space.md),
-      decoration: BoxDecoration(
-        color: t.cardMuted,
-        borderRadius: BorderRadius.circular(t.radii.small),
-      ),
-      child: Column(
-        children: [
-          const _MetaRow(label: '文件', value: 'qingka-backup-*.json'),
-          SizedBox(height: t.space.xs),
-          const _MetaRow(label: '格式版本', value: 'v${BackupCodec.version}'),
-          SizedBox(height: t.space.xs),
-          const _MetaRow(label: '文件大小', value: '视记录数量而定'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: t.warningStrong,
+              foregroundColor: t.onAccent,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('导入'),
+          ),
         ],
       ),
     );
+    return result ?? false;
   }
-}
-
-class _MetaRow extends StatelessWidget {
-  const _MetaRow({required this.label, required this.value});
-
-  final String label;
-  final String value;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return Row(
+    final settings = ref.watch(settingsProvider).value ?? const {};
+    final lastBackup = DateTime.tryParse(
+      settings[SettingsKeys.lastBackupAt] ?? '',
+    );
+
+    return AppDetailScaffold(
+      title: '备份与恢复',
+      onBack: () => context.pop(),
       children: [
-        Text(label, style: t.text.caption),
-        SizedBox(width: t.space.sm),
-        Expanded(
+        Padding(
+          padding: EdgeInsets.only(left: t.space.xxs),
+          child: Row(
+            children: [
+              Icon(
+                Icons.lock_outline_rounded,
+                size: AppMetrics.iconGlyphSize,
+                color: t.textSecondary,
+              ),
+              SizedBox(width: t.space.xs),
+              Expanded(child: Text('数据只保存在你的手机，不上云', style: t.text.caption)),
+            ],
+          ),
+        ),
+        SizedBox(height: t.space.lg),
+        SettingsGroup(
+          children: [
+            SettingsTile(
+              icon: Icons.ios_share_rounded,
+              iconColor: t.featureBackup,
+              title: '导出 JSON 备份',
+              subtitle: '含记录、体重、目标，不含 API Key',
+              trailing: _exporting ? _spinner(t) : null,
+              onTap: _exporting ? null : _export,
+            ),
+            SettingsTile(
+              icon: Icons.restore_rounded,
+              iconColor: t.featureDanger,
+              title: '从备份恢复',
+              subtitle: '会覆盖现有数据',
+              trailing: _importing ? _spinner(t) : null,
+              onTap: _importing ? null : _import,
+            ),
+          ],
+        ),
+        SizedBox(height: t.space.md),
+        Padding(
+          padding: EdgeInsets.only(left: t.space.xxs),
           child: Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.right,
-            style: t.text.caption.copyWith(color: t.textPrimary),
+            lastBackup == null
+                ? '最近备份：从未'
+                : '最近备份：${formatDateTime(lastBackup)}',
+            style: t.text.caption,
           ),
         ),
       ],
     );
   }
+
+  Widget _spinner(AppTokens t) => SizedBox(
+    width: 18,
+    height: 18,
+    child: CircularProgressIndicator(strokeWidth: 2, color: t.accentStrong),
+  );
 }

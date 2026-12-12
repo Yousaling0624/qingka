@@ -32,16 +32,15 @@ class _DeficitTrendCard extends StatelessWidget {
                 Text('日均消耗 ${burn.round()} kcal', style: t.text.caption),
             ],
           ),
-          SizedBox(height: t.space.xxs),
-          Text('缺口为正，超出为负', style: t.text.caption),
-          SizedBox(height: t.space.lg),
-          if (!hasData)
-            const EmptyHint(
-              icon: Icons.bar_chart_rounded,
-              title: '记录几天后，这里会出现每日缺口',
-              message: '有饮食记录后，柱子才会开始出现。',
-            )
-          else ...[
+          if (!hasData) ...[
+            SizedBox(height: t.space.md),
+            const _DeficitPlaceholder(),
+            SizedBox(height: t.space.sm),
+            Text('记录饮食后这里会出现柱子', style: t.text.caption),
+          ] else ...[
+            SizedBox(height: t.space.xxs),
+            Text('缺口为正，超出为负', style: t.text.caption),
+            SizedBox(height: t.space.lg),
             Semantics(
               label: '每日热量缺口柱状图，近 $rangeDays 天',
               child: SizedBox(
@@ -69,12 +68,12 @@ class _DeficitTrendCard extends StatelessWidget {
               children: [
                 Text(
                   formatShortDate(summaries.first.day),
-                  style: t.text.nav.copyWith(color: t.textTertiary),
+                  style: t.text.nav.copyWith(color: t.textSecondary),
                 ),
                 const Spacer(),
                 Text(
                   formatShortDate(summaries.last.day),
-                  style: t.text.nav.copyWith(color: t.textTertiary),
+                  style: t.text.nav.copyWith(color: t.textSecondary),
                 ),
               ],
             ),
@@ -102,6 +101,38 @@ class _DeficitTrendCard extends StatelessWidget {
               ],
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _DeficitPlaceholder extends StatelessWidget {
+  const _DeficitPlaceholder();
+
+  static const _heights = [18.0, 30.0, 14.0, 26.0, 22.0, 34.0, 16.0];
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return SizedBox(
+      height: 36,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          for (final height in _heights)
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: t.space.xxs),
+                child: Container(
+                  height: height,
+                  decoration: BoxDecoration(
+                    color: t.track,
+                    borderRadius: BorderRadius.circular(t.radii.dot),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );

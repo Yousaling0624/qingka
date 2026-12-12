@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import 'accent_palette.dart';
@@ -124,6 +125,14 @@ class AppTheme {
         thickness: 0.5,
         space: 0.5,
       ),
+      // Pushed pages keep the platform's edge-swipe back gesture on iOS.
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: ZoomPageTransitionsBuilder(),
+          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+        },
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: t.cardMuted,
@@ -132,9 +141,10 @@ class AppTheme {
         floatingLabelStyle: t.text.caption.copyWith(color: t.accentStrong),
         helperStyle: t.text.caption,
         errorStyle: t.text.caption.copyWith(color: t.warningStrong),
+        constraints: const BoxConstraints(minHeight: AppMetrics.inputRowHeight),
         contentPadding: EdgeInsets.symmetric(
           horizontal: t.space.lg,
-          vertical: t.space.md + t.space.xxs,
+          vertical: t.space.md,
         ),
         border: borderless,
         enabledBorder: inputBorder,
@@ -148,7 +158,7 @@ class AppTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          minimumSize: const Size(0, 48),
+          minimumSize: const Size(0, AppMetrics.primaryButtonHeight),
           backgroundColor: t.accentStrong,
           foregroundColor: t.onAccent,
           disabledBackgroundColor: t.divider,
@@ -161,7 +171,7 @@ class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(0, 48),
+          minimumSize: const Size(0, AppMetrics.primaryButtonHeight),
           foregroundColor: t.textPrimary,
           side: BorderSide(color: t.divider),
           textStyle: t.text.button,
@@ -172,8 +182,8 @@ class AppTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: t.textPrimary,
-          textStyle: t.text.link.copyWith(color: t.textPrimary),
+          foregroundColor: t.accentStrong,
+          textStyle: t.text.link.copyWith(color: t.accentStrong),
           minimumSize: const Size(0, 36),
           padding: EdgeInsets.symmetric(horizontal: t.space.sm),
           shape: RoundedRectangleBorder(
