@@ -114,6 +114,7 @@ class ProgressBar extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: FractionallySizedBox(
                 widthFactor: value.clamp(0.0, 1.0),
+                heightFactor: 1,
                 child: ColoredBox(color: color),
               ),
             ),
