@@ -15,7 +15,9 @@ class AppPageScaffold extends StatefulWidget {
   const AppPageScaffold({
     super.key,
     required this.title,
+    this.titleSuffix,
     this.subtitle,
+    this.subtitleSecondary,
     this.actions = const [],
     this.children = const [],
     this.onRefresh,
@@ -25,7 +27,13 @@ class AppPageScaffold extends StatefulWidget {
   });
 
   final String title;
+
+  /// Small inline mark shown right after the large title, e.g. the AI sparkle.
+  final Widget? titleSuffix;
   final String? subtitle;
+
+  /// Optional second subtitle line (13sp, single line) used by the home tip.
+  final String? subtitleSecondary;
 
   /// Trailing controls shown next to the large title and in the collapsed bar.
   final List<Widget> actions;
@@ -110,7 +118,9 @@ class _AppPageScaffoldState extends State<AppPageScaffold> {
     final content = <Widget>[
       _LargeTitle(
         title: widget.title,
+        titleSuffix: widget.titleSuffix,
         subtitle: widget.subtitle,
+        subtitleSecondary: widget.subtitleSecondary,
         actions: widget.actions,
       ),
       SizedBox(height: t.space.xl),
@@ -166,12 +176,16 @@ class _AppPageScaffoldState extends State<AppPageScaffold> {
 class _LargeTitle extends StatelessWidget {
   const _LargeTitle({
     required this.title,
+    required this.titleSuffix,
     required this.subtitle,
+    required this.subtitleSecondary,
     required this.actions,
   });
 
   final String title;
+  final Widget? titleSuffix;
   final String? subtitle;
+  final String? subtitleSecondary;
   final List<Widget> actions;
 
   @override
@@ -186,12 +200,26 @@ class _LargeTitle extends StatelessWidget {
             children: [
               Semantics(
                 header: true,
-                child: Text(
-                  title,
-                  key: const Key('page-large-title'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.text.pageTitle,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        title,
+                        key: const Key('page-large-title'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.text.pageTitle,
+                      ),
+                    ),
+                    if (titleSuffix != null) ...[
+                      SizedBox(width: t.space.sm),
+                      Padding(
+                        padding: EdgeInsets.only(bottom: t.space.xs),
+                        child: titleSuffix,
+                      ),
+                    ],
+                  ],
                 ),
               ),
               if (subtitle != null) ...[
@@ -201,6 +229,16 @@ class _LargeTitle extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: t.text.caption,
+                ),
+              ],
+              if (subtitleSecondary != null) ...[
+                SizedBox(height: t.space.xxxs),
+                Text(
+                  subtitleSecondary!,
+                  key: const Key('page-secondary-subtitle'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.text.caption.copyWith(fontSize: AppFontSizes.s13),
                 ),
               ],
             ],

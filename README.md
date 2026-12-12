@@ -14,8 +14,9 @@
 - 首页 Bento 仪表盘：四环能量/宏量进度、还可吃热量、断食与体重半卡、今日记录与 7 天缺口迷你柱、下一餐翻页卡。
 - 每日热量、蛋白质、脂肪、碳水、钠目标；支持按 BMR + 活动量自动计算。
 - 手动记录：158 条自建中式食物种子库、中文/拼音搜索、分类、克数/家常份量、自定义食物。
-- 拍照记录：相册/相机 → OpenAI 兼容视觉模型（默认 Qwen3-VL-Plus）→ 可编辑识别结果 → 记入餐次；无 Key 时走演示结果。
-- 下一餐推荐：规则引擎，1 个主推荐 + 2 个替换，支持「换一换」和一键记入。
+- 拍照记录：相册/相机 → DeepSeek / OpenAI 兼容的视觉模型 → 可编辑识别结果 → 记入餐次；无 Key 或模型不支持图片时走演示结果并给出明确提示。
+- 下一餐推荐：AI 从本地食物库选 3 组方案并按本地营养数据重算；无 Key、断网或额度用完时自动回退规则引擎，支持「换一换」和一键记入。
+- 每日文案：AI 生成首页问候与一条当日提示，每天最多请求一次；失败或未配置时使用确定性兜底文案。
 - 轻断食：16:8 / 18:6 / 14:10 / 20:4，进食窗口倒计时与进度。
 - 趋势：7 / 14 / 30 天热量缺口柱状图、体重折线图、长按十字线与目标线。
 - 健康数据：Health Connect 优先；演示模式兜底；首页标明来源与滞后。
@@ -23,14 +24,18 @@
 - 备份：导出普通 JSON（不含 API Key），可从 JSON 恢复。
 - 日界线 00:00；跨零点自动切换「今天」。
 
-## AI 识别 API Key 配置
+## AI 功能配置
 
-拍照识别使用 OpenAI 兼容的 `/chat/completions` 视觉模型。Key 不需要、也不应该写进源码或配置文件：
+AI 功能使用 OpenAI 兼容的 `GET /models` 与 `POST /chat/completions`，覆盖拍照识别、下一餐推荐和首页每日文案。Key 不需要、也不应该写进源码或配置文件：
 
-1. 打开 App，进入「我的 → AI 识别」。
-2. 选择预设，或填写 Base URL 和模型名。默认是 DashScope 兼容端点 `https://dashscope.aliyuncs.com/compatible-mode/v1`、模型 `qwen3-vl-plus`。Base URL 必须使用 `https://`（App 已禁用明文流量）。
-3. 填写 API Key，点「测试配置」，确认成功后再保存。
-4. 没有 Key、关闭 AI 或识别失败时，拍照流程会回退到演示结果或手动记录，不阻塞使用。
+1. 打开 App，进入「我的 → AI 功能」。
+2. 选择预设：DeepSeek、OpenAI 或自定义。新安装默认 DeepSeek，Base URL `https://api.deepseek.com/v1`、模型 `deepseek-chat`、每日上限 20。旧 Qwen/DashScope 配置会显示为「自定义」并继续可用。
+3. 填写 Base URL 与 API Key。输入 `https://api.deepseek.com` 或 `https://api.deepseek.com/v1` 均可，保存时统一规范为单个 `/v1`。Base URL 必须使用 `https://`（App 已禁用明文流量）。
+4. 点「拉取模型」通过 `/models` 获取列表并搜索选择；也可以手动输入模型名兜底。
+5. 点「测试连接」：先验证 `/models` 的地址与 Key，再用所选模型发一条极短对话验证模型可用，失败会标明发生在哪一步。
+6. 保存后再使用。每日上限为所有 AI 对话请求共用，`/models` 不计入，失败请求不扣次数。
+
+没有 Key、关闭 AI、断网或额度用完时：拍照流程回退演示结果，下一餐回退本地规则引擎，首页文案使用确定性兜底，均不阻塞记录。所选模型需要支持图片输入才能拍照识别；接口返回不支持图片时 App 会明确提示切换模型。
 
 Key 通过 `flutter_secure_storage` 存进 Android 安全存储（key 名 `ai.apiKey`），不会写入 SQLite、源码或备份 JSON。本项目不使用 `.env` 注入 AI Key。
 
@@ -48,7 +53,7 @@ Key 通过 `flutter_secure_storage` 存进 Android 安全存储（key 名 `ai.ap
 
 - `lib/core/db/`：Drift 表、`AppDatabase` 与生成代码
 - `lib/core/models/`：领域模型、设置 Key、断食与 AI 结果模型
-- `lib/core/services/`：AI 识别、备份、健康数据、下一餐推荐
+- `lib/core/services/`：AI 连接与识别、AI 推荐、每日文案、备份、健康数据、本地推荐引擎
 - `lib/core/theme/`：颜色/主题 token、动效与底栏玻璃/弹层组件
 - `lib/core/utils/`：营养计算、日期与格式化
 - `lib/core/widgets/`：公共 UI 组件

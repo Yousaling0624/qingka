@@ -8,6 +8,9 @@ DateTime endOfDay(DateTime date) =>
 bool isSameDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;
 
+String dateKey(DateTime date) =>
+    '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
 const _weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
 String formatDateCn(DateTime date) =>

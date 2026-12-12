@@ -40,6 +40,7 @@ class HomeScreen extends ConsumerWidget {
     final weights = ref.watch(weightLogsProvider).value ?? const <WeightLog>[];
     final summaries =
         ref.watch(daySummariesProvider).value ?? const <DaySummary>[];
+    final dailyCopy = ref.watch(dailyCopyProvider);
 
     if (profile == null) {
       return const Center(child: CircularProgressIndicator(strokeWidth: 2.4));
@@ -95,8 +96,16 @@ class HomeScreen extends ConsumerWidget {
     }
 
     return AppPageScaffold(
-      title: _greeting(now),
+      title: dailyCopy.greeting,
+      titleSuffix: dailyCopy.fromAi
+          ? Icon(
+              Icons.auto_awesome_rounded,
+              size: AppFontSizes.s14,
+              color: t.featureAi,
+            )
+          : null,
       subtitle: formatDateCn(now),
+      subtitleSecondary: dailyCopy.tip,
       actions: [
         AppTag(
           label: '第 ${dayCount < 1 ? 1 : dayCount} 天',

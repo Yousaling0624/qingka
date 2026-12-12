@@ -24,7 +24,11 @@ class RecommendationEngine {
         .clamp(0, 200)
         .toDouble();
 
-    final candidates = _candidates(foods, mealType, avoid);
+    final candidates = RecommendationEngine.candidatesForMeal(
+      foods: foods,
+      mealType: mealType,
+      avoid: avoid,
+    );
     if (candidates.isEmpty) return const [];
 
     final random = Random(seed + now.day * 131 + now.hour * 17);
@@ -46,7 +50,15 @@ class RecommendationEngine {
     return results;
   }
 
-  List<Food> _candidates(List<Food> foods, String mealType, Set<String> avoid) {
+  /// Shared candidate filter for the local engine and AI recommendations.
+  ///
+  /// Keeps foods whose category fits [mealType], drops near-zero calorie
+  /// items and names containing an avoided token. Returns a new list.
+  static List<Food> candidatesForMeal({
+    required List<Food> foods,
+    required String mealType,
+    required Set<String> avoid,
+  }) {
     final allowed = switch (mealType) {
       'breakfast' => {'主食', '肉蛋', '豆奶', '水果'},
       'snack' => {'水果', '豆奶', '零食', '饮品'},

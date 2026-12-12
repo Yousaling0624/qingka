@@ -1,10 +1,13 @@
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/material.dart' show Color, ThemeMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'db/app_database.dart';
 import 'models/models.dart';
+import 'services/ai_recommendation_service.dart';
 import 'services/ai_service.dart';
 import 'services/backup_service.dart';
+import 'services/daily_copy_service.dart';
 import 'services/health_service.dart';
 import 'services/recommendation_engine.dart';
 import 'theme/ui_preferences.dart';
@@ -44,6 +47,8 @@ final databaseProvider = Provider<AppDatabase>((ref) {
   });
   return db;
 });
+
+final aiServiceProvider = Provider<AiService>((ref) => AiService());
 
 final seedProvider = FutureProvider<void>((ref) async {
   final db = ref.watch(databaseProvider);
@@ -143,6 +148,12 @@ final todayHealthProvider = FutureProvider<HealthSummary>((ref) async {
   return service.fetchToday(demo: demo);
 });
 
+/// Real permission/connection state, used by the health settings page even
+/// while the home card is showing demo numbers. Never requests authorization.
+final healthStatusProvider = FutureProvider<HealthSummary>((ref) async {
+  return ref.watch(healthServiceProvider).fetchToday(demo: false);
+});
+
 final sevenDayAverageProvider = FutureProvider<double>((ref) async {
   final service = ref.watch(healthServiceProvider);
   return service.sevenDayAverageActiveCalories();
@@ -216,17 +227,26 @@ final recommendationSeedProvider =
       RecommendationSeedNotifier.new,
     );
 
-final recommendationsProvider = FutureProvider<List<MealRecommendation>>((
+final aiRecommendationServiceProvider = Provider<AiRecommendationService>((
+  ref,
+) {
+  return AiRecommendationService(ref.watch(aiServiceProvider));
+});
+
+final recommendationsProvider = FutureProvider<RecommendationResult>((
   ref,
 ) async {
   final targets = ref.watch(macroTargetsProvider);
-  if (targets == null) return const [];
+  if (targets == null) return RecommendationResult.empty;
   final foods = await ref.watch(foodsProvider.future);
   final totals = ref.watch(dayTotalsProvider);
-  final now = ref.watch(nowProvider).value ?? DateTime.now();
   final seed = ref.watch(recommendationSeedProvider);
   final avoid = ref.watch(preferencesAvoidProvider);
-  return const RecommendationEngine().build(
+  // Deliberately not watching nowProvider: a 20-second tick must not churn
+  // the network pipeline. Meal boundaries still refresh through day totals.
+  final now = DateTime.now();
+
+  List<MealRecommendation> buildLocal() => const RecommendationEngine().build(
     foods: foods,
     totals: totals,
     targets: targets,
@@ -234,14 +254,46 @@ final recommendationsProvider = FutureProvider<List<MealRecommendation>>((
     seed: seed,
     avoid: avoid,
   );
+
+  final config = ref.watch(aiConfigProvider).value;
+  if (config == null || !config.isChatReady) {
+    return RecommendationResult(recommendations: buildLocal());
+  }
+  final db = ref.watch(databaseProvider);
+  final ai = ref.watch(aiServiceProvider);
+  if (!await ai.hasQuotaRemaining(config, db)) {
+    return RecommendationResult(recommendations: buildLocal());
+  }
+
+  final outcome = await ref
+      .watch(aiRecommendationServiceProvider)
+      .recommend(
+        config: config,
+        db: db,
+        foods: foods,
+        totals: totals,
+        targets: targets,
+        now: now,
+        seed: seed,
+        avoid: avoid,
+      );
+  final aiRecommendations = outcome.recommendations;
+  if (aiRecommendations != null && aiRecommendations.isNotEmpty) {
+    return RecommendationResult(
+      recommendations: aiRecommendations,
+      fromAi: true,
+    );
+  }
+  return RecommendationResult(
+    recommendations: buildLocal(),
+    aiError: outcome.error,
+  );
 });
 
 final weightLogsProvider = StreamProvider<List<WeightLog>>((ref) {
   final db = ref.watch(databaseProvider);
   return db.watchWeightLogs();
 });
-
-final aiServiceProvider = Provider<AiService>((ref) => AiService());
 
 final backupServiceProvider = Provider<BackupService>((ref) {
   return BackupService(ref.watch(databaseProvider));
@@ -252,6 +304,111 @@ final aiConfigProvider = FutureProvider<AiConfig>((ref) async {
   final service = ref.watch(aiServiceProvider);
   return service.loadConfig(db);
 });
+
+final dailyCopyServiceProvider = Provider<DailyCopyService>((ref) {
+  return DailyCopyService(ref.watch(aiServiceProvider));
+});
+
+/// Daily greeting/tip. [build] always returns immediately with cached AI copy
+/// or deterministic fallback copy; AI generation happens in the background so
+/// the first home frame never waits on the network.
+class DailyCopyNotifier extends Notifier<DailyCopy> {
+  bool _generating = false;
+
+  @override
+  DailyCopy build() {
+    final now = DateTime.now();
+    final today = dateKey(now);
+    final settingsState = ref.watch(settingsProvider);
+    final settings = settingsState.value ?? const {};
+    // Depend on the same aggregates the fallback and AI context summarise so
+    // the fallback tip follows the day without waiting for a network round.
+    ref.watch(dayTotalsProvider);
+    ref.watch(macroTargetsProvider);
+    ref.watch(profileProvider);
+    ref.watch(fastingPlanProvider);
+    ref.watch(todayEntriesProvider);
+    ref.watch(weightLogsProvider);
+
+    final cachedGreeting = settings[SettingsKeys.aiCopyGreeting]?.trim() ?? '';
+    final cachedTip = settings[SettingsKeys.aiCopyTip]?.trim() ?? '';
+    if (settings[SettingsKeys.aiCopyDate] == today &&
+        cachedGreeting.isNotEmpty &&
+        cachedTip.isNotEmpty) {
+      return DailyCopy(greeting: cachedGreeting, tip: cachedTip, fromAi: true);
+    }
+    final fallback = DailyCopyService.fallback(_context(now));
+    if (settingsState.hasValue &&
+        settings[SettingsKeys.aiCopyAttemptDate] != today) {
+      Future<void>.microtask(_generate);
+    }
+    return fallback;
+  }
+
+  DailyCopyContext _context(DateTime now) {
+    final targets = ref.read(macroTargetsProvider);
+    final totals = ref.read(dayTotalsProvider);
+    final profile = ref.read(profileProvider).value;
+    final plan = ref.read(fastingPlanProvider);
+    final entries = ref.read(todayEntriesProvider).value ?? const <MealEntry>[];
+    final weights = ref.read(weightLogsProvider).value ?? const <WeightLog>[];
+    final weekAgo = now.subtract(const Duration(days: 7));
+    final recent = weights.where((w) => !w.loggedAt.isBefore(weekAgo));
+    final weightChange = recent.length > 1
+        ? recent.last.weightKg - recent.first.weightKg
+        : null;
+    return DailyCopyContext(
+      now: now,
+      usageDays: profile == null
+          ? 1
+          : now.difference(profile.createdAt).inDays + 1,
+      remainingCalories: (targets?.calories ?? 0) - totals.calories,
+      remainingProteinG: (targets?.proteinG ?? 0) - totals.proteinG,
+      fastingLabel: plan.status(now).label,
+      weightChange7d: weightChange,
+      entryCount: entries.length,
+    );
+  }
+
+  Future<void> _generate() async {
+    if (_generating) return;
+    _generating = true;
+    final now = DateTime.now();
+    final today = dateKey(now);
+    try {
+      final settings = ref.read(settingsProvider).value ?? const {};
+      if (settings[SettingsKeys.aiCopyDate] == today ||
+          settings[SettingsKeys.aiCopyAttemptDate] == today) {
+        return;
+      }
+      final config = await ref.read(aiConfigProvider.future);
+      if (!config.isChatReady) return;
+      final db = ref.read(databaseProvider);
+      final ai = ref.read(aiServiceProvider);
+      if (!await ai.hasQuotaRemaining(config, db)) return;
+
+      // Mark the attempt before the request so rebuilds during the call cannot
+      // fire a second one; a failed day still falls back without retries.
+      await db.setSetting(SettingsKeys.aiCopyAttemptDate, today);
+      final copy = await ref
+          .read(dailyCopyServiceProvider)
+          .generate(config: config, db: db, context: _context(now));
+      if (copy == null) return;
+      await db.setSetting(SettingsKeys.aiCopyDate, today);
+      await db.setSetting(SettingsKeys.aiCopyGreeting, copy.greeting);
+      await db.setSetting(SettingsKeys.aiCopyTip, copy.tip);
+      state = DailyCopy(greeting: copy.greeting, tip: copy.tip, fromAi: true);
+    } catch (e) {
+      debugPrint('daily copy unavailable: $e');
+    } finally {
+      _generating = false;
+    }
+  }
+}
+
+final dailyCopyProvider = NotifierProvider<DailyCopyNotifier, DailyCopy>(
+  DailyCopyNotifier.new,
+);
 
 final daySummariesProvider = FutureProvider<List<DaySummary>>((ref) async {
   final db = ref.watch(databaseProvider);

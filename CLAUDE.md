@@ -19,7 +19,7 @@ lib/
 ├── core/
 │   ├── db/                    # Drift 表定义、AppDatabase、生成的 app_database.g.dart
 │   ├── models/                # 领域模型、SettingsKeys、断食计划/状态、AI 结果模型
-│   ├── services/              # AI 识别、备份、健康数据、下一餐推荐
+│   ├── services/              # AI 连接/识别、AI 推荐、每日文案、备份、健康数据、本地推荐引擎
 │   ├── theme/                 # AppTokens、AppTheme、AppMotion、底栏玻璃/弹层（glass.dart）
 │   ├── utils/                 # 营养计算（nutrition.dart）、日期与格式化（dates.dart）
 │   ├── widgets/               # SectionHeader、ProgressBar、EmptyState、SettingsTile 等公共组件
@@ -113,19 +113,22 @@ C:\dev-toolchain\flutter\bin\flutter.bat build apk --debug
 1. **主题 token 优先**：新增或修改代码中的颜色、字号、间距、圆角必须来自主题 token / 公共组件，禁止硬编码。存量代码仍有字面量，这是已知技术债；不要借无关改动做全量重构。
 2. **不改业务行为**：不得改动业务逻辑、数据模型或界面行为，除非用户明确要求。发现 bug 只记录到报告，不擅自修复。
 3. **质量门禁**：每次改完必须运行 `flutter pub get`、`dart format --set-exit-if-changed .`、`flutter analyze`、`flutter test`，全部通过才算完成；格式化使用 `dart format .`。
-4. **不得提交任何密钥**：API Key、Token、签名文件、`.env`、`key.properties` 一律不得入库。AI Key 只通过 App 内「我的 → AI 识别」写入系统安全存储。
+4. **不得提交任何密钥**：API Key、Token、签名文件、`.env`、`key.properties` 一律不得入库。AI Key 只通过 App 内「我的 → AI 功能」写入系统安全存储。
 5. **生成文件不手改**：Drift 生成文件只通过 build_runner 更新。
 6. **测试跟随结构**：单元测试放 `test/` 对应目录；关键页面补 widget 测试，使用 Provider overrides，不依赖真实数据库或插件。
 7. **依赖克制**：不引入未使用的依赖；新增依赖需说明用途，Dependabot 每周检查。
 8. **提交纪律**：一个阶段一个提交，格式化单独提交；提交信息使用 `docs:` / `chore:` / `test:` / `ci:` / `style:` 等前缀。
 9. **自动推送与 CI**：代码改动通过质量门禁后，自动提交、推送当前分支与 `main`，触发 GitHub Actions 并确认 `latest` Release 更新；仅文档/规则变更不单独触发发布构建，留到下一次代码推送一起发。
 
-## AI 识别 API Key
+## AI 功能与 API Key
 
-- 入口：App 内「我的 → AI 识别」，填写 Base URL、模型名、API Key，先「测试配置」再保存。
-- 默认兼容端点：`https://dashscope.aliyuncs.com/compatible-mode/v1`，默认模型 `qwen3-vl-plus`。
-- Key 使用 `flutter_secure_storage` 存储（key 名 `ai.apiKey`），不写入 SQLite、源码或备份文件。
-- 没有 Key 时拍照识别返回演示结果，不阻塞记录流程。
+- 入口：App 内「我的 → AI 功能」，填写 Base URL、API Key，通过 `/models` 拉取或手填模型，先「测试连接」再保存。
+- 预设：DeepSeek（默认 `https://api.deepseek.com/v1` + `deepseek-chat`）、OpenAI（`https://api.openai.com/v1`）、自定义；旧 Qwen/DashScope 配置按「自定义」继续可用。
+- Base URL 规范：用户输入裸域名或 `/v1` 都统一为单个 `/v1`；模型列表 `GET {base}/models`，对话 `POST {base}/chat/completions`，Header 为 Bearer Key。
+- 每日上限为所有 AI chat 请求共用；`/models` 不计入，失败请求不扣次数。额度计数在 `app_settings` 的 `ai.requestsDate` / `ai.requestsCount`。
+- 能力：拍照识别、AI 下一餐推荐（失败回退 `RecommendationEngine`）、首页每日问候与提示（每天最多一次，缓存 `ai.copy.*`，失败用确定性兜底）。
+- Key 使用 `flutter_secure_storage` 存储（key 名 `ai.apiKey`），不写入 SQLite、源码、日志或备份文件；UI 掩码显示。
+- 没有 Key 时拍照识别返回演示结果，推荐走本地引擎，每日文案用兜底，不阻塞记录流程。
 - 不要创建或提交 `.env` 来存 Key；本项目不通过环境变量注入 AI Key。
 
 ## 已知技术债（不要当成新代码范本）

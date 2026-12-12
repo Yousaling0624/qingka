@@ -55,4 +55,31 @@ void main() {
 
     expect(find.byIcon(Icons.tune_rounded), findsNWidgets(2));
   });
+
+  testWidgets('renders an optional title suffix and second subtitle line', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const AppPageScaffold(
+          title: '晚上好',
+          titleSuffix: Icon(
+            Icons.auto_awesome_rounded,
+            key: Key('title-suffix'),
+          ),
+          subtitle: '1月15日 周四',
+          subtitleSecondary: '蛋白质还差 38g，晚餐加一份鸡胸或豆腐。',
+          children: [SizedBox(height: 400)],
+        ),
+      ),
+    );
+
+    expect(find.byKey(const Key('title-suffix')), findsOneWidget);
+    final tip = tester.widget<Text>(
+      find.byKey(const Key('page-secondary-subtitle')),
+    );
+    expect(tip.data, '蛋白质还差 38g，晚餐加一份鸡胸或豆腐。');
+    expect(tip.maxLines, 1);
+  });
 }

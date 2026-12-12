@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -15,6 +16,35 @@ class AiException implements Exception {
   String toString() => message;
 }
 
+/// Normalizes an OpenAI-compatible base URL to an endpoint ending in `/v1`.
+///
+/// Trims the input, drops trailing slashes, collapses repeated trailing `/v1`
+/// segments and appends `/v1` when it is missing. Values without a host are
+/// returned trimmed but otherwise unchanged so the settings page can show its
+/// own https validation message.
+String normalizeAiBaseUrl(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return '';
+  final withoutTrailing = trimmed.replaceFirst(RegExp(r'/+$'), '');
+  final uri = Uri.tryParse(withoutTrailing);
+  if (uri == null || uri.host.isEmpty || uri.scheme.isEmpty) {
+    return trimmed;
+  }
+
+  var path = uri.path;
+  while (path.endsWith('/')) {
+    path = path.substring(0, path.length - 1);
+  }
+  const v1 = '/v1';
+  while (path.endsWith(v1) &&
+      path.length > v1.length &&
+      path.substring(0, path.length - v1.length).endsWith(v1)) {
+    path = path.substring(0, path.length - v1.length);
+  }
+  if (!path.endsWith(v1)) path = '$path$v1';
+  return '${uri.scheme}://${uri.authority}$path';
+}
+
 class AiService {
   AiService({Dio? dio, FlutterSecureStorage? storage})
     : _dio =
@@ -30,6 +60,50 @@ class AiService {
   final Dio _dio;
   final FlutterSecureStorage _storage;
   static const _keyStorageKey = 'ai.apiKey';
+  static const _modelsTimeout = Duration(seconds: 15);
+
+  static const _nonChatKeywords = <String>[
+    'embedding',
+    'whisper',
+    'tts',
+    'moderation',
+    'image',
+    'dall-e',
+    'audio',
+    'transcribe',
+    'realtime',
+  ];
+
+  /// Parses an OpenAI-compatible `/models` payload into model ids.
+  ///
+  /// Throws [AiException] when the payload does not match
+  /// `{"data": [{"id": "..."}]}`. Duplicate ids keep their first position.
+  static List<String> parseModelIds(dynamic data) {
+    if (data is! Map || data['data'] is! List) {
+      throw AiException('模型列表返回格式不正确');
+    }
+    final ids = <String>[];
+    for (final item in data['data'] as List) {
+      if (item is! Map) throw AiException('模型列表返回格式不正确');
+      final id = item['id'];
+      if (id is! String || id.trim().isEmpty) {
+        throw AiException('模型列表返回格式不正确');
+      }
+      final value = id.trim();
+      if (!ids.contains(value)) ids.add(value);
+    }
+    return ids;
+  }
+
+  /// Keeps chat-capable models and drops embedding/audio/image endpoints.
+  static List<String> filterChatModels(List<String> ids) {
+    return ids
+        .where((id) {
+          final lower = id.toLowerCase();
+          return !_nonChatKeywords.any(lower.contains);
+        })
+        .toList(growable: false);
+  }
 
   Future<AiConfig> loadConfig(AppDatabase db) async {
     final baseUrl =
@@ -52,7 +126,10 @@ class AiService {
   }
 
   Future<void> saveConfig(AiConfig config, AppDatabase db) async {
-    await db.setSetting(SettingsKeys.aiBaseUrl, config.baseUrl.trim());
+    await db.setSetting(
+      SettingsKeys.aiBaseUrl,
+      normalizeAiBaseUrl(config.baseUrl),
+    );
     await db.setSetting(SettingsKeys.aiModel, config.model.trim());
     await db.setSetting(SettingsKeys.aiEnabled, config.enabled.toString());
     await db.setSetting(
@@ -70,60 +147,82 @@ class AiService {
     await _storage.delete(key: _keyStorageKey);
   }
 
-  Future<void> testConnection(AiConfig config) async {
-    if (!config.enabled) {
-      throw AiException('AI 识别已在设置中关闭');
-    }
-    if (!config.hasKey) {
-      throw AiException('请先填写 API Key');
-    }
-    final baseUrl = config.baseUrl.trim().replaceAll(RegExp(r'/$'), '');
-    if (baseUrl.isEmpty || config.model.trim().isEmpty) {
-      throw AiException('请填写 Base URL 和模型名');
-    }
-    final body = <String, dynamic>{
-      'model': config.model.trim(),
-      'temperature': 0,
-      'max_tokens': 8,
-      'messages': [
-        {'role': 'user', 'content': '只回复 OK'},
-      ],
-    };
-    if (baseUrl.contains('dashscope')) {
-      body['enable_thinking'] = false;
-    }
+  /// Fetches the models available to the configured key.
+  ///
+  /// A 401/403, a timeout and a malformed payload each produce a distinct
+  /// [AiException]. An empty model list is valid.
+  Future<List<String>> fetchModels(AiConfig config) async {
+    final baseUrl = normalizeAiBaseUrl(config.baseUrl);
+    if (baseUrl.isEmpty) throw AiException('请填写 Base URL');
+    if (!config.hasKey) throw AiException('请先填写 API Key');
     try {
-      final response = await _dio.post<dynamic>(
-        '$baseUrl/chat/completions',
-        data: body,
-        options: Options(
-          headers: {
-            'Authorization': 'Bearer ${config.apiKey.trim()}',
-            'Content-Type': 'application/json',
-          },
-        ),
-      );
-      if (response.statusCode != 200) {
-        throw AiException('连接失败（${response.statusCode}）');
+      final response = await _dio
+          .get<dynamic>(
+            '$baseUrl/models',
+            options: Options(
+              headers: {'Authorization': 'Bearer ${config.apiKey.trim()}'},
+              sendTimeout: _modelsTimeout,
+              receiveTimeout: _modelsTimeout,
+            ),
+          )
+          .timeout(_modelsTimeout);
+      final status = response.statusCode;
+      if (status != null && (status < 200 || status >= 300)) {
+        throw AiException('请求失败（$status）');
       }
+      return filterChatModels(parseModelIds(response.data));
     } on DioException catch (e) {
       throw AiException(_describeError(e));
+    } on TimeoutException {
+      throw AiException('请求超时，请检查网络或代理');
     }
   }
 
-  Future<AiFoodResult> analyzeImage({
-    required String path,
-    required AiConfig config,
-    required AppDatabase db,
-  }) async {
-    if (!config.enabled) {
-      throw AiException('AI 识别已在设置中关闭');
+  /// Two-step connection test: list models, then call the chosen model.
+  ///
+  /// Deliberately ignores [AiConfig.enabled] and the daily quota so a disabled
+  /// or exhausted configuration can still be verified.
+  Future<void> testConnection(AiConfig config) async {
+    final baseUrl = normalizeAiBaseUrl(config.baseUrl);
+    final model = config.model.trim();
+    if (baseUrl.isEmpty || model.isEmpty) {
+      throw AiException('请填写 Base URL 和模型名');
     }
-    if (!config.hasKey) {
-      await Future<void>.delayed(const Duration(milliseconds: 650));
-      return mockResult();
+    if (!config.hasKey) throw AiException('请先填写 API Key');
+    final normalized = config.copyWith(baseUrl: baseUrl, model: model);
+
+    try {
+      await fetchModels(normalized);
+    } on AiException catch (e) {
+      throw AiException('第一步 /models 失败：${e.message}');
+    } catch (e) {
+      throw AiException('第一步 /models 失败：$e');
     }
 
+    try {
+      await _postChat(
+        config: normalized,
+        baseUrl: baseUrl,
+        messages: [
+          {'role': 'user', 'content': '只回复 OK'},
+        ],
+        temperature: 0,
+        maxTokens: 8,
+        jsonMode: false,
+        visionRequest: false,
+        timeout: const Duration(seconds: 30),
+      );
+    } on AiException catch (e) {
+      throw AiException('第二步模型调用失败：${e.message}');
+    } catch (e) {
+      throw AiException('第二步模型调用失败：$e');
+    }
+  }
+
+  /// Whether today's shared AI chat quota still has room.
+  ///
+  /// Only chat requests consume quota; model listing never does.
+  Future<bool> hasQuotaRemaining(AiConfig config, AppDatabase db) async {
     final today = _dateKey(DateTime.now());
     final usedDate = await db.getSetting(SettingsKeys.aiRequestsDate);
     final usedCount =
@@ -132,8 +231,78 @@ class AiService {
         ) ??
         0;
     final used = usedDate == today ? usedCount : 0;
-    if (used >= config.dailyLimit) {
-      throw AiException('今日识别次数已用完（${config.dailyLimit} 次）');
+    return used < config.dailyLimit;
+  }
+
+  /// Records one successful AI chat request, resetting on a new day.
+  ///
+  /// Callers invoke this only after parsing a response; failed requests do not
+  /// consume quota, and [chatCompletion] itself never records.
+  Future<void> recordAiRequest(AppDatabase db) async {
+    final today = _dateKey(DateTime.now());
+    final usedDate = await db.getSetting(SettingsKeys.aiRequestsDate);
+    final usedCount =
+        int.tryParse(
+          await db.getSetting(SettingsKeys.aiRequestsCount) ?? '0',
+        ) ??
+        0;
+    final used = usedDate == today ? usedCount : 0;
+    await db.setSetting(SettingsKeys.aiRequestsDate, today);
+    await db.setSetting(SettingsKeys.aiRequestsCount, '${used + 1}');
+  }
+
+  /// Sends an OpenAI-compatible chat completion and returns the message text.
+  ///
+  /// This checks the shared daily quota when [enforceQuota] and [db] are both
+  /// present, but never records usage. Call [recordAiRequest] after parsing.
+  Future<String> chatCompletion({
+    required AiConfig config,
+    required List<Map<String, dynamic>> messages,
+    AppDatabase? db,
+    double temperature = 0.2,
+    int maxTokens = 700,
+    bool jsonMode = false,
+    bool visionRequest = false,
+    Duration timeout = const Duration(seconds: 60),
+    bool enforceQuota = true,
+  }) async {
+    if (!config.enabled) {
+      throw AiException('AI 功能已在设置中关闭');
+    }
+    final baseUrl = normalizeAiBaseUrl(config.baseUrl);
+    if (baseUrl.isEmpty) throw AiException('请填写 Base URL');
+    final model = config.model.trim();
+    if (model.isEmpty) throw AiException('请填写模型名');
+    if (!config.hasKey) throw AiException('请先填写 API Key');
+    if (enforceQuota && db != null) {
+      final remaining = await hasQuotaRemaining(config, db);
+      if (!remaining) {
+        throw AiException('今日 AI 次数已用完（${config.dailyLimit} 次）');
+      }
+    }
+    return _postChat(
+      config: config.copyWith(baseUrl: baseUrl, model: model),
+      baseUrl: baseUrl,
+      messages: messages,
+      temperature: temperature,
+      maxTokens: maxTokens,
+      jsonMode: jsonMode,
+      visionRequest: visionRequest,
+      timeout: timeout,
+    );
+  }
+
+  Future<AiFoodResult> analyzeImage({
+    required String path,
+    required AiConfig config,
+    required AppDatabase db,
+  }) async {
+    if (!config.enabled) {
+      throw AiException('AI 功能已在设置中关闭');
+    }
+    if (!config.hasKey) {
+      await Future<void>.delayed(const Duration(milliseconds: 650));
+      return mockResult();
     }
 
     final file = File(path);
@@ -142,18 +311,17 @@ class AiService {
     }
     final bytes = await file.readAsBytes();
     final dataUrl = 'data:image/jpeg;base64,${base64Encode(bytes)}';
-    final baseUrl = config.baseUrl.trim().replaceAll(RegExp(r'/$'), '');
-
-    final body = <String, dynamic>{
-      'model': config.model,
-      'temperature': 0.2,
-      'max_tokens': 700,
-      'response_format': {'type': 'json_object'},
-      'messages': [
+    final content = await chatCompletion(
+      config: config,
+      db: db,
+      maxTokens: 700,
+      jsonMode: true,
+      visionRequest: true,
+      messages: <Map<String, dynamic>>[
         {'role': 'system', 'content': _systemPrompt},
         {
           'role': 'user',
-          'content': [
+          'content': <Map<String, dynamic>>[
             {'type': 'text', 'text': '请分析这张食物照片，按菜品拆分并估算份量与营养。'},
             {
               'type': 'image_url',
@@ -162,52 +330,9 @@ class AiService {
           ],
         },
       ],
-    };
-    if (baseUrl.contains('dashscope')) {
-      body['enable_thinking'] = false;
-    }
-
-    Response<dynamic> response;
-    try {
-      response = await _dio.post<dynamic>(
-        '$baseUrl/chat/completions',
-        data: body,
-        options: Options(
-          headers: {
-            'Authorization': 'Bearer ${config.apiKey.trim()}',
-            'Content-Type': 'application/json',
-          },
-        ),
-      );
-    } on DioException catch (e) {
-      final status = e.response?.statusCode;
-      final data = e.response?.data;
-      if (status == 400 && data is Map && body.containsKey('response_format')) {
-        body.remove('response_format');
-        try {
-          response = await _dio.post<dynamic>(
-            '$baseUrl/chat/completions',
-            data: body,
-            options: Options(
-              headers: {
-                'Authorization': 'Bearer ${config.apiKey.trim()}',
-                'Content-Type': 'application/json',
-              },
-            ),
-          );
-        } on DioException catch (retryError) {
-          throw AiException(_describeError(retryError));
-        }
-      } else {
-        throw AiException(_describeError(e));
-      }
-    }
-
-    final content = _extractContent(response.data);
+    );
     final parsed = _parseContent(content);
-
-    await db.setSetting(SettingsKeys.aiRequestsDate, today);
-    await db.setSetting(SettingsKeys.aiRequestsCount, '${used + 1}');
+    await recordAiRequest(db);
     return parsed;
   }
 
@@ -250,6 +375,93 @@ class AiService {
     );
   }
 
+  Future<String> _postChat({
+    required AiConfig config,
+    required String baseUrl,
+    required List<Map<String, dynamic>> messages,
+    required double temperature,
+    required int maxTokens,
+    required bool jsonMode,
+    required bool visionRequest,
+    required Duration timeout,
+  }) async {
+    Future<Response<dynamic>> send(bool withJsonMode) {
+      final body = <String, dynamic>{
+        'model': config.model.trim(),
+        'temperature': temperature,
+        'max_tokens': maxTokens,
+        'messages': messages,
+        if (withJsonMode) 'response_format': {'type': 'json_object'},
+      };
+      return _dio
+          .post<dynamic>(
+            '$baseUrl/chat/completions',
+            data: body,
+            options: Options(
+              headers: {
+                'Authorization': 'Bearer ${config.apiKey.trim()}',
+                'Content-Type': 'application/json',
+              },
+              sendTimeout: timeout,
+              receiveTimeout: timeout,
+            ),
+          )
+          .timeout(timeout);
+    }
+
+    Response<dynamic> response;
+    try {
+      response = await send(jsonMode);
+    } on DioException catch (e) {
+      if (visionRequest && _isVisionUnsupported(e)) {
+        throw AiException('当前模型不支持图片输入，请切换到支持视觉的模型');
+      }
+      if (jsonMode && e.response?.statusCode == 400) {
+        try {
+          response = await send(false);
+        } on DioException catch (retryError) {
+          if (visionRequest && _isVisionUnsupported(retryError)) {
+            throw AiException('当前模型不支持图片输入，请切换到支持视觉的模型');
+          }
+          throw AiException(_describeError(retryError));
+        } on TimeoutException {
+          throw AiException('请求超时，请检查网络或代理');
+        }
+      } else {
+        throw AiException(_describeError(e));
+      }
+    } on TimeoutException {
+      throw AiException('请求超时，请检查网络或代理');
+    }
+
+    final status = response.statusCode;
+    if (status != null && (status < 200 || status >= 300)) {
+      throw AiException('请求失败（$status）');
+    }
+    return _extractContent(response.data);
+  }
+
+  bool _isVisionUnsupported(DioException e) {
+    final status = e.response?.statusCode;
+    if (status != 400 && status != 422) return false;
+    final data = e.response?.data;
+    final body = data == null ? '' : (data is String ? data : _stringify(data));
+    final haystack =
+        '${e.message ?? ''} ${e.response?.statusMessage ?? ''} $body'
+            .toLowerCase();
+    return haystack.contains('image') ||
+        haystack.contains('vision') ||
+        haystack.contains('multimodal');
+  }
+
+  String _stringify(dynamic data) {
+    try {
+      return jsonEncode(data);
+    } catch (_) {
+      return data.toString();
+    }
+  }
+
   String _describeError(DioException e) {
     final status = e.response?.statusCode;
     if (status == 401 || status == 403) {
@@ -273,13 +485,14 @@ class AiService {
       } else {
         message = data?.toString() ?? '未知错误';
       }
-      return '识别失败（$status）：$message';
+      return '请求失败（$status）：$message';
     }
     if (e.type == DioExceptionType.connectionTimeout ||
-        e.type == DioExceptionType.receiveTimeout) {
-      return '识别超时，请检查网络或代理';
+        e.type == DioExceptionType.receiveTimeout ||
+        e.type == DioExceptionType.sendTimeout) {
+      return '请求超时，请检查网络或代理';
     }
-    return '识别失败：${e.message ?? e.type.name}';
+    return '请求失败：${e.message ?? e.type.name}';
   }
 
   String _extractContent(dynamic data) {

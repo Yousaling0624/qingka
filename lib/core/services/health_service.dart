@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart' show Value;
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:health/health.dart';
 
 import '../db/app_database.dart';
@@ -6,18 +7,108 @@ import '../models/models.dart';
 import '../utils/dates.dart';
 import '../utils/nutrition.dart';
 
-class HealthService {
-  HealthService(this.db);
+/// Thin seam over the `health` plugin so permission and availability branches
+/// can be exercised without the platform channel.
+abstract class HealthAdapter {
+  Future<void> configure();
 
-  final AppDatabase db;
-  final Health _health = Health();
+  Future<HealthConnectSdkStatus?> status();
+
+  Future<bool?> hasPermissions(
+    List<HealthDataType> types, {
+    List<HealthDataAccess>? permissions,
+  });
+
+  Future<bool> requestAuthorization(
+    List<HealthDataType> types, {
+    List<HealthDataAccess>? permissions,
+  });
+
+  Future<void> installHealthConnect();
+
+  Future<List<HealthDataPoint>> readPoints({
+    required DateTime start,
+    required DateTime end,
+    required List<HealthDataType> types,
+  });
+}
+
+class PluginHealthAdapter implements HealthAdapter {
+  PluginHealthAdapter([Health? health]) : _health = health ?? Health();
+
+  final Health _health;
   bool _configured = false;
 
-  Future<void> _ensureConfigured() async {
+  @override
+  Future<void> configure() async {
     if (_configured) return;
     await _health.configure();
     _configured = true;
   }
+
+  @override
+  Future<HealthConnectSdkStatus?> status() =>
+      _health.getHealthConnectSdkStatus();
+
+  @override
+  Future<bool?> hasPermissions(
+    List<HealthDataType> types, {
+    List<HealthDataAccess>? permissions,
+  }) => _health.hasPermissions(types, permissions: permissions);
+
+  @override
+  Future<bool> requestAuthorization(
+    List<HealthDataType> types, {
+    List<HealthDataAccess>? permissions,
+  }) => _health.requestAuthorization(types, permissions: permissions);
+
+  @override
+  Future<void> installHealthConnect() => _health.installHealthConnect();
+
+  @override
+  Future<List<HealthDataPoint>> readPoints({
+    required DateTime start,
+    required DateTime end,
+    required List<HealthDataType> types,
+  }) => _health.getHealthDataFromTypes(
+    startTime: start,
+    endTime: end,
+    types: types,
+  );
+}
+
+/// Maps the SDK availability plus per-type permission results to the state the
+/// settings page shows. Kept top-level and pure so every branch is unit tested.
+HealthAccessState resolveHealthAccess({
+  required HealthConnectSdkStatus sdkStatus,
+  required bool stepsGranted,
+  required bool activeCaloriesGranted,
+  required bool hasData,
+}) {
+  switch (sdkStatus) {
+    case HealthConnectSdkStatus.sdkUnavailable:
+      return HealthAccessState.unavailable;
+    case HealthConnectSdkStatus.sdkUnavailableProviderUpdateRequired:
+      return HealthAccessState.needsInstallOrUpdate;
+    case HealthConnectSdkStatus.sdkAvailable:
+      if (!stepsGranted && !activeCaloriesGranted) {
+        return HealthAccessState.unauthorized;
+      }
+      return hasData
+          ? HealthAccessState.authorized
+          : HealthAccessState.authorizedNoData;
+  }
+}
+
+class HealthService {
+  HealthService(this.db, {HealthAdapter? adapter})
+    : _adapter = adapter ?? PluginHealthAdapter();
+
+  final AppDatabase db;
+  final HealthAdapter _adapter;
+
+  static const _stepsType = HealthDataType.STEPS;
+  static const _activeCaloriesType = HealthDataType.ACTIVE_ENERGY_BURNED;
 
   Future<HealthSummary> fetchToday({bool demo = false}) async {
     final today = startOfDay(DateTime.now());
@@ -37,49 +128,182 @@ class HealthService {
     }
 
     try {
-      await _ensureConfigured();
-      final types = [HealthDataType.ACTIVE_ENERGY_BURNED, HealthDataType.STEPS];
-      final granted = await _health.requestAuthorization(
-        types,
-        permissions: [HealthDataAccess.READ, HealthDataAccess.READ],
-      );
-      if (!granted) {
-        return _demoSummary(source: '演示数据（未授权）');
+      await _adapter.configure();
+      final sdkStatus =
+          await _adapter.status() ?? HealthConnectSdkStatus.sdkUnavailable;
+      if (sdkStatus != HealthConnectSdkStatus.sdkAvailable) {
+        return _sdkSummary(sdkStatus);
       }
-      final now = DateTime.now();
-      final points = await _health.getHealthDataFromTypes(
-        startTime: today,
-        endTime: now,
-        types: types,
-      );
-      var active = 0.0;
-      var steps = 0;
-      for (final point in points) {
-        final value = point.value;
-        if (value is! NumericHealthValue) continue;
-        if (point.type == HealthDataType.ACTIVE_ENERGY_BURNED) {
-          active += value.numericValue.toDouble();
-        } else if (point.type == HealthDataType.STEPS) {
-          steps += value.numericValue.toInt();
-        }
+
+      // Ask per type because Health Connect returns true only when every type
+      // in one call is granted; partial grants are common and allowed here.
+      final stepsGranted = await _hasPermission(_stepsType);
+      final activeCaloriesGranted = await _hasPermission(_activeCaloriesType);
+      if (!stepsGranted && !activeCaloriesGranted) {
+        return HealthSummary.empty(
+          access: HealthAccessState.unauthorized,
+          message: '尚未授权健康数据，点「去授权」读取步数与活动热量',
+        );
       }
-      final summary = HealthSummary(
-        activeCalories: active,
-        steps: steps,
-        source: 'Health Connect',
-        updatedAt: now,
+      return await _readToday(
+        sdkStatus: sdkStatus,
+        stepsGranted: stepsGranted,
+        activeCaloriesGranted: activeCaloriesGranted,
       );
-      await db.upsertHealthSample(
-        HealthSamplesCompanion.insert(
-          day: today,
-          source: 'health_connect',
-          activeCalories: Value(active),
-          totalCalories: Value(active),
-          steps: Value(steps),
-        ),
+    } catch (e) {
+      debugPrint('Health Connect fetch failed: $e');
+      return _failureSummary(today);
+    }
+  }
+
+  /// Runs only from an explicit user action (installing or tapping 去授权).
+  /// Never checks or requests permissions from [fetchToday].
+  Future<HealthSummary> authorize() async {
+    try {
+      await _adapter.configure();
+      var sdkStatus =
+          await _adapter.status() ?? HealthConnectSdkStatus.sdkUnavailable;
+      if (sdkStatus ==
+          HealthConnectSdkStatus.sdkUnavailableProviderUpdateRequired) {
+        await _adapter.installHealthConnect();
+        sdkStatus =
+            await _adapter.status() ?? HealthConnectSdkStatus.sdkUnavailable;
+      }
+      if (sdkStatus != HealthConnectSdkStatus.sdkAvailable) {
+        return _sdkSummary(sdkStatus);
+      }
+
+      var stepsGranted = await _hasPermission(_stepsType);
+      var activeCaloriesGranted = await _hasPermission(_activeCaloriesType);
+      if (!stepsGranted || !activeCaloriesGranted) {
+        final missingTypes = <HealthDataType>[
+          if (!stepsGranted) _stepsType,
+          if (!activeCaloriesGranted) _activeCaloriesType,
+        ];
+        final granted = await _adapter.requestAuthorization(
+          missingTypes,
+          permissions: List<HealthDataAccess>.filled(
+            missingTypes.length,
+            HealthDataAccess.READ,
+          ),
+        );
+        // The plugin only reports whether at least one permission may have
+        // been granted, so re-check every type before trusting the result.
+        debugPrint('Health Connect authorization dialog returned: $granted');
+        stepsGranted = await _hasPermission(_stepsType);
+        activeCaloriesGranted = await _hasPermission(_activeCaloriesType);
+      }
+
+      if (!stepsGranted && !activeCaloriesGranted) {
+        return HealthSummary.empty(
+          access: HealthAccessState.unauthorized,
+          message: '未获得健康数据读取权限，可点「去授权」重试，或在 Health Connect 中手动开启。',
+        );
+      }
+      return await _readToday(
+        sdkStatus: sdkStatus,
+        stepsGranted: stepsGranted,
+        activeCaloriesGranted: activeCaloriesGranted,
       );
-      return summary;
-    } catch (_) {
+    } catch (e) {
+      debugPrint('Health Connect authorize failed: $e');
+      return HealthSummary.empty(
+        access: HealthAccessState.failed,
+        message: '授权 Health Connect 失败，请稍后重试，并确认设备已安装并登录 Health Connect。',
+      );
+    }
+  }
+
+  Future<HealthSummary> _readToday({
+    required HealthConnectSdkStatus sdkStatus,
+    required bool stepsGranted,
+    required bool activeCaloriesGranted,
+  }) async {
+    final today = startOfDay(DateTime.now());
+    final now = DateTime.now();
+    final types = <HealthDataType>[
+      if (stepsGranted) _stepsType,
+      if (activeCaloriesGranted) _activeCaloriesType,
+    ];
+    final points = await _adapter.readPoints(
+      start: today,
+      end: now,
+      types: types,
+    );
+
+    var active = 0.0;
+    var steps = 0;
+    for (final point in points) {
+      final value = point.value;
+      if (value is! NumericHealthValue) continue;
+      if (point.type == _activeCaloriesType) {
+        active += value.numericValue.toDouble();
+      } else if (point.type == _stepsType) {
+        steps += value.numericValue.toInt();
+      }
+    }
+
+    final hasData = active > 0 || steps > 0;
+    final missing = <String>[
+      if (!stepsGranted) '步数',
+      if (!activeCaloriesGranted) '活动热量',
+    ];
+    final summary = HealthSummary(
+      activeCalories: active,
+      steps: steps,
+      source: 'Health Connect',
+      updatedAt: now,
+      access: resolveHealthAccess(
+        sdkStatus: sdkStatus,
+        stepsGranted: stepsGranted,
+        activeCaloriesGranted: activeCaloriesGranted,
+        hasData: hasData,
+      ),
+      message: missing.isEmpty
+          ? null
+          : '已连接，但缺少${missing.join('和')}的读取权限，可在 Health Connect 中补全授权。',
+      stepsGranted: stepsGranted,
+      activeCaloriesGranted: activeCaloriesGranted,
+    );
+    await db.upsertHealthSample(
+      HealthSamplesCompanion.insert(
+        day: today,
+        source: 'health_connect',
+        activeCalories: Value(active),
+        totalCalories: Value(active),
+        steps: Value(steps),
+      ),
+    );
+    return summary;
+  }
+
+  Future<bool> _hasPermission(HealthDataType type) async {
+    final granted = await _adapter.hasPermissions(
+      [type],
+      permissions: const [HealthDataAccess.READ],
+    );
+    return granted ?? false;
+  }
+
+  HealthSummary _sdkSummary(HealthConnectSdkStatus status) {
+    if (status == HealthConnectSdkStatus.sdkUnavailableProviderUpdateRequired) {
+      return const HealthSummary(
+        activeCalories: 0,
+        steps: 0,
+        source: '需要安装',
+        access: HealthAccessState.needsInstallOrUpdate,
+        message: '需要安装或更新 Health Connect 后才能读取步数与活动热量。',
+        canInstall: true,
+      );
+    }
+    return HealthSummary.empty(
+      access: HealthAccessState.unavailable,
+      message: '当前设备、工作资料或隐私空间不支持 Health Connect，无法读取步数与活动热量。',
+    );
+  }
+
+  Future<HealthSummary> _failureSummary(DateTime today) async {
+    try {
       final cached = await db.getHealthSample(today);
       if (cached != null) {
         return HealthSummary(
@@ -88,10 +312,17 @@ class HealthService {
           source: cached.source,
           updatedAt: cached.updatedAt,
           stale: true,
+          access: HealthAccessState.failed,
+          message: '读取 Health Connect 失败，当前显示上次同步的数据，请稍后重试。',
         );
       }
-      return _demoSummary(source: '演示数据（健康数据不可用）');
+    } catch (e) {
+      debugPrint('Health Connect cached sample read failed: $e');
     }
+    return HealthSummary.empty(
+      access: HealthAccessState.failed,
+      message: '读取 Health Connect 失败，请稍后重试，并确认设备已安装并登录 Health Connect。',
+    );
   }
 
   Future<double> sevenDayAverageActiveCalories() async {
@@ -105,7 +336,7 @@ class HealthService {
     return NutritionMath.average(values);
   }
 
-  HealthSummary _demoSummary({String source = '演示数据'}) {
+  HealthSummary _demoSummary() {
     final now = DateTime.now();
     final dayFraction = ((now.hour * 60 + now.minute) / (24 * 60)).clamp(
       0.15,
@@ -117,8 +348,9 @@ class HealthService {
     return HealthSummary(
       activeCalories: active,
       steps: steps.round(),
-      source: source,
+      source: '演示数据',
       updatedAt: now,
+      access: HealthAccessState.demo,
     );
   }
 }
