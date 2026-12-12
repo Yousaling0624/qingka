@@ -1,5 +1,46 @@
 part of '../photo_flow_screen.dart';
 
+class _SourceTile extends StatelessWidget {
+  const _SourceTile({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return PressableScale(
+      onTap: onTap,
+      child: Container(
+        padding: EdgeInsets.symmetric(vertical: t.space.xl),
+        decoration: BoxDecoration(
+          color: selected ? t.accentSoft : t.cardMuted,
+          borderRadius: BorderRadius.circular(t.radii.small),
+        ),
+        child: Column(
+          children: [
+            Icon(icon, size: 24, color: t.accentStrong),
+            SizedBox(height: t.space.sm),
+            Text(
+              label,
+              style: t.text.bodyStrong.copyWith(
+                color: selected ? t.accentStrong : t.textPrimary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _AiItemCard extends StatelessWidget {
   const _AiItemCard({
     required this.item,
@@ -32,19 +73,20 @@ class _AiItemCard extends StatelessWidget {
         '热量 ${item.caloriesMin!.round()}–${item.caloriesMax!.round()} kcal',
       );
     }
-    return AppCard(
-      padding: EdgeInsets.all(t.space.md),
+    return BentoCard(
+      padding: EdgeInsets.all(t.space.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Text(
                   item.name,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: t.text.cardTitle,
+                  style: t.text.bodyStrong,
                 ),
               ),
               SizedBox(width: t.space.sm),
@@ -64,23 +106,58 @@ class _AiItemCard extends StatelessWidget {
               ),
             ],
           ),
-          SizedBox(height: t.space.sm),
+          SizedBox(height: t.space.md),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              PressableScale(
-                onTap: onEditGrams,
-                child: AppTag(
-                  label: formatGrams(item.grams),
-                  icon: Icons.edit_rounded,
-                  foreground: t.accentStrong,
-                  background: t.accentSoft,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('份量', style: t.text.caption),
+                    SizedBox(height: t.space.xxs),
+                    PressableScale(
+                      onTap: onEditGrams,
+                      child: Container(
+                        width: double.infinity,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: t.space.md,
+                          vertical: t.space.sm,
+                        ),
+                        decoration: BoxDecoration(
+                          color: t.accentSoft,
+                          borderRadius: BorderRadius.circular(t.radii.small),
+                        ),
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                formatGrams(item.grams),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: t.text.bodyStrong.copyWith(
+                                  color: t.accentStrong,
+                                ),
+                              ),
+                            ),
+                            SizedBox(width: t.space.xxs),
+                            Icon(
+                              Icons.edit_rounded,
+                              size: 15,
+                              color: t.accentStrong,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              SizedBox(width: t.space.sm),
+              SizedBox(width: t.space.md),
               Text('${item.calories.round()} kcal', style: t.text.numberSmall),
             ],
           ),
-          SizedBox(height: t.space.xs),
+          SizedBox(height: t.space.sm),
           Text(
             '蛋白 ${item.proteinG.round()}g · 脂肪 ${item.fatG.round()}g · 碳水 ${item.carbsG.round()}g',
             style: t.text.caption,

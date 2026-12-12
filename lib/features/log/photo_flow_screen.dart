@@ -15,7 +15,9 @@ import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
 import '../../core/utils/dates.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_detail_scaffold.dart';
 import '../../core/widgets/app_tag.dart';
+import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
 
 part 'widgets/photo_flow_sections.dart';
@@ -150,6 +152,15 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
     });
   }
 
+  void _reset() {
+    setState(() {
+      _result = null;
+      _items = [];
+      _error = null;
+      _imagePath = null;
+    });
+  }
+
   Future<void> _save() async {
     if (_items.isEmpty || _saving) return;
     setState(() => _saving = true);
@@ -221,62 +232,24 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return AppBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  t.space.page,
-                  t.space.sm,
-                  t.space.page,
-                  t.space.xs,
-                ),
-                child: Row(
-                  children: [
-                    AppIconButton(
-                      icon: Icons.arrow_back_rounded,
-                      tooltip: '返回',
-                      onTap: () => context.pop(),
-                    ),
-                    SizedBox(width: t.space.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('拍照识别', style: t.text.pageTitle),
-                          SizedBox(height: t.space.xxxs),
-                          Text(
-                            'AI 估算，结果可以逐项修正',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: t.text.caption,
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (_result != null)
-                      TextButton(
-                        onPressed: _loading
-                            ? null
-                            : () => setState(() {
-                                _result = null;
-                                _items = [];
-                                _error = null;
-                                _imagePath = null;
-                              }),
-                        child: const Text('重选'),
-                      ),
-                  ],
-                ),
-              ),
-              Expanded(child: _buildBody()),
-            ],
+    final showsResult = _result != null && !_loading && _error == null;
+    return AppDetailScaffold(
+      title: '拍照识别',
+      subtitle: 'AI 估算，结果可以逐项修正',
+      onBack: () => context.pop(),
+      actions: [
+        if (_result != null)
+          TextButton(
+            onPressed: _loading ? null : _reset,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 32),
+              padding: EdgeInsets.symmetric(horizontal: t.space.xs),
+            ),
+            child: const Text('重选'),
           ),
-        ),
-      ),
+      ],
+      bottomBar: showsResult ? _buildBottomBar() : null,
+      children: _buildBody(),
     );
   }
 }
