@@ -15,7 +15,7 @@ void main() {
       expect(tokens.cardMuted, const Color(0xFFF2F3F5));
       expect(tokens.track, const Color(0xFFEDEDEF));
       expect(tokens.textPrimary, const Color(0xFF111214));
-      expect(tokens.textSecondary, const Color(0xFF8A8F98));
+      expect(tokens.textSecondary, const Color(0xFF646A73));
       expect(tokens.textTertiary, const Color(0xFFB5B9C0));
       expect(tokens.divider, const Color(0xFFE6E7E9));
     });
@@ -31,18 +31,32 @@ void main() {
 
     test('card and spacing metrics follow the visual spec', () {
       expect(tokens.radii.card, 24);
+      expect(tokens.radii.nested, 16);
       expect(tokens.radii.small, 14);
+      expect(tokens.radii.button, 14);
       expect(tokens.radii.nav, 32);
       expect(tokens.space.card, 20);
       expect(tokens.space.gap, 12);
       expect(tokens.space.page, 16);
+      expect(AppMetrics.inputRowHeight, 52);
+      expect(AppMetrics.primaryButtonHeight, 50);
+    });
+
+    test('group labels stay quieter than card titles', () {
+      expect(tokens.text.groupTitle.fontSize, 13);
+      expect(tokens.text.groupTitle.fontWeight, FontWeight.w500);
+      expect(tokens.text.groupTitle.color, tokens.textSecondary);
+      expect(tokens.text.cardTitle.fontSize, greaterThan(13));
+      expect(tokens.text.cardTitle.color, tokens.textPrimary);
+      expect(tokens.text.detailTitle.fontSize, 28);
+      expect(tokens.text.detailTitle.fontWeight, FontWeight.w700);
     });
 
     test('body and supporting type sizes meet the minimums', () {
       expect(tokens.text.body.fontSize, 14);
       expect(tokens.text.subtitle.fontSize, greaterThanOrEqualTo(13));
-      expect(tokens.text.caption.fontSize, greaterThanOrEqualTo(12));
-      expect(tokens.text.captionStrong.fontSize, greaterThanOrEqualTo(12));
+      expect(tokens.text.caption.fontSize, greaterThanOrEqualTo(13));
+      expect(tokens.text.captionStrong.fontSize, greaterThanOrEqualTo(13));
       expect(tokens.text.nav.fontSize, greaterThanOrEqualTo(12));
       expect(tokens.text.unit.fontSize, 15);
     });
@@ -71,12 +85,32 @@ void main() {
         AccentPalette.contrastRatio(tokens.textPrimary, tokens.background),
         greaterThanOrEqualTo(7),
       );
-      // Secondary/tertiary are layout-mandated sub-details; body copy uses
-      // textPrimary so long-form text stays AAA.
-      expect(
-        AccentPalette.contrastRatio(tokens.textSecondary, tokens.card),
-        greaterThanOrEqualTo(3),
-      );
+    });
+
+    test('supporting copy clears AA on every light surface', () {
+      for (final surface in [
+        tokens.card,
+        tokens.background,
+        tokens.cardMuted,
+      ]) {
+        expect(
+          AccentPalette.contrastRatio(tokens.textSecondary, surface),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(
+          AccentPalette.contrastRatio(tokens.text.caption.color!, surface),
+          greaterThanOrEqualTo(4.5),
+        );
+      }
+    });
+
+    test('feature colours are mapped consistently', () {
+      expect(tokens.featureAi, tokens.fat);
+      expect(tokens.featureHealth, tokens.accent);
+      expect(tokens.featureFasting, tokens.fasting);
+      expect(tokens.featureBackup, tokens.carbs);
+      expect(tokens.featureTargets, tokens.accentStrong);
+      expect(tokens.featureDanger, tokens.warningStrong);
     });
   });
 
@@ -98,7 +132,7 @@ void main() {
       expect(tokens.cardMuted, const Color(0xFF2A2A2C));
       expect(tokens.track, const Color(0xFF2C2C2E));
       expect(tokens.textPrimary, const Color(0xFFF5F5F7));
-      expect(tokens.textSecondary, const Color(0xFF8E8E93));
+      expect(tokens.textSecondary, const Color(0xFF949499));
       expect(tokens.textTertiary, const Color(0xFF5C5C61));
     });
 
@@ -137,5 +171,38 @@ void main() {
       expect(light.navStyle, NavStyle.glass);
       expect(tokens.navStyle, NavStyle.glass);
     });
+  });
+
+  group('supporting copy across accents', () {
+    for (final preset in AccentPreset.values) {
+      for (final brightness in [Brightness.light, Brightness.dark]) {
+        test('${preset.label} ${brightness.name} keeps AA', () {
+          final surface = brightness == Brightness.light
+              ? AppTokens.lightCard
+              : AppTokens.darkCard;
+          final palette = AccentPalette.fromPreset(
+            preset,
+            surface: surface,
+            brightness: brightness,
+          );
+          final tokens = brightness == Brightness.light
+              ? AppTokens.light(palette)
+              : AppTokens.dark(palette);
+          for (final background in [
+            tokens.card,
+            tokens.background,
+            tokens.cardMuted,
+          ]) {
+            expect(
+              AccentPalette.contrastRatio(
+                tokens.text.caption.color!,
+                background,
+              ),
+              greaterThanOrEqualTo(4.5),
+            );
+          }
+        });
+      }
+    }
   });
 }

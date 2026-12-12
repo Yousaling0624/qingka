@@ -77,4 +77,31 @@ void main() {
     expect(find.text('食物 0'), findsOneWidget);
     expect(find.text('食物 399'), findsNothing);
   });
+
+  testWidgets('detail title collapses into the centred bar on scroll', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: AppDetailScaffold(
+          title: '轻断食',
+          children: [
+            for (var i = 0; i < 30; i++)
+              SizedBox(height: 56, child: Text('内容 $i')),
+          ],
+        ),
+      ),
+    );
+
+    expect(find.byKey(const Key('detail-title')), findsOneWidget);
+    expect(find.byKey(const Key('detail-collapsed-title')), findsNothing);
+    expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -320));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('detail-collapsed-title')), findsOneWidget);
+    expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
+  });
 }

@@ -82,9 +82,13 @@ void main() {
     expect(find.text('晚餐'), findsOneWidget);
     expect(find.text('加餐'), findsOneWidget);
 
-    // Empty meals compress to one quiet line plus an add pill.
+    // Empty meals compress to one quiet 56dp line plus a circular add button.
     expect(find.text('还没记录'), findsNWidgets(4));
-    expect(find.text('＋记录'), findsNWidgets(4));
+    expect(find.text('＋记录'), findsNothing);
+    expect(find.byTooltip('添加早餐'), findsOneWidget);
+    expect(find.byTooltip('添加午餐'), findsOneWidget);
+    expect(find.byTooltip('添加晚餐'), findsOneWidget);
+    expect(find.byTooltip('添加加餐'), findsOneWidget);
     expect(find.text('0 kcal'), findsNothing);
     expect(find.text('点右上角 + 记录这一餐'), findsNothing);
     expect(find.text('拍照记录'), findsNothing);
@@ -150,7 +154,7 @@ void main() {
     expect(find.text('米饭'), findsOneWidget);
   });
 
-  testWidgets('tapping ＋记录 opens add-food with the current meal and day', (
+  testWidgets('tapping the breakfast add button opens add-food for that meal', (
     tester,
   ) async {
     _useTallViewport(tester);
@@ -187,7 +191,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('＋记录').first);
+    await tester.tap(find.byTooltip('添加早餐'));
     await tester.pumpAndSettle();
 
     expect(find.text('添加食物'), findsOneWidget);
