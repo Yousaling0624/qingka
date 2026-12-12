@@ -1,14 +1,25 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_theme.dart';
+import '../theme/accent_palette.dart';
+import '../theme/app_tokens.dart';
 import '../theme/glass.dart';
+import 'app_card.dart';
+import 'macro_bar.dart';
 
-const pagePadding = EdgeInsets.fromLTRB(
-  AppSpacing.s20,
-  AppSpacing.s8,
-  AppSpacing.s20,
-  AppSpacing.s132,
-);
+export 'empty_state.dart';
+
+/// Bottom inset for scrollable root tabs. Keeps content clear of the floating
+/// navigation (78dp), the system safe area and a 16dp breathing gap.
+EdgeInsets pagePaddingFor(BuildContext context) {
+  return EdgeInsets.fromLTRB(
+    AppSpacing.s16,
+    AppSpacing.s8,
+    AppSpacing.s16,
+    AppMetrics.bottomNavHeight +
+        AppMetrics.pageBottomGap +
+        MediaQuery.paddingOf(context).bottom,
+  );
+}
 
 String formatDuration(Duration duration) {
   final safe = duration.isNegative ? Duration.zero : duration;
@@ -22,6 +33,7 @@ String formatDuration(Duration duration) {
 
 String formatHour(int hour) => '${hour.toString().padLeft(2, '0')}:00';
 
+/// Group label above settings cards. 13sp, secondary color, no decoration.
 class SectionHeader extends StatelessWidget {
   const SectionHeader({
     super.key,
@@ -36,14 +48,9 @@ class SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final muted = Theme.of(context).brightness == Brightness.dark
-        ? AppColors.muted
-        : AppColors.lightMuted;
+    final t = context.tokens;
     return Padding(
-      padding: const EdgeInsets.only(
-        bottom: AppSpacing.s10,
-        top: AppSpacing.s4,
-      ),
+      padding: EdgeInsets.only(bottom: t.space.sm, top: t.space.xxs),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
@@ -53,29 +60,27 @@ class SectionHeader extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
-                    fontSize: AppFontSizes.s18,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
+                  style: t.text.captionStrong.copyWith(
+                    fontSize: 13,
+                    color: t.textSecondary,
+                    letterSpacing: 0.2,
                   ),
                 ),
                 if (subtitle != null) ...[
-                  const SizedBox(height: AppSpacing.s2),
-                  Text(
-                    subtitle!,
-                    style: TextStyle(fontSize: AppFontSizes.s12, color: muted),
-                  ),
+                  const SizedBox(height: 2),
+                  Text(subtitle!, style: t.text.caption),
                 ],
               ],
             ),
           ),
-          if (trailing != null) ?trailing,
+          ?trailing,
         ],
       ),
     );
   }
 }
 
+/// Simple solid progress bar. The track defaults to the fill color at 12%.
 class ProgressBar extends StatelessWidget {
   const ProgressBar({
     super.key,
@@ -92,33 +97,20 @@ class ProgressBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return SizedBox(
-      height: height,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(AppRadii.r99),
+    final t = context.tokens;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(t.radii.pill),
+      child: SizedBox(
+        height: height,
         child: Stack(
           fit: StackFit.expand,
           children: [
-            ColoredBox(
-              color:
-                  background ??
-                  (isDark
-                      ? Colors.white.withValues(alpha: 0.08)
-                      : Colors.black.withValues(alpha: 0.06)),
-            ),
+            ColoredBox(color: background ?? t.trackOf(color)),
             Align(
               alignment: Alignment.centerLeft,
               child: FractionallySizedBox(
                 widthFactor: value.clamp(0.0, 1.0),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(AppRadii.r99),
-                    gradient: LinearGradient(
-                      colors: [color.withValues(alpha: 0.55), color],
-                    ),
-                  ),
-                ),
+                child: ColoredBox(color: color),
               ),
             ),
           ],
@@ -128,6 +120,7 @@ class ProgressBar extends StatelessWidget {
   }
 }
 
+/// Backwards-compatible wrapper around [MacroBar].
 class MacroProgressRow extends StatelessWidget {
   const MacroProgressRow({
     super.key,
@@ -146,36 +139,12 @@ class MacroProgressRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final muted = isDark ? AppColors.muted : AppColors.lightMuted;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.s7),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Text(
-                label,
-                style: const TextStyle(
-                  fontSize: AppFontSizes.s13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                '${value.round()} / ${target.round()} $unit',
-                style: TextStyle(fontSize: AppFontSizes.s12, color: muted),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.s6),
-          ProgressBar(
-            value: target <= 0 ? 0 : value / target,
-            color: value > target && target > 0 ? AppColors.orange : color,
-            height: 7,
-          ),
-        ],
-      ),
+    return MacroBar(
+      label: label,
+      value: value,
+      target: target,
+      unit: unit,
+      color: color,
     );
   }
 }
@@ -198,113 +167,32 @@ class StatColumn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final muted = isDark ? AppColors.muted : AppColors.lightMuted;
+    final t = context.tokens;
     return Column(
       crossAxisAlignment: alignment,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: AppFontSizes.s11,
-            color: muted,
-            letterSpacing: 0.2,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.s4),
-        RichText(
-          text: TextSpan(
+        Text(label, style: t.text.caption),
+        SizedBox(height: t.space.xxs),
+        Text.rich(
+          TextSpan(
             children: [
               TextSpan(
                 text: value,
-                style: TextStyle(
-                  fontSize: AppFontSizes.s19,
-                  fontWeight: FontWeight.w800,
-                  color:
-                      color ?? (isDark ? AppColors.text : AppColors.lightText),
+                style: t.text.number.copyWith(
+                  color: color == null
+                      ? t.textPrimary
+                      : AccentPalette.ensureContrast(color!, t.cardMuted),
                 ),
               ),
-              if (unit != null)
-                TextSpan(
-                  text: ' $unit',
-                  style: TextStyle(fontSize: AppFontSizes.s10, color: muted),
-                ),
+              if (unit != null) TextSpan(text: ' $unit', style: t.text.caption),
             ],
           ),
+          textAlign: alignment == CrossAxisAlignment.start
+              ? TextAlign.left
+              : TextAlign.center,
         ),
       ],
-    );
-  }
-}
-
-class EmptyState extends StatelessWidget {
-  const EmptyState({
-    super.key,
-    required this.icon,
-    required this.title,
-    this.message,
-    this.action,
-  });
-
-  final IconData icon;
-  final String title;
-  final String? message;
-  final Widget? action;
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final muted = isDark ? AppColors.muted : AppColors.lightMuted;
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        vertical: AppSpacing.s26,
-        horizontal: AppSpacing.s12,
-      ),
-      child: Column(
-        children: [
-          Container(
-            width: 58,
-            height: 58,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: (isDark ? Colors.white : Colors.black).withValues(
-                alpha: isDark ? 0.06 : 0.04,
-              ),
-            ),
-            child: Icon(
-              icon,
-              size: 26,
-              color: isDark ? AppColors.mint : AppColors.mintDeep,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.s12),
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: AppFontSizes.s15,
-              fontWeight: FontWeight.w700,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          if (message != null) ...[
-            const SizedBox(height: AppSpacing.s6),
-            Text(
-              message!,
-              style: TextStyle(
-                fontSize: AppFontSizes.s12,
-                color: muted,
-                height: 1.5,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-          if (action != null) ...[
-            const SizedBox(height: AppSpacing.s16),
-            action!,
-          ],
-        ],
-      ),
     );
   }
 }
@@ -316,23 +204,18 @@ class SettingsGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return GlassCard(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.s6,
-        vertical: AppSpacing.s4,
+    final t = context.tokens;
+    return AppCard(
+      padding: EdgeInsets.symmetric(
+        horizontal: t.space.xxs,
+        vertical: t.space.xxs,
       ),
-      radius: AppRadii.r24,
       child: Column(
         children: [
           for (var i = 0; i < children.length; i++) ...[
             children[i],
             if (i != children.length - 1)
-              Divider(
-                height: 1,
-                indent: 58,
-                color: isDark ? Colors.white10 : Colors.black12,
-              ),
+              Divider(height: 1, indent: 56, color: t.divider),
           ],
         ],
       ),
@@ -360,16 +243,15 @@ class SettingsTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final muted = isDark ? AppColors.muted : AppColors.lightMuted;
-    final accent = iconColor ?? (isDark ? AppColors.mint : AppColors.mintDeep);
+    final t = context.tokens;
+    final accent = iconColor ?? t.accentStrong;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadii.r18),
+      borderRadius: BorderRadius.circular(t.radii.small),
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.s10,
-          vertical: AppSpacing.s11,
+        padding: EdgeInsets.symmetric(
+          horizontal: t.space.sm,
+          vertical: t.space.md,
         ),
         child: Row(
           children: [
@@ -377,39 +259,36 @@ class SettingsTile extends StatelessWidget {
               width: 36,
               height: 36,
               decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(AppRadii.r12),
+                color: Color.alphaBlend(accent.withValues(alpha: 0.12), t.card),
+                borderRadius: BorderRadius.circular(t.radii.small),
               ),
               child: Icon(icon, size: 19, color: accent),
             ),
-            const SizedBox(width: AppSpacing.s12),
+            SizedBox(width: t.space.md),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: AppFontSizes.s14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                  Text(title, style: t.text.bodyStrong),
                   if (subtitle != null) ...[
-                    const SizedBox(height: AppSpacing.s2),
+                    const SizedBox(height: 2),
                     Text(
                       subtitle!,
-                      style: TextStyle(
-                        fontSize: AppFontSizes.s11_5,
-                        color: muted,
-                      ),
+                      style: t.text.caption,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ],
               ),
             ),
-            const SizedBox(width: AppSpacing.s8),
+            SizedBox(width: t.space.sm),
             trailing ??
-                Icon(Icons.chevron_right_rounded, size: 20, color: muted),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: t.textTertiary,
+                ),
           ],
         ),
       ),
@@ -422,7 +301,7 @@ Future<T?> showGlassSheet<T>(BuildContext context, Widget child) {
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    barrierColor: Colors.black.withValues(alpha: 0.58),
+    barrierColor: Colors.black.withValues(alpha: 0.42),
     builder: (sheetContext) {
       final bottomInset = MediaQuery.of(sheetContext).viewInsets.bottom;
       final maxHeight = MediaQuery.of(sheetContext).size.height * 0.82;
@@ -445,10 +324,11 @@ void showAppSnack(
   bool error = false,
   SnackBarAction? action,
 }) {
+  final t = context.tokens;
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
       content: Text(message),
-      backgroundColor: error ? AppColors.red : null,
+      backgroundColor: error ? t.warningStrong : null,
       duration: Duration(seconds: action == null ? 2 : 4),
       action: action,
     ),
@@ -462,11 +342,12 @@ Future<bool> confirmAction(
   String confirmLabel = '确认',
   bool destructive = false,
 }) async {
+  final t = context.tokens;
   final result = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
       title: Text(title),
-      content: Text(message, style: const TextStyle(height: 1.5)),
+      content: Text(message, style: t.text.body),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(dialogContext, false),
@@ -474,7 +355,7 @@ Future<bool> confirmAction(
         ),
         FilledButton(
           style: destructive
-              ? FilledButton.styleFrom(backgroundColor: AppColors.red)
+              ? FilledButton.styleFrom(backgroundColor: t.warningStrong)
               : null,
           onPressed: () => Navigator.pop(dialogContext, true),
           child: Text(confirmLabel),

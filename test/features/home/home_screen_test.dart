@@ -11,10 +11,10 @@ import 'package:qingka/features/home/home_screen.dart';
 import '../../support/fixtures.dart';
 
 void main() {
-  testWidgets('home shows empty record and recommendation states', (
+  testWidgets('home shows the calorie ring and friendly empty states', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1080, 3000);
+    tester.view.physicalSize = const Size(360, 3600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -59,18 +59,32 @@ void main() {
           ),
         ],
         child: MaterialApp(
-          theme: AppTheme.dark(),
+          theme: AppTheme.light(),
           home: Scaffold(body: HomeScreen(onOpenLog: () {})),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('今日热量缺口'), findsOneWidget);
-    expect(find.text('今日记录'), findsOneWidget);
-    expect(find.text('还没有记录，先拍一张或手动添加。'), findsOneWidget);
+    // Ring card and macro card.
+    expect(find.text('今日热量'), findsOneWidget);
+    expect(find.text('还可吃'), findsOneWidget);
+    expect(find.text('营养目标'), findsOneWidget);
+    expect(find.text('蛋白质'), findsOneWidget);
+    expect(find.text('碳水'), findsOneWidget);
+    expect(find.text('脂肪'), findsOneWidget);
+
+    // Demo health is shown exactly once on the page.
+    expect(find.text('演示数据 · 健康消耗为模拟值'), findsOneWidget);
+
+    // Empty guidance replaces four empty meal rows.
+    expect(find.text('拍一张，开始今天的记录'), findsOneWidget);
     expect(find.text('先记一点，才好推荐'), findsOneWidget);
     expect(find.text('拍照记录'), findsOneWidget);
-    expect(find.text('手动添加'), findsOneWidget);
+    expect(find.text('手动添加'), findsNothing);
+
+    // The next-meal section keeps its swap action.
+    expect(find.text('下一餐 · 午餐'), findsOneWidget);
+    expect(find.text('换一换'), findsOneWidget);
   });
 }

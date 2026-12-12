@@ -7,8 +7,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/providers.dart';
 import '../../core/services/backup_service.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
+import '../../core/widgets/app_card.dart';
 import '../../core/widgets/common.dart';
 
 class BackupScreen extends ConsumerStatefulWidget {
@@ -41,6 +42,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     if (_importing) return;
     final messenger = ScaffoldMessenger.of(context);
     final router = GoRouter.of(context);
+    final errorColor = context.tokens.warningStrong;
     PlatformFile? file;
     try {
       file = await FilePicker.pickFile(
@@ -50,7 +52,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       );
     } catch (e) {
       messenger.showSnackBar(
-        SnackBar(content: Text('无法打开文件选择器：$e'), backgroundColor: AppColors.red),
+        SnackBar(content: Text('无法打开文件选择器：$e'), backgroundColor: errorColor),
       );
       return;
     }
@@ -60,16 +62,13 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       content = utf8.decode(await file.readAsBytes());
     } catch (e) {
       messenger.showSnackBar(
-        SnackBar(content: Text('读取文件失败：$e'), backgroundColor: AppColors.red),
+        SnackBar(content: Text('读取文件失败：$e'), backgroundColor: errorColor),
       );
       return;
     }
     if (content.isEmpty) {
       messenger.showSnackBar(
-        const SnackBar(
-          content: Text('没有读到文件内容'),
-          backgroundColor: AppColors.red,
-        ),
+        SnackBar(content: const Text('没有读到文件内容'), backgroundColor: errorColor),
       );
       return;
     }
@@ -106,19 +105,20 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       if (!mounted) return;
       setState(() => _importing = false);
       messenger.showSnackBar(
-        SnackBar(content: Text(e.message), backgroundColor: AppColors.red),
+        SnackBar(content: Text(e.message), backgroundColor: errorColor),
       );
     } catch (e) {
       if (!mounted) return;
       setState(() => _importing = false);
       messenger.showSnackBar(
-        SnackBar(content: Text('导入失败：$e'), backgroundColor: AppColors.red),
+        SnackBar(content: Text('导入失败：$e'), backgroundColor: errorColor),
       );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     return AppBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
@@ -126,27 +126,26 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.s16,
-                  AppSpacing.s8,
-                  AppSpacing.s16,
-                  AppSpacing.s4,
+                padding: EdgeInsets.fromLTRB(
+                  t.space.lg,
+                  t.space.sm,
+                  t.space.lg,
+                  t.space.xxs,
                 ),
                 child: Row(
                   children: [
-                    GlassIconButton(
+                    AppIconButton(
                       icon: Icons.arrow_back_rounded,
                       tooltip: '返回',
                       onTap: () => context.pop(),
                     ),
-                    const SizedBox(width: AppSpacing.s12),
-                    const Expanded(
+                    SizedBox(width: t.space.md),
+                    Expanded(
                       child: Text(
                         '备份与恢复',
-                        style: TextStyle(
-                          fontSize: AppFontSizes.s21,
-                          fontWeight: FontWeight.w800,
-                        ),
+                        style: t.text.pageTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ],
@@ -154,98 +153,75 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               ),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.s20,
-                    AppSpacing.s10,
-                    AppSpacing.s20,
-                    AppSpacing.s32,
+                  padding: EdgeInsets.fromLTRB(
+                    t.space.page,
+                    t.space.md,
+                    t.space.page,
+                    t.space.xxl,
                   ),
                   children: [
-                    GlassCard(
-                      radius: AppRadii.r26,
-                      tint: AppColors.mint,
-                      padding: const EdgeInsets.all(AppSpacing.s22),
+                    AppCard(
                       child: Column(
                         children: [
                           Container(
-                            width: 62,
-                            height: 62,
+                            width: 64,
+                            height: 64,
                             decoration: BoxDecoration(
+                              color: t.accentSoft,
                               shape: BoxShape.circle,
-                              color: AppColors.mint.withValues(alpha: 0.12),
-                              border: Border.all(
-                                color: AppColors.mint.withValues(alpha: 0.22),
-                              ),
                             ),
-                            child: const Icon(
+                            child: Icon(
                               Icons.shield_rounded,
-                              size: 28,
-                              color: AppColors.mint,
+                              size: 30,
+                              color: t.accentStrong,
                             ),
                           ),
-                          const SizedBox(height: AppSpacing.s14),
-                          const Text(
+                          SizedBox(height: t.space.lg),
+                          Text(
                             '把数据握在自己手里',
-                            style: TextStyle(
-                              fontSize: AppFontSizes.s18,
-                              fontWeight: FontWeight.w800,
-                            ),
+                            textAlign: TextAlign.center,
+                            style: t.text.section,
                           ),
-                          const SizedBox(height: AppSpacing.s6),
-                          const Text(
+                          SizedBox(height: t.space.xs),
+                          Text(
                             '导出为普通 JSON 文件，不依赖账号或云端。可以保存到网盘、电脑或另一台手机。',
                             textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: AppFontSizes.s11,
-                              color: AppColors.muted,
-                              height: 1.55,
-                            ),
+                            style: t.text.caption.copyWith(height: 1.6),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.s14),
-                    GlassCard(
-                      radius: AppRadii.r24,
-                      padding: const EdgeInsets.all(AppSpacing.s18),
+                    SizedBox(height: t.space.lg),
+                    const SectionHeader(title: '导出'),
+                    AppCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Row(
+                          Row(
                             children: [
                               Icon(
                                 Icons.ios_share_rounded,
-                                size: 19,
-                                color: AppColors.mint,
+                                size: 20,
+                                color: t.accentStrong,
                               ),
-                              SizedBox(width: AppSpacing.s9),
-                              Text(
-                                '导出备份',
-                                style: TextStyle(
-                                  fontSize: AppFontSizes.s15,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
+                              SizedBox(width: t.space.sm),
+                              Text('导出备份', style: t.text.cardTitle),
                             ],
                           ),
-                          const SizedBox(height: AppSpacing.s8),
-                          const Text(
+                          SizedBox(height: t.space.sm),
+                          Text(
                             '包含个人资料、每日目标、饮食记录、体重、健康缓存、食物库、断食记录和设置。AI API Key 不会写入备份。',
-                            style: TextStyle(
-                              fontSize: AppFontSizes.s10_5,
-                              color: AppColors.muted,
-                              height: 1.55,
-                            ),
+                            style: t.text.caption.copyWith(height: 1.6),
                           ),
-                          const SizedBox(height: AppSpacing.s14),
+                          SizedBox(height: t.space.lg),
                           SizedBox(
                             width: double.infinity,
                             child: FilledButton.icon(
                               onPressed: _exporting ? null : _export,
                               icon: _exporting
                                   ? const SizedBox(
-                                      width: 17,
-                                      height: 17,
+                                      width: 18,
+                                      height: 18,
                                       child: CircularProgressIndicator(
                                         strokeWidth: 2,
                                       ),
@@ -260,51 +236,37 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.s14),
-                    GlassCard(
-                      radius: AppRadii.r24,
-                      padding: const EdgeInsets.all(AppSpacing.s18),
+                    SizedBox(height: t.space.lg),
+                    const SectionHeader(title: '恢复'),
+                    AppCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Row(
+                          Row(
                             children: [
                               Icon(
                                 Icons.restore_rounded,
-                                size: 19,
-                                color: AppColors.orange,
+                                size: 20,
+                                color: t.warningStrong,
                               ),
-                              SizedBox(width: AppSpacing.s9),
-                              Text(
-                                '从备份恢复',
-                                style: TextStyle(
-                                  fontSize: AppFontSizes.s15,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
+                              SizedBox(width: t.space.sm),
+                              Text('从备份恢复', style: t.text.cardTitle),
                             ],
                           ),
-                          const SizedBox(height: AppSpacing.s8),
-                          const Text(
+                          SizedBox(height: t.space.sm),
+                          Text(
                             '选择轻卡导出的 JSON 文件。导入会覆盖本机现有数据，请先导出当前数据留底。',
-                            style: TextStyle(
-                              fontSize: AppFontSizes.s10_5,
-                              color: AppColors.muted,
-                              height: 1.55,
-                            ),
+                            style: t.text.caption.copyWith(height: 1.6),
                           ),
-                          const SizedBox(height: AppSpacing.s14),
+                          SizedBox(height: t.space.lg),
                           SizedBox(
                             width: double.infinity,
                             child: OutlinedButton.icon(
                               onPressed: _importing ? null : _import,
-                              style: OutlinedButton.styleFrom(
-                                minimumSize: const Size(0, 46),
-                              ),
                               icon: _importing
                                   ? const SizedBox(
-                                      width: 17,
-                                      height: 17,
+                                      width: 18,
+                                      height: 18,
                                       child: CircularProgressIndicator(
                                         strokeWidth: 2,
                                       ),
@@ -319,27 +281,21 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.s14),
-                    const GlassCard(
-                      radius: AppRadii.r20,
-                      padding: EdgeInsets.all(AppSpacing.s15),
+                    SizedBox(height: t.space.lg),
+                    AppCard(
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Icon(
                             Icons.info_outline_rounded,
-                            size: 17,
-                            color: AppColors.muted,
+                            size: 18,
+                            color: t.textSecondary,
                           ),
-                          SizedBox(width: AppSpacing.s9),
+                          SizedBox(width: t.space.sm),
                           Expanded(
                             child: Text(
                               '照片文件本身不会打包，记录里只保留照片路径；换机后照片预览可能失效，但营养记录不受影响。',
-                              style: TextStyle(
-                                fontSize: AppFontSizes.s10_5,
-                                color: AppColors.muted,
-                                height: 1.55,
-                              ),
+                              style: t.text.caption.copyWith(height: 1.6),
                             ),
                           ),
                         ],

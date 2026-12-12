@@ -4,8 +4,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
+import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_tag.dart';
 import '../../core/widgets/common.dart';
 
 class FastingSettingsScreen extends ConsumerStatefulWidget {
@@ -73,6 +75,7 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     final now = DateTime.now();
     final preview = FastingPlan(
       enabled: _enabled,
@@ -90,27 +93,26 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.s16,
-                  AppSpacing.s8,
-                  AppSpacing.s16,
-                  AppSpacing.s4,
+                padding: EdgeInsets.fromLTRB(
+                  t.space.lg,
+                  t.space.sm,
+                  t.space.lg,
+                  t.space.xxs,
                 ),
                 child: Row(
                   children: [
-                    GlassIconButton(
+                    AppIconButton(
                       icon: Icons.arrow_back_rounded,
                       tooltip: '返回',
                       onTap: () => context.pop(),
                     ),
-                    const SizedBox(width: AppSpacing.s12),
-                    const Expanded(
+                    SizedBox(width: t.space.md),
+                    Expanded(
                       child: Text(
                         '轻断食',
-                        style: TextStyle(
-                          fontSize: AppFontSizes.s21,
-                          fontWeight: FontWeight.w800,
-                        ),
+                        style: t.text.pageTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ],
@@ -118,67 +120,32 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
               ),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.s20,
-                    AppSpacing.s10,
-                    AppSpacing.s20,
-                    AppSpacing.s32,
+                  padding: EdgeInsets.fromLTRB(
+                    t.space.page,
+                    t.space.md,
+                    t.space.page,
+                    t.space.xxl,
                   ),
                   children: [
-                    GlassCard(
-                      radius: AppRadii.r24,
-                      padding: const EdgeInsets.all(AppSpacing.s16),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.timelapse_rounded,
-                            size: 21,
-                            color: AppColors.mint,
-                          ),
-                          const SizedBox(width: AppSpacing.s12),
-                          const Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '启用轻断食',
-                                  style: TextStyle(
-                                    fontSize: AppFontSizes.s14,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                SizedBox(height: AppSpacing.s2),
-                                Text(
-                                  '关闭后按三餐模式记录，不再提示断食窗口',
-                                  style: TextStyle(
-                                    fontSize: AppFontSizes.s10_5,
-                                    color: AppColors.muted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Switch.adaptive(
+                    SettingsGroup(
+                      children: [
+                        SettingsTile(
+                          icon: Icons.timelapse_rounded,
+                          title: '启用轻断食',
+                          subtitle: '关闭后按三餐模式记录，不再提示断食窗口',
+                          trailing: Switch(
                             value: _enabled,
-                            activeThumbColor: AppColors.mint,
                             onChanged: (value) =>
                                 setState(() => _enabled = value),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: AppSpacing.s16),
-                    const Text(
-                      '选择方案',
-                      style: TextStyle(
-                        fontSize: AppFontSizes.s13,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.s8),
+                    SizedBox(height: t.space.lg),
+                    const SectionHeader(title: '选择方案'),
                     Wrap(
-                      spacing: AppSpacing.s8,
-                      runSpacing: 8,
+                      spacing: t.space.sm,
+                      runSpacing: t.space.sm,
                       children: [
                         for (final protocol in const [
                           '16:8',
@@ -193,21 +160,12 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
                           ),
                       ],
                     ),
-                    const SizedBox(height: AppSpacing.s14),
-                    GlassCard(
-                      radius: AppRadii.r24,
-                      padding: const EdgeInsets.all(AppSpacing.s16),
+                    SizedBox(height: t.space.lg),
+                    const SectionHeader(title: '进食窗口'),
+                    AppCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            '进食窗口',
-                            style: TextStyle(
-                              fontSize: AppFontSizes.s14,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.s10),
                           Row(
                             children: [
                               Expanded(
@@ -218,7 +176,7 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
                                       setState(() => _start = value),
                                 ),
                               ),
-                              const SizedBox(width: AppSpacing.s10),
+                              SizedBox(width: t.space.md),
                               Expanded(
                                 child: _HourDropdown(
                                   label: '结束',
@@ -230,50 +188,42 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
                             ],
                           ),
                           if (!valid) ...[
-                            const SizedBox(height: AppSpacing.s8),
-                            const Text(
+                            SizedBox(height: t.space.sm),
+                            Text(
                               '结束时间要晚于开始时间',
-                              style: TextStyle(
-                                fontSize: AppFontSizes.s10_5,
-                                color: AppColors.orange,
+                              style: t.text.caption.copyWith(
+                                color: t.warningStrong,
                               ),
                             ),
                           ],
                         ],
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.s14),
-                    GlassCard(
-                      radius: AppRadii.r24,
-                      tint: AppColors.mint,
-                      padding: const EdgeInsets.all(AppSpacing.s18),
+                    SizedBox(height: t.space.lg),
+                    AppCard(
                       child: Column(
                         children: [
                           Row(
                             children: [
-                              const Text(
-                                '现在',
-                                style: TextStyle(
-                                  fontSize: AppFontSizes.s12,
-                                  color: AppColors.muted,
-                                ),
-                              ),
+                              Text('现在', style: t.text.bodyStrong),
                               const Spacer(),
-                              Text(
-                                _enabled ? status.label : '三餐模式',
-                                style: TextStyle(
-                                  fontSize: AppFontSizes.s12,
-                                  fontWeight: FontWeight.w700,
-                                  color: _enabled
-                                      ? status.isEatingWindow
-                                            ? AppColors.mint
-                                            : AppColors.orange
-                                      : AppColors.muted,
-                                ),
+                              AppTag(
+                                label: _enabled ? status.label : '三餐模式',
+                                foreground: !_enabled
+                                    ? t.textSecondary
+                                    : status.isEatingWindow
+                                    ? t.accentStrong
+                                    : t.warningStrong,
+                                background: !_enabled
+                                    ? t.cardMuted
+                                    : status.isEatingWindow
+                                    ? t.accentSoft
+                                    : t.warningSoft,
+                                dot: true,
                               ),
                             ],
                           ),
-                          const SizedBox(height: AppSpacing.s10),
+                          SizedBox(height: t.space.md),
                           Text(
                             _enabled
                                 ? (status.isEatingWindow
@@ -281,77 +231,62 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
                                       : '距离下次进食 ${formatDuration(status.remaining(now))}')
                                 : '随时可以记录，推荐仍然会参考今天的剩余额度。',
                             textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: AppFontSizes.s12,
-                              color: AppColors.muted,
-                              height: 1.5,
-                            ),
+                            style: t.text.body,
                           ),
-                          const SizedBox(height: AppSpacing.s10),
+                          SizedBox(height: t.space.md),
                           Text(
                             '${formatHour(_start)}–${formatHour(_end)} 进食 · ${24 - (_end - _start)} 小时断食',
-                            style: const TextStyle(
-                              fontSize: AppFontSizes.s11,
-                              color: AppColors.mint,
-                              fontWeight: FontWeight.w600,
+                            style: t.text.numberSmall.copyWith(
+                              color: t.accentStrong,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.s14),
-                    const GlassCard(
-                      radius: AppRadii.r20,
-                      padding: EdgeInsets.all(AppSpacing.s15),
+                    SizedBox(height: t.space.lg),
+                    const SectionHeader(title: '小提示'),
+                    AppCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '小提示',
-                            style: TextStyle(
-                              fontSize: AppFontSizes.s13,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          SizedBox(height: AppSpacing.s7),
-                          Text(
                             '16:8 表示每天 16 小时断食、8 小时进食。建议先从 14:10 或 16:8 开始；断食期间可以喝水、无糖茶或黑咖啡。',
-                            style: TextStyle(
-                              fontSize: AppFontSizes.s10_5,
-                              color: AppColors.muted,
-                              height: 1.55,
-                            ),
+                            style: t.text.caption.copyWith(height: 1.6),
                           ),
-                          SizedBox(height: AppSpacing.s7),
+                          SizedBox(height: t.space.sm),
                           Text(
                             '孕期、哺乳期、低血糖、胃病或进食障碍人群不建议自行尝试。出现头晕、心慌等不适请停止。',
-                            style: TextStyle(
-                              fontSize: AppFontSizes.s10_5,
-                              color: AppColors.orange,
-                              height: 1.55,
+                            style: t.text.caption.copyWith(
+                              color: t.warningStrong,
+                              height: 1.6,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.s18),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: _saving ? null : _save,
-                        icon: _saving
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.check_rounded, size: 19),
-                        label: Text(_saving ? '保存中…' : '保存设置'),
-                      ),
-                    ),
                   ],
+                ),
+              ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  t.space.page,
+                  t.space.sm,
+                  t.space.page,
+                  t.space.md,
+                ),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _saving ? null : _save,
+                    icon: _saving
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.check_rounded, size: 19),
+                    label: Text(_saving ? '保存中…' : '保存设置'),
+                  ),
                 ),
               ),
             ],
@@ -375,43 +310,36 @@ class _HourDropdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: AppFontSizes.s11,
-            color: AppColors.muted,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.s6),
+        Text(label, style: t.text.caption),
+        SizedBox(height: t.space.xs),
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s12),
+          padding: EdgeInsets.symmetric(horizontal: t.space.md),
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.055),
-            borderRadius: BorderRadius.circular(AppRadii.r16),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+            color: t.cardMuted,
+            borderRadius: BorderRadius.circular(t.radii.small),
+            border: Border.all(color: t.divider),
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<int>(
               value: value,
               isExpanded: true,
-              dropdownColor: AppColors.surface,
-              borderRadius: BorderRadius.circular(AppRadii.r16),
-              icon: const Icon(
+              dropdownColor: t.card,
+              borderRadius: BorderRadius.circular(t.radii.small),
+              style: t.text.body,
+              icon: Icon(
                 Icons.expand_more_rounded,
                 size: 18,
-                color: AppColors.muted,
+                color: t.textSecondary,
               ),
               items: [
                 for (var hour = 0; hour < 24; hour++)
                   DropdownMenuItem(
                     value: hour,
-                    child: Text(
-                      formatHour(hour),
-                      style: const TextStyle(fontSize: AppFontSizes.s13),
-                    ),
+                    child: Text(formatHour(hour), style: t.text.body),
                   ),
               ],
               onChanged: (value) {

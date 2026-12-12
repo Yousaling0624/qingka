@@ -5,12 +5,17 @@ import 'package:go_router/go_router.dart';
 import '../../core/db/app_database.dart';
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
-import '../../core/theme/app_theme.dart';
-import '../../core/theme/glass.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/nutrition.dart';
+import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_tag.dart';
+import '../../core/widgets/calorie_ring_card.dart';
 import '../../core/widgets/common.dart';
-import 'widgets/deficit_ring.dart';
+import '../../core/widgets/demo_banner.dart';
+import '../../core/widgets/fasting_card.dart';
+import '../../core/widgets/macro_bar.dart';
+import '../../core/widgets/meal_summary_list.dart';
 import 'widgets/recommendation_card.dart';
 
 part 'widgets/home_widgets.dart';
@@ -22,6 +27,7 @@ class HomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final t = context.tokens;
     final profile = ref.watch(profileProvider).value;
     final targets = ref.watch(macroTargetsProvider);
     final totals = ref.watch(dayTotalsProvider);
@@ -31,12 +37,11 @@ class HomeScreen extends ConsumerWidget {
         ref.watch(todayEntriesProvider).value ?? const <MealEntry>[];
     final plan = ref.watch(fastingPlanProvider);
     final fasting = ref.watch(fastingStatusProvider);
+    final demoHealth = ref.watch(healthDemoProvider);
     final now = ref.watch(nowProvider).value ?? DateTime.now();
 
     if (profile == null) {
-      return const Center(
-        child: CircularProgressIndicator(color: AppColors.mint),
-      );
+      return const Center(child: CircularProgressIndicator(strokeWidth: 2.4));
     }
 
     final fallbackActive = (averageAsync.value ?? 0) > 0
@@ -55,15 +60,13 @@ class HomeScreen extends ConsumerWidget {
     final deficit = burn - totals.calories;
     final targetCalories = targets?.calories ?? 0;
     final remaining = targetCalories - totals.calories;
-    final progress = targetCalories > 0
-        ? totals.calories / targetCalories
-        : 0.0;
-    final meal = mealTypeForTime(now);
     final dayCount = DateTime.now().difference(profile.createdAt).inDays + 1;
+    final meal = mealTypeForTime(now);
+    final day = Uri.encodeComponent(startOfDay(now).toIso8601String());
 
     return RefreshIndicator(
-      color: AppColors.mint,
-      backgroundColor: AppColors.surface,
+      color: t.accentStrong,
+      backgroundColor: t.card,
       onRefresh: () async {
         ref.invalidate(todayHealthProvider);
         ref.invalidate(sevenDayAverageProvider);
@@ -72,56 +75,59 @@ class HomeScreen extends ConsumerWidget {
       },
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: pagePadding,
+        padding: pagePaddingFor(context),
         children: [
           _TopBar(now: now, dayCount: dayCount < 1 ? 1 : dayCount),
-          const SizedBox(height: AppSpacing.s16),
-          _HeroCard(
-            bmr: bmr,
-            activeCalories: health.activeCalories,
+          SizedBox(height: t.space.md),
+          if (demoHealth) ...[const DemoBanner(), SizedBox(height: t.space.md)],
+          CalorieRingCard(
+            intake: totals.calories,
             burn: burn,
             deficit: deficit,
-            intake: totals.calories,
             remaining: remaining,
-            progress: progress,
-            health: health,
-            loading: healthAsync.isLoading,
+            targetCalories: targetCalories,
+            bmr: bmr,
+            activeCalories: health.activeCalories,
+            onSetTarget: () => context.push('/settings/targets'),
           ),
-          const SizedBox(height: AppSpacing.s14),
+          SizedBox(height: t.space.gap),
           if (targets != null)
-            _MacroCard(totals: totals, targets: targets)
+            _MacroCard(
+              totals: totals,
+              targets: targets,
+              hasEntries: entries.isNotEmpty,
+            )
           else
             const _NoTargetsCard(),
-          const SizedBox(height: AppSpacing.s14),
+          SizedBox(height: t.space.gap),
           const RecommendationCard(),
-          const SizedBox(height: AppSpacing.s14),
-          _FastingCard(plan: plan, status: fasting, now: now),
-          const SizedBox(height: AppSpacing.s16),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: () => context.push(
-                    '/photo?meal=$meal&day=${Uri.encodeComponent(startOfDay(now).toIso8601String())}',
-                  ),
-                  icon: const Icon(Icons.camera_alt_rounded, size: 19),
+          SizedBox(height: t.space.gap),
+          FastingCard(
+            plan: plan,
+            status: fasting,
+            now: now,
+            onOpenSettings: () => context.push('/settings/fasting'),
+          ),
+          SizedBox(height: t.space.gap),
+          if (entries.isEmpty)
+            AppCard(
+              child: EmptyState(
+                icon: Icons.photo_camera_outlined,
+                title: '拍一张，开始今天的记录',
+                message: '照片识别或手动输入，第一餐只要半分钟。',
+                action: FilledButton.tonalIcon(
+                  onPressed: () => context.push('/photo?meal=$meal&day=$day'),
+                  icon: const Icon(Icons.photo_camera_rounded, size: 18),
                   label: const Text('拍照记录'),
                 ),
               ),
-              const SizedBox(width: AppSpacing.s10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => context.push(
-                    '/add-food?meal=$meal&day=${Uri.encodeComponent(startOfDay(now).toIso8601String())}',
-                  ),
-                  icon: const Icon(Icons.edit_rounded, size: 18),
-                  label: const Text('手动添加'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.s18),
-          _TodayEntriesCard(entries: entries, onOpenLog: onOpenLog),
+            )
+          else
+            MealSummaryList(
+              entries: entries,
+              onOpenAll: onOpenLog,
+              onMealTap: (_) => onOpenLog(),
+            ),
         ],
       ),
     );

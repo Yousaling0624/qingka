@@ -4,15 +4,19 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
+import '../../core/widgets/accent_picker.dart';
+import '../../core/widgets/app_card.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/app_tag.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final t = context.tokens;
     final profile = ref.watch(profileProvider).value;
     final targets = ref.watch(macroTargetsProvider);
     final settings = ref.watch(settingsProvider).value ?? const {};
@@ -23,25 +27,13 @@ class SettingsScreen extends ConsumerWidget {
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: pagePadding,
+      padding: pagePaddingFor(context),
       children: [
-        const Text(
-          '我的',
-          style: TextStyle(
-            fontSize: AppFontSizes.s28,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.8,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.s3),
-        const Text(
-          '本地优先 · 数据默认只在这台手机上',
-          style: TextStyle(fontSize: AppFontSizes.s12, color: AppColors.muted),
-        ),
-        const SizedBox(height: AppSpacing.s16),
-        GlassCard(
-          radius: AppRadii.r26,
-          padding: const EdgeInsets.all(AppSpacing.s18),
+        Text('我的', style: t.text.pageTitle),
+        SizedBox(height: t.space.xxs),
+        Text('本地优先 · 数据默认只在这台手机上', style: t.text.caption),
+        SizedBox(height: t.space.md),
+        AppCard(
           child: Row(
             children: [
               Container(
@@ -49,64 +41,44 @@ class SettingsScreen extends ConsumerWidget {
                 height: 56,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppRadii.r19),
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [AppColors.mint, AppColors.mintDeep],
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.mint.withValues(alpha: 0.22),
-                      blurRadius: 18,
-                      offset: const Offset(0, 7),
-                    ),
-                  ],
+                  color: t.accentSoft,
+                  shape: BoxShape.circle,
                 ),
-                child: const Text(
+                child: Text(
                   '轻',
-                  style: TextStyle(
-                    fontSize: AppFontSizes.s24,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.onMint,
-                  ),
+                  style: t.text.numberLarge.copyWith(color: t.accentStrong),
                 ),
               ),
-              const SizedBox(width: AppSpacing.s14),
+              SizedBox(width: t.space.md),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      '轻卡用户',
-                      style: TextStyle(
-                        fontSize: AppFontSizes.s17,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.s3),
+                    Text('轻卡用户', style: t.text.cardTitle),
+                    SizedBox(height: t.space.xxxs),
                     Text(
                       profile == null
                           ? '完善资料后开始记录'
-                          : '目标 ${profile.goalWeightKg.toStringAsFixed(1)} kg · 每周 ${profile.weeklyRateKg.abs().toStringAsFixed(2)} kg',
-                      style: const TextStyle(
-                        fontSize: AppFontSizes.s11,
-                        color: AppColors.muted,
-                      ),
+                          : '目标 ${profile.goalWeightKg.toStringAsFixed(1)} kg · '
+                                '每周 ${profile.weeklyRateKg.abs().toStringAsFixed(2)} kg',
+                      style: t.text.caption,
                     ),
                   ],
                 ),
               ),
-              GlassIconButton(
+              SizedBox(width: t.space.sm),
+              AppIconButton(
                 icon: Icons.edit_rounded,
                 size: 38,
+                iconSize: 18,
+                filled: true,
                 tooltip: '编辑资料',
                 onTap: () => context.push('/settings/profile'),
               ),
             ],
           ),
         ),
-        const SizedBox(height: AppSpacing.s18),
+        SizedBox(height: t.space.lg),
         const SectionHeader(title: '目标'),
         SettingsGroup(
           children: [
@@ -115,12 +87,13 @@ class SettingsScreen extends ConsumerWidget {
               title: '每日目标',
               subtitle: targets == null
                   ? '还没有设置'
-                  : '${targets.calories} kcal · 蛋白 ${targets.proteinG.round()}g / 脂肪 ${targets.fatG.round()}g / 碳水 ${targets.carbsG.round()}g',
+                  : '${targets.calories} kcal · 蛋白 ${targets.proteinG.round()}g / '
+                        '脂肪 ${targets.fatG.round()}g / 碳水 ${targets.carbsG.round()}g',
               onTap: () => context.push('/settings/targets'),
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.s18),
+        SizedBox(height: t.space.lg),
         const SectionHeader(title: '记录与数据'),
         SettingsGroup(
           children: [
@@ -142,7 +115,8 @@ class SettingsScreen extends ConsumerWidget {
               icon: Icons.timelapse_rounded,
               title: '轻断食',
               subtitle: plan.enabled
-                  ? '${plan.protocol} · ${formatHour(plan.startHour)}–${formatHour(plan.endHour)}'
+                  ? '${plan.protocol} · ${formatHour(plan.startHour)}–'
+                        '${formatHour(plan.endHour)}'
                   : '三餐模式',
               onTap: () => context.push('/settings/fasting'),
             ),
@@ -154,17 +128,19 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.s18),
+        SizedBox(height: t.space.lg),
+        const SectionHeader(title: '外观'),
+        const _AppearanceCard(),
+        SizedBox(height: t.space.lg),
         const SectionHeader(title: '通用'),
         SettingsGroup(
           children: [
             SettingsTile(
               icon: Icons.blur_on_rounded,
               title: '降低透明效果',
-              subtitle: '关闭实时模糊，提升低端机流畅度',
-              trailing: Switch.adaptive(
+              subtitle: '关闭导航栏模糊，提升低端机流畅度',
+              trailing: Switch(
                 value: reduce,
-                activeThumbColor: AppColors.mint,
                 onChanged: (value) async {
                   reduceGlassNotifier.value = value;
                   await ref
@@ -173,16 +149,14 @@ class SettingsScreen extends ConsumerWidget {
                 },
               ),
             ),
-            const SettingsTile(
+            SettingsTile(
               icon: Icons.notifications_none_rounded,
               title: '提醒',
               subtitle: '喝水、吃饭和断食窗口提醒',
-              trailing: Text(
-                '后续版本',
-                style: TextStyle(
-                  fontSize: AppFontSizes.s10,
-                  color: AppColors.muted,
-                ),
+              trailing: AppTag(
+                label: '后续版本',
+                foreground: t.textSecondary,
+                background: t.cardMuted,
               ),
             ),
             SettingsTile(
@@ -195,28 +169,24 @@ class SettingsScreen extends ConsumerWidget {
               icon: Icons.delete_sweep_rounded,
               title: '清空本机数据',
               subtitle: '删除记录、目标与设置，重新开始',
-              iconColor: AppColors.red,
+              iconColor: t.warningStrong,
               onTap: () => _clearData(context, ref),
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.s20),
-        const Center(
-          child: Text(
-            '食物数据来自自建中餐库与公开许可来源\n健康数据优先读取 Health Connect',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: AppFontSizes.s10,
-              color: AppColors.muted,
-              height: 1.6,
-            ),
-          ),
+        SizedBox(height: t.space.xl),
+        Text(
+          '食物数据来自自建中餐库与公开许可来源\n健康数据优先读取 Health Connect',
+          textAlign: TextAlign.center,
+          style: t.text.caption.copyWith(height: 1.6),
         ),
+        SizedBox(height: t.space.sm),
       ],
     );
   }
 
   void _showAbout(BuildContext context) {
+    final t = context.tokens;
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -225,48 +195,29 @@ class SettingsScreen extends ConsumerWidget {
             Container(
               width: 38,
               height: 38,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
+                color: t.accentSoft,
                 shape: BoxShape.circle,
-                gradient: LinearGradient(
-                  colors: [AppColors.mint, AppColors.mintDeep],
-                ),
               ),
-              child: const Icon(
-                Icons.eco_rounded,
-                size: 21,
-                color: AppColors.onMint,
-              ),
+              child: Icon(Icons.eco_rounded, size: 21, color: t.accentStrong),
             ),
-            const SizedBox(width: AppSpacing.s10),
+            SizedBox(width: t.space.sm),
             const Text('轻卡'),
           ],
         ),
-        content: const Column(
+        content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'v1.0.0',
-              style: TextStyle(
-                fontSize: AppFontSizes.s12,
-                color: AppColors.muted,
-              ),
-            ),
-            SizedBox(height: AppSpacing.s12),
-            Text(
-              '一个本地优先的每日热量、宏量营养与热量缺口记录工具。',
-              style: TextStyle(fontSize: AppFontSizes.s13, height: 1.55),
-            ),
-            SizedBox(height: AppSpacing.s12),
+            Text('v1.0.0', style: t.text.caption),
+            SizedBox(height: t.space.md),
+            Text('一个本地优先的每日热量、宏量营养与热量缺口记录工具。', style: t.text.body),
+            SizedBox(height: t.space.md),
             Text(
               '食物库：自建中餐菜品与 USDA / 台湾食药署等公开许可来源整理。\n'
               '健康数据：Health Connect（步数、活动热量）。\n'
               'AI 识别：可配置任意 OpenAI 兼容的视觉模型。',
-              style: TextStyle(
-                fontSize: AppFontSizes.s11,
-                color: AppColors.muted,
-                height: 1.6,
-              ),
+              style: t.text.caption.copyWith(height: 1.6),
             ),
           ],
         ),
@@ -322,5 +273,100 @@ class SettingsScreen extends ConsumerWidget {
       if (!context.mounted) return;
       showAppSnack(context, '清空失败：$e', error: true);
     }
+  }
+}
+
+class _AppearanceCard extends ConsumerWidget {
+  const _AppearanceCard();
+
+  static const _modes = [
+    (ThemeMode.system, '跟随系统'),
+    (ThemeMode.light, '浅色'),
+    (ThemeMode.dark, '深色'),
+  ];
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = context.tokens;
+    final prefs = ref.watch(uiPreferencesProvider);
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('外观模式', style: t.text.bodyStrong),
+          SizedBox(height: t.space.sm),
+          _ThemeModeSelector(
+            selected: prefs.themeMode,
+            onSelect: (mode) =>
+                ref.read(uiPreferencesProvider.notifier).setThemeMode(mode),
+          ),
+          SizedBox(height: t.space.lg),
+          Divider(height: 1, color: t.divider),
+          SizedBox(height: t.space.lg),
+          Row(
+            children: [
+              Text('强调色', style: t.text.bodyStrong),
+              const Spacer(),
+              Text(prefs.accentLabel, style: t.text.caption),
+            ],
+          ),
+          SizedBox(height: t.space.md),
+          const AccentPicker(),
+        ],
+      ),
+    );
+  }
+}
+
+class _ThemeModeSelector extends StatelessWidget {
+  const _ThemeModeSelector({required this.selected, required this.onSelect});
+
+  final ThemeMode selected;
+  final ValueChanged<ThemeMode> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Container(
+      height: 40,
+      padding: EdgeInsets.all(t.space.xxxs),
+      decoration: BoxDecoration(
+        color: t.cardMuted,
+        borderRadius: BorderRadius.circular(t.radii.pill),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (mode, label) in _AppearanceCard._modes)
+            Expanded(
+              child: PressableScale(
+                onTap: () => onSelect(mode),
+                scale: 0.96,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOut,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: mode == selected ? t.card : Colors.transparent,
+                    borderRadius: BorderRadius.circular(t.radii.pill),
+                    boxShadow: mode == selected ? t.shadows.soft : null,
+                  ),
+                  child: Text(
+                    label,
+                    style: t.text.captionStrong.copyWith(
+                      color: mode == selected
+                          ? t.accentStrong
+                          : t.textSecondary,
+                      fontWeight: mode == selected
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }

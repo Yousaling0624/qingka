@@ -2,34 +2,21 @@ part of '../onboarding_screen.dart';
 
 extension on _OnboardingScreenState {
   Widget _stepOne(BuildContext context) {
+    final t = context.tokens;
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.s24,
-        AppSpacing.s20,
-        AppSpacing.s24,
-        AppSpacing.s24,
+      padding: EdgeInsets.fromLTRB(
+        t.space.xxl,
+        t.space.xl,
+        t.space.xxl,
+        t.space.xxl,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            '先认识一下你',
-            style: TextStyle(
-              fontSize: AppFontSizes.s30,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.8,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.s8),
-          const Text(
-            '只需要几十秒。所有数据默认只保存在这台手机上。',
-            style: TextStyle(
-              fontSize: AppFontSizes.s13,
-              color: AppColors.muted,
-              height: 1.5,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.s24),
+          Text('先认识一下你', style: t.text.pageTitle),
+          SizedBox(height: t.space.sm),
+          Text('只需要几十秒。所有数据默认只保存在这台手机上。', style: t.text.subtitle),
+          SizedBox(height: t.space.xxl),
           Row(
             children: [
               Expanded(
@@ -40,7 +27,7 @@ extension on _OnboardingScreenState {
                   onTap: () => rebuild(() => _sex = 'male'),
                 ),
               ),
-              const SizedBox(width: AppSpacing.s12),
+              SizedBox(width: t.space.md),
               Expanded(
                 child: _ChoiceCard(
                   icon: Icons.female_rounded,
@@ -51,10 +38,8 @@ extension on _OnboardingScreenState {
               ),
             ],
           ),
-          const SizedBox(height: AppSpacing.s16),
-          GlassCard(
-            radius: AppRadii.r24,
-            padding: const EdgeInsets.all(AppSpacing.s18),
+          SizedBox(height: t.space.lg),
+          AppCard(
             child: Column(
               children: [
                 Row(
@@ -70,7 +55,7 @@ extension on _OnboardingScreenState {
                         onChanged: (_) => rebuild(() {}),
                       ),
                     ),
-                    const SizedBox(width: AppSpacing.s12),
+                    SizedBox(width: t.space.md),
                     Expanded(
                       child: TextField(
                         controller: _heightController,
@@ -86,7 +71,7 @@ extension on _OnboardingScreenState {
                     ),
                   ],
                 ),
-                const SizedBox(height: AppSpacing.s14),
+                SizedBox(height: t.space.md),
                 Row(
                   children: [
                     Expanded(
@@ -102,7 +87,7 @@ extension on _OnboardingScreenState {
                         onChanged: (_) => rebuild(() {}),
                       ),
                     ),
-                    const SizedBox(width: AppSpacing.s12),
+                    SizedBox(width: t.space.md),
                     Expanded(
                       child: TextField(
                         controller: _goalController,
@@ -121,28 +106,29 @@ extension on _OnboardingScreenState {
               ],
             ),
           ),
-          const SizedBox(height: AppSpacing.s16),
-          const GlassCard(
-            radius: AppRadii.r20,
-            tint: AppColors.mint,
-            padding: EdgeInsets.all(AppSpacing.s16),
+          SizedBox(height: t.space.lg),
+          AppCard(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
-                  Icons.auto_awesome_rounded,
-                  size: 18,
-                  color: AppColors.mint,
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: t.accentSoft,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.auto_awesome_rounded,
+                    size: 18,
+                    color: t.accentStrong,
+                  ),
                 ),
-                SizedBox(width: AppSpacing.s10),
+                SizedBox(width: t.space.md),
                 Expanded(
                   child: Text(
                     '基础代谢用 Mifflin-St Jeor 公式估算。后续记录真实体重和活动量后，目标会更贴近你。',
-                    style: TextStyle(
-                      fontSize: AppFontSizes.s12,
-                      color: AppColors.muted,
-                      height: 1.55,
-                    ),
+                    style: t.text.caption,
                   ),
                 ),
               ],
@@ -154,123 +140,73 @@ extension on _OnboardingScreenState {
   }
 
   Widget _stepTwo(BuildContext context) {
+    final t = context.tokens;
     final preview = _preview;
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.s24,
-        AppSpacing.s20,
-        AppSpacing.s24,
-        AppSpacing.s24,
+      padding: EdgeInsets.fromLTRB(
+        t.space.xxl,
+        t.space.xl,
+        t.space.xxl,
+        t.space.xxl,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            '你平时动得多吗？',
-            style: TextStyle(
-              fontSize: AppFontSizes.s30,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.8,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.s8),
-          const Text(
-            '活动量只用于估算日常消耗，之后会优先读取手机健康数据。',
-            style: TextStyle(
-              fontSize: AppFontSizes.s13,
-              color: AppColors.muted,
-              height: 1.5,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.s20),
+          Text('你平时动得多吗？', style: t.text.pageTitle),
+          SizedBox(height: t.space.sm),
+          Text('活动量只用于估算日常消耗，之后会优先读取手机健康数据。', style: t.text.subtitle),
+          SizedBox(height: t.space.xl),
           for (final option in _activities) ...[
             _ActivityOption(
               data: option,
               selected: _activity == option.key,
               onTap: () => rebuild(() => _activity = option.key),
             ),
-            const SizedBox(height: AppSpacing.s10),
+            SizedBox(height: t.space.sm),
           ],
-          const SizedBox(height: AppSpacing.s6),
-          GlassCard(
-            radius: AppRadii.r24,
-            padding: const EdgeInsets.all(AppSpacing.s18),
+          SizedBox(height: t.space.xs),
+          AppCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    const Text(
-                      '减重速度',
-                      style: TextStyle(
-                        fontSize: AppFontSizes.s14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+                    Text('减重速度', style: t.text.bodyStrong),
                     const Spacer(),
                     Text(
                       '${_weeklyRate.toStringAsFixed(2)} kg / 周',
-                      style: const TextStyle(
-                        fontSize: AppFontSizes.s13,
-                        color: AppColors.mint,
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: t.text.numberSmall.copyWith(color: t.accentStrong),
                     ),
                   ],
                 ),
+                SizedBox(height: t.space.xs),
                 Slider(
                   value: _weeklyRate,
                   min: -1.0,
                   max: -0.25,
                   divisions: 3,
-                  activeColor: AppColors.mint,
-                  inactiveColor: Colors.white12,
                   label: '${_weeklyRate.toStringAsFixed(2)} kg/周',
                   onChanged: (value) => rebuild(() => _weeklyRate = value),
                 ),
-                const Text(
+                Text(
                   '建议每周 0.25–0.75 kg。太快容易掉肌肉，也不容易坚持。',
-                  style: TextStyle(
-                    fontSize: AppFontSizes.s11,
-                    color: AppColors.muted,
-                    height: 1.5,
-                  ),
+                  style: t.text.caption,
                 ),
               ],
             ),
           ),
-          const SizedBox(height: AppSpacing.s14),
-          GlassCard(
-            radius: AppRadii.r24,
-            tint: AppColors.mint,
-            padding: const EdgeInsets.all(AppSpacing.s20),
+          SizedBox(height: t.space.lg),
+          AppCard(
             child: Column(
               children: [
-                const Text(
-                  '预计每日热量目标',
-                  style: TextStyle(
-                    fontSize: AppFontSizes.s12,
-                    color: AppColors.muted,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.s4),
+                Text('预计每日热量目标', style: t.text.caption),
+                SizedBox(height: t.space.xxs),
                 Text(
                   '${preview.calories}',
-                  style: const TextStyle(
-                    fontSize: AppFontSizes.s46,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -2,
-                    color: AppColors.mint,
-                  ),
+                  style: t.text.numberHero.copyWith(color: t.accentStrong),
                 ),
-                const Text(
-                  'kcal / 天',
-                  style: TextStyle(
-                    fontSize: AppFontSizes.s12,
-                    color: AppColors.muted,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.s14),
+                Text('kcal / 天', style: t.text.caption),
+                SizedBox(height: t.space.lg),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
@@ -278,31 +214,27 @@ extension on _OnboardingScreenState {
                       label: '蛋白质',
                       value: preview.macros.proteinG.round().toString(),
                       unit: 'g',
-                      color: AppColors.mint,
+                      color: t.protein,
                     ),
                     StatColumn(
                       label: '脂肪',
                       value: preview.macros.fatG.round().toString(),
                       unit: 'g',
-                      color: AppColors.orange,
+                      color: t.fat,
                     ),
                     StatColumn(
                       label: '碳水',
                       value: preview.macros.carbsG.round().toString(),
                       unit: 'g',
-                      color: AppColors.blue,
+                      color: t.carbs,
                     ),
                   ],
                 ),
-                const SizedBox(height: AppSpacing.s12),
+                SizedBox(height: t.space.md),
                 Text(
                   '按活动量 ${_activityLabel(_activity)}、每周 ${_weeklyRate.abs().toStringAsFixed(2)} kg 估算；不会低于基础代谢和安全下限。',
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: AppFontSizes.s10_5,
-                    color: AppColors.muted,
-                    height: 1.5,
-                  ),
+                  style: t.text.caption,
                 ),
               ],
             ),
@@ -313,36 +245,22 @@ extension on _OnboardingScreenState {
   }
 
   Widget _stepThree(BuildContext context) {
+    final t = context.tokens;
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.s24,
-        AppSpacing.s20,
-        AppSpacing.s24,
-        AppSpacing.s24,
+      padding: EdgeInsets.fromLTRB(
+        t.space.xxl,
+        t.space.xl,
+        t.space.xxl,
+        t.space.xxl,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            '最后两件事',
-            style: TextStyle(
-              fontSize: AppFontSizes.s30,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.8,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.s8),
-          const Text(
-            '之后都可以在「我的」里修改。',
-            style: TextStyle(
-              fontSize: AppFontSizes.s13,
-              color: AppColors.muted,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.s22),
-          GlassCard(
-            radius: AppRadii.r24,
-            padding: const EdgeInsets.all(AppSpacing.s18),
+          Text('最后两件事', style: t.text.pageTitle),
+          SizedBox(height: t.space.sm),
+          Text('之后都可以在「我的」里修改。', style: t.text.subtitle),
+          SizedBox(height: t.space.xl),
+          AppCard(
             child: Column(
               children: [
                 _SwitchRow(
@@ -352,7 +270,7 @@ extension on _OnboardingScreenState {
                   value: _fasting,
                   onChanged: (value) => rebuild(() => _fasting = value),
                 ),
-                const Divider(height: 24),
+                Divider(height: t.space.xxl, color: t.divider),
                 _SwitchRow(
                   icon: Icons.watch_rounded,
                   title: '先用演示健康数据',
@@ -363,38 +281,34 @@ extension on _OnboardingScreenState {
               ],
             ),
           ),
-          const SizedBox(height: AppSpacing.s14),
-          const GlassCard(
-            radius: AppRadii.r22,
-            padding: EdgeInsets.all(AppSpacing.s18),
+          SizedBox(height: t.space.lg),
+          AppCard(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
-                  Icons.camera_alt_rounded,
-                  size: 20,
-                  color: AppColors.orange,
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: t.warningSoft,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.camera_alt_rounded,
+                    size: 19,
+                    color: t.warningStrong,
+                  ),
                 ),
-                SizedBox(width: AppSpacing.s12),
+                SizedBox(width: t.space.md),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        '拍照识别先用演示结果',
-                        style: TextStyle(
-                          fontSize: AppFontSizes.s14,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      SizedBox(height: AppSpacing.s4),
+                      Text('拍照识别先用演示结果', style: t.text.bodyStrong),
+                      SizedBox(height: t.space.xxs),
                       Text(
                         '在「我的 → AI 识别」里填入 API Key 后，会用 Qwen3-VL-Plus 识别真实照片。识别结果可以逐项修正。',
-                        style: TextStyle(
-                          fontSize: AppFontSizes.s11_5,
-                          color: AppColors.muted,
-                          height: 1.55,
-                        ),
+                        style: t.text.caption,
                       ),
                     ],
                   ),
@@ -402,15 +316,14 @@ extension on _OnboardingScreenState {
               ],
             ),
           ),
-          const SizedBox(height: AppSpacing.s16),
-          const Center(
-            child: Text(
-              '本地优先 · 记录只存在你的设备上',
-              style: TextStyle(
-                fontSize: AppFontSizes.s11,
-                color: AppColors.muted,
-              ),
-            ),
+          SizedBox(height: t.space.xl),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.lock_outline_rounded, size: 14, color: t.textTertiary),
+              SizedBox(width: t.space.xs),
+              Text('本地优先 · 记录只存在你的设备上', style: t.text.caption),
+            ],
           ),
         ],
       ),
