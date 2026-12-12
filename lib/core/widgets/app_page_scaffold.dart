@@ -274,10 +274,7 @@ class _CollapsedTitleBar extends StatelessWidget {
                         title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: t.text.section.copyWith(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                        ),
+                        style: t.text.barTitle,
                       ),
                     ),
                   ),

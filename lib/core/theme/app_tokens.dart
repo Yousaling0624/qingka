@@ -348,6 +348,7 @@ class AppTextStyles {
     required this.unit,
     required this.button,
     required this.nav,
+    required this.barTitle,
   });
 
   final TextStyle display;
@@ -367,6 +368,7 @@ class AppTextStyles {
   final TextStyle unit;
   final TextStyle button;
   final TextStyle nav;
+  final TextStyle barTitle;
 
   static const _tabular = [FontFeature.tabularFigures()];
   static const _numericFamily = 'Manrope';
@@ -496,6 +498,13 @@ class AppTextStyles {
         fontWeight: FontWeight.w500,
         color: secondary,
       ),
+      barTitle: TextStyle(
+        fontSize: 17,
+        height: 1.2,
+        fontWeight: FontWeight.w600,
+        letterSpacing: -0.2,
+        color: primary,
+      ),
     );
   }
 
@@ -530,6 +539,7 @@ class AppTextStyles {
       unit: TextStyle.lerp(a.unit, b.unit, t)!,
       button: TextStyle.lerp(a.button, b.button, t)!,
       nav: TextStyle.lerp(a.nav, b.nav, t)!,
+      barTitle: TextStyle.lerp(a.barTitle, b.barTitle, t)!,
     );
   }
 }
@@ -654,6 +664,18 @@ abstract final class AppMetrics {
 
   /// Height of the small centred title shown once the large title scrolls away.
   static const double collapsedBarHeight = 44;
+
+  /// 28dp rounded-square data icon used in bento cards and settings rows.
+  static const double iconTileSize = 28;
+  static const double iconGlyphSize = 15;
+
+  /// Home macro rings: 60dp diameter with a 12dp round stroke.
+  static const double ringDiameter = 60;
+  static const double ringStroke = 12;
+
+  /// Settings rows and the inset of their hairline dividers.
+  static const double settingRowHeight = 56;
+  static const double dividerIndent = 56;
 }
 
 /// Public colors kept for legacy screens and platform glue.
