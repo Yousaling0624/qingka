@@ -10,6 +10,8 @@ import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
 import '../../core/utils/dates.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_detail_scaffold.dart';
+import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
 
 const _categories = [
@@ -59,293 +61,271 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final results = ref.watch(foodSearchResultsProvider);
-    return AppBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  t.space.page,
-                  t.space.sm,
-                  t.space.page,
-                  t.space.xs,
-                ),
-                child: Row(
-                  children: [
-                    AppIconButton(
-                      icon: Icons.arrow_back_rounded,
-                      tooltip: '返回',
-                      onTap: () => context.pop(),
-                    ),
-                    SizedBox(width: t.space.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('添加食物', style: t.text.pageTitle),
-                          SizedBox(height: t.space.xxxs),
-                          Text(
-                            '${formatDateCn(widget.day)} · ${mealTypeLabel(widget.mealType)}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: t.text.caption,
-                          ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(width: t.space.sm),
-                    AppIconButton(
-                      icon: Icons.camera_alt_rounded,
-                      tooltip: '拍照识别',
-                      filled: true,
-                      onTap: () {
-                        final day = Uri.encodeComponent(
-                          widget.day.toIso8601String(),
-                        );
-                        context.push('/photo?meal=${widget.mealType}&day=$day');
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  t.space.page,
-                  t.space.md,
-                  t.space.page,
-                  0,
-                ),
-                child: TextField(
-                  controller: _search,
-                  textInputAction: TextInputAction.search,
-                  onChanged: (value) {
-                    setState(() {});
-                    ref.read(foodSearchQueryProvider.notifier).set(value);
-                  },
-                  decoration: InputDecoration(
-                    hintText: '搜索食物、菜品或拼音',
-                    prefixIcon: const Icon(Icons.search_rounded, size: 21),
-                    suffixIcon: _search.text.isEmpty
-                        ? null
-                        : IconButton(
-                            onPressed: () {
-                              _search.clear();
-                              ref
-                                  .read(foodSearchQueryProvider.notifier)
-                                  .set('');
-                              setState(() {});
-                            },
-                            icon: const Icon(Icons.close_rounded, size: 19),
-                          ),
-                  ),
-                ),
-              ),
-              SizedBox(height: t.space.md),
-              SizedBox(
-                height: 36,
-                child: ListView.separated(
-                  padding: EdgeInsets.symmetric(horizontal: t.space.page),
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _categories.length,
-                  separatorBuilder: (_, _) => SizedBox(width: t.space.sm),
-                  itemBuilder: (context, index) {
-                    final category = _categories[index];
-                    return GlassPill(
-                      label: category,
-                      selected: _category == category,
-                      onTap: () => setState(() => _category = category),
-                    );
-                  },
-                ),
-              ),
-              SizedBox(height: t.space.md),
-              Expanded(
-                child: results.when(
-                  loading: () => Center(
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: t.accentStrong,
-                    ),
-                  ),
-                  error: (error, _) => Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(t.space.page),
-                      child: AppCard(
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.error_outline_rounded,
-                              color: t.warningStrong,
-                            ),
-                            SizedBox(width: t.space.sm),
-                            Expanded(
-                              child: Text(
-                                '加载失败：$error',
-                                style: t.text.caption.copyWith(
-                                  color: t.warningStrong,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  data: (foods) {
-                    final filtered = _category == '全部'
-                        ? foods
-                        : foods
-                              .where((food) => food.category == _category)
-                              .toList();
-                    if (filtered.isEmpty) {
-                      return Center(
-                        child: SingleChildScrollView(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: t.space.page,
-                          ),
-                          child: const AppCard(
-                            child: EmptyState(
-                              icon: Icons.search_off_rounded,
-                              title: '没有找到',
-                              message: '换个关键词，或创建一个自定义食物。',
-                            ),
-                          ),
-                        ),
-                      );
-                    }
-                    return ListView.separated(
-                      padding: EdgeInsets.fromLTRB(
-                        t.space.page,
-                        t.space.xxs,
-                        t.space.page,
-                        t.space.lg,
-                      ),
-                      itemCount: filtered.length,
-                      separatorBuilder: (_, _) => SizedBox(height: t.space.sm),
-                      itemBuilder: (context, index) {
-                        final food = filtered[index];
-                        return _FoodRow(
-                          food: food,
-                          onTap: () => showPortionSheet(
-                            context,
-                            food,
-                            widget.mealType,
-                            widget.day,
-                          ),
-                        );
-                      },
-                    );
-                  },
-                ),
-              ),
-              SafeArea(
-                top: false,
-                minimum: EdgeInsets.fromLTRB(
-                  t.space.page,
-                  t.space.sm,
-                  t.space.page,
-                  t.space.md,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton.tonalIcon(
-                        onPressed: () => context.push('/food/new'),
-                        icon: const Icon(Icons.add_rounded, size: 18),
-                        label: const Text('自定义食物'),
-                      ),
-                    ),
-                    SizedBox(width: t.space.md),
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: () {
-                          final day = Uri.encodeComponent(
-                            widget.day.toIso8601String(),
-                          );
-                          context.push(
-                            '/photo?meal=${widget.mealType}&day=$day',
-                          );
-                        },
-                        icon: const Icon(Icons.camera_alt_rounded, size: 18),
-                        label: const Text('拍照识别'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+    return AppDetailScaffold(
+      title: '添加食物',
+      subtitle:
+          '${formatDateCn(widget.day)} · ${mealTypeLabel(widget.mealType)}',
+      onBack: () => context.pop(),
+      actions: [
+        AppIconButton(
+          icon: Icons.camera_alt_rounded,
+          tooltip: '拍照识别',
+          filled: true,
+          onTap: _openPhoto,
         ),
+      ],
+      bottomBar: Row(
+        children: [
+          Expanded(
+            child: PillButton(
+              label: '自定义食物',
+              icon: Icons.add_rounded,
+              style: PillButtonStyle.secondary,
+              height: 48,
+              expand: true,
+              onPressed: () => context.push('/food/new'),
+            ),
+          ),
+          SizedBox(width: t.space.md),
+          Expanded(
+            child: PillButton(
+              label: '拍照识别',
+              icon: Icons.camera_alt_rounded,
+              style: PillButtonStyle.primary,
+              expand: true,
+              onPressed: _openPhoto,
+            ),
+          ),
+        ],
       ),
+      slivers: [
+        SliverList(
+          delegate: SliverChildListDelegate([
+            AppCard(
+              padding: EdgeInsets.all(t.space.md),
+              child: TextField(
+                controller: _search,
+                textInputAction: TextInputAction.search,
+                onChanged: (value) {
+                  setState(() {});
+                  ref.read(foodSearchQueryProvider.notifier).set(value);
+                },
+                decoration: InputDecoration(
+                  hintText: '搜索食物、菜品或拼音',
+                  prefixIcon: const Icon(Icons.search_rounded, size: 21),
+                  suffixIcon: _search.text.isEmpty
+                      ? null
+                      : IconButton(
+                          onPressed: () {
+                            _search.clear();
+                            ref.read(foodSearchQueryProvider.notifier).set('');
+                            setState(() {});
+                          },
+                          icon: const Icon(Icons.close_rounded, size: 19),
+                        ),
+                ),
+              ),
+            ),
+            SizedBox(height: t.space.gap),
+            SizedBox(
+              height: 36,
+              child: ListView.separated(
+                padding: EdgeInsets.zero,
+                scrollDirection: Axis.horizontal,
+                itemCount: _categories.length,
+                separatorBuilder: (_, _) => SizedBox(width: t.space.sm),
+                itemBuilder: (context, index) {
+                  final category = _categories[index];
+                  return GlassPill(
+                    label: category,
+                    selected: _category == category,
+                    onTap: () => setState(() => _category = category),
+                  );
+                },
+              ),
+            ),
+            SizedBox(height: t.space.gap),
+          ]),
+        ),
+        ...results.when(
+          loading: () => <Widget>[
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: t.space.xxl),
+                child: Center(
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: t.accentStrong,
+                  ),
+                ),
+              ),
+            ),
+          ],
+          error: (error, _) => <Widget>[
+            SliverToBoxAdapter(
+              child: AppCard(
+                padding: EdgeInsets.all(t.space.md),
+                child: Row(
+                  children: [
+                    Icon(Icons.error_outline_rounded, color: t.warningStrong),
+                    SizedBox(width: t.space.sm),
+                    Expanded(
+                      child: Text(
+                        '加载失败：$error',
+                        style: t.text.caption.copyWith(color: t.warningStrong),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          data: (foods) {
+            final filtered = _category == '全部'
+                ? foods
+                : foods.where((food) => food.category == _category).toList();
+            if (filtered.isEmpty) {
+              return <Widget>[
+                SliverToBoxAdapter(
+                  child: AppCard(
+                    padding: EdgeInsets.all(t.space.md),
+                    child: const EmptyState(
+                      icon: Icons.search_off_rounded,
+                      title: '没有找到',
+                      message: '换个关键词，或创建一个自定义食物。',
+                    ),
+                  ),
+                ),
+              ];
+            }
+            // Lazy so large food libraries only build the visible rows. The
+            // rows share card surfaces and round only at the list ends, which
+            // keeps the grouped-card look without an eager Column.
+            return <Widget>[
+              SliverList.builder(
+                itemCount: filtered.length,
+                itemBuilder: (context, index) => _FoodRow(
+                  food: filtered[index],
+                  first: index == 0,
+                  last: index == filtered.length - 1,
+                  onTap: () => showPortionSheet(
+                    context,
+                    filtered[index],
+                    widget.mealType,
+                    widget.day,
+                  ),
+                ),
+              ),
+            ];
+          },
+        ),
+      ],
     );
+  }
+
+  void _openPhoto() {
+    final day = Uri.encodeComponent(widget.day.toIso8601String());
+    context.push('/photo?meal=${widget.mealType}&day=$day');
   }
 }
 
 class _FoodRow extends StatelessWidget {
-  const _FoodRow({required this.food, required this.onTap});
+  const _FoodRow({
+    required this.food,
+    required this.first,
+    required this.last,
+    required this.onTap,
+  });
 
   final Food food;
+  final bool first;
+  final bool last;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final categoryColor = _categoryColor(food.category, t);
-    return AppCard(
-      onTap: onTap,
-      padding: EdgeInsets.symmetric(
-        horizontal: t.space.md,
-        vertical: t.space.sm,
+    final radius = Radius.circular(t.radii.card);
+    return ClipRRect(
+      borderRadius: BorderRadius.vertical(
+        top: first ? radius : Radius.zero,
+        bottom: last ? radius : Radius.zero,
       ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: t.trackOf(categoryColor),
-              borderRadius: BorderRadius.circular(t.radii.small),
-            ),
-            child: Text(
-              food.name.isEmpty ? '?' : food.name.substring(0, 1),
-              style: t.text.cardTitle,
-            ),
+      child: PressableScale(
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(
+            minHeight: AppMetrics.settingRowHeight,
           ),
-          SizedBox(width: t.space.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  food.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.text.bodyStrong,
-                ),
-                SizedBox(height: t.space.xxxs),
-                Text(
-                  '${food.category} · ${food.caloriesPer100g.round()} kcal/100g · 蛋白 ${food.proteinPer100g.round()}g',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.text.caption,
-                ),
+          padding: EdgeInsets.symmetric(
+            horizontal: t.space.md,
+            vertical: t.space.sm,
+          ),
+          color: t.card,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: AppMetrics.iconTileSize,
+                    height: AppMetrics.iconTileSize,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: t.trackOf(categoryColor),
+                      borderRadius: BorderRadius.circular(t.radii.iconTile),
+                    ),
+                    child: Text(
+                      food.name.isEmpty ? '?' : food.name.substring(0, 1),
+                      style: t.text.cardTitle,
+                    ),
+                  ),
+                  SizedBox(width: t.space.sm),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          food.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.text.bodyStrong,
+                        ),
+                        SizedBox(height: t.space.xxxs),
+                        Text(
+                          '${food.category} · ${food.caloriesPer100g.round()} kcal/100g · 蛋白 ${food.proteinPer100g.round()}g',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.text.caption,
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(width: t.space.sm),
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: t.accentSoft,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.add_rounded,
+                      size: 20,
+                      color: t.accentStrong,
+                    ),
+                  ),
+                ],
+              ),
+              if (!last) ...[
+                SizedBox(height: t.space.sm),
+                Divider(height: 0.5, thickness: 0.5, color: t.divider),
               ],
-            ),
+            ],
           ),
-          SizedBox(width: t.space.sm),
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              color: t.accentSoft,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(Icons.add_rounded, size: 20, color: t.accentStrong),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -453,11 +433,12 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
           ],
         ),
         SizedBox(height: t.space.md),
+        Text('份量', style: t.text.captionStrong),
+        SizedBox(height: t.space.xs),
         TextField(
           controller: _grams,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: InputDecoration(
-            labelText: '份量',
             suffixText: 'g',
             helperText: '默认一份约 ${food.portionLabel}',
           ),
@@ -546,16 +527,13 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
         SizedBox(height: t.space.lg),
         SizedBox(
           width: double.infinity,
-          child: FilledButton.icon(
+          child: PillButton(
+            label: '添加到${mealTypeLabel(_meal)}',
+            icon: Icons.add_rounded,
+            style: PillButtonStyle.primary,
+            expand: true,
+            loading: _saving,
             onPressed: _saving ? null : _save,
-            icon: const Icon(Icons.add_rounded, size: 19),
-            label: _saving
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Text('添加到${mealTypeLabel(_meal)}'),
           ),
         ),
       ],
