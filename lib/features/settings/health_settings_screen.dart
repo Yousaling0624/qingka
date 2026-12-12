@@ -43,7 +43,8 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
       final unavailable =
           summary.source.contains('未授权') ||
           summary.source.contains('演示') ||
-          summary.source.contains('估算');
+          summary.source.contains('估算') ||
+          summary.source.toLowerCase().contains('demo');
       if (wasDemo && !unavailable) {
         await ref
             .read(databaseProvider)
@@ -71,7 +72,9 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
   String _sourceLabel(HealthSummary health, bool demo) {
     if (demo) return '演示数据';
     if (health.source.contains('未授权')) return '未授权';
-    if (health.source.contains('演示') || health.source.contains('估算')) {
+    if (health.source.contains('演示') ||
+        health.source.contains('估算') ||
+        health.source.toLowerCase().contains('demo')) {
       return '未连接';
     }
     if (health.stale) return '缓存';
