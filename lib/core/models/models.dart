@@ -17,6 +17,7 @@ class SettingsKeys {
   static const goalMode = 'targets.goalMode';
   static const fixedDeficit = 'targets.fixedDeficit';
   static const preferencesAvoid = 'preferences.avoid';
+  static const lastBackupAt = 'backup.lastExportedAt';
 }
 
 class DaySummary {

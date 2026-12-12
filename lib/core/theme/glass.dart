@@ -110,15 +110,7 @@ class GlassPill extends StatelessWidget {
               Icon(icon, size: 16, color: fg),
               SizedBox(width: t.space.xs),
             ],
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.2,
-                fontWeight: FontWeight.w600,
-                color: fg,
-              ),
-            ),
+            Text(label, style: t.text.captionStrong.copyWith(color: fg)),
           ],
         ),
       ),

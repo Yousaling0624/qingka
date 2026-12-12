@@ -102,7 +102,9 @@ class AppTokens extends ThemeExtension<AppTokens> {
     const warning = Color(0xFFE8845C);
     final warningStrong = AccentPalette.ensureContrast(warning, card, 4.5);
     const primary = Color(0xFF111214);
-    const secondary = Color(0xFF8A8F98);
+    // 5.45:1 on white and 4.83:1 on the page background. Supporting copy is
+    // 13sp, so it must clear WCAG AA instead of looking decorative.
+    const secondary = Color(0xFF646A73);
     const tertiary = Color(0xFFB5B9C0);
     return AppTokens(
       brightness: Brightness.light,
@@ -153,7 +155,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
       4.5,
     );
     const primary = Color(0xFFF5F5F7);
-    const secondary = Color(0xFF8E8E93);
+    const secondary = Color(0xFF949499);
     const tertiary = Color(0xFF5C5C61);
     return AppTokens(
       brightness: Brightness.dark,
@@ -215,6 +217,15 @@ class AppTokens extends ThemeExtension<AppTokens> {
       Color.alphaBlend(color.withValues(alpha: alpha), card);
 
   bool get isDark => brightness == Brightness.dark;
+
+  /// One colour per feature, shared by the settings list and its detail page.
+  /// Icons should use these values; switches use them as the active track.
+  Color get featureAi => fat;
+  Color get featureHealth => accent;
+  Color get featureFasting => fasting;
+  Color get featureBackup => carbs;
+  Color get featureTargets => accentStrong;
+  Color get featureDanger => warningStrong;
 
   @override
   AppTokens copyWith({
@@ -327,14 +338,17 @@ extension AppTokensContext on BuildContext {
 
 /// Typography roles used by the redesigned surfaces.
 ///
-/// Body copy is 14sp, supporting copy is 12sp. Numbers use tabular figures so
-/// counters do not jump while values animate.
+/// Body copy is 14sp, supporting copy is 13sp. Numbers use tabular figures so
+/// counters do not jump while values animate. Group labels are deliberately
+/// quiet: 13sp/w500 secondary, never larger than the card titles they head.
 @immutable
 class AppTextStyles {
   const AppTextStyles({
     required this.display,
     required this.pageTitle,
+    required this.detailTitle,
     required this.section,
+    required this.groupTitle,
     required this.cardTitle,
     required this.subtitle,
     required this.body,
@@ -354,7 +368,13 @@ class AppTextStyles {
 
   final TextStyle display;
   final TextStyle pageTitle;
+
+  /// Left-aligned 28sp title used by pushed detail pages.
+  final TextStyle detailTitle;
   final TextStyle section;
+
+  /// 13sp/w500 secondary group label above a card.
+  final TextStyle groupTitle;
   final TextStyle cardTitle;
   final TextStyle subtitle;
   final TextStyle body;
@@ -397,6 +417,13 @@ class AppTextStyles {
         letterSpacing: -0.7,
         color: primary,
       ),
+      detailTitle: TextStyle(
+        fontSize: 28,
+        height: 1.16,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.5,
+        color: primary,
+      ),
       section: TextStyle(
         fontSize: 18,
         height: 1.25,
@@ -404,11 +431,17 @@ class AppTextStyles {
         letterSpacing: -0.2,
         color: primary,
       ),
-      cardTitle: TextStyle(
-        fontSize: 15,
+      groupTitle: TextStyle(
+        fontSize: 13,
         height: 1.3,
         fontWeight: FontWeight.w500,
         color: secondary,
+      ),
+      cardTitle: TextStyle(
+        fontSize: 15,
+        height: 1.3,
+        fontWeight: FontWeight.w600,
+        color: primary,
       ),
       subtitle: TextStyle(
         fontSize: 13,
@@ -432,7 +465,7 @@ class AppTextStyles {
         fontSize: 13,
         height: 1.4,
         fontWeight: FontWeight.w400,
-        color: tertiary,
+        color: secondary,
       ),
       captionStrong: TextStyle(
         fontSize: 13,
@@ -525,7 +558,9 @@ class AppTextStyles {
     return AppTextStyles(
       display: TextStyle.lerp(a.display, b.display, t)!,
       pageTitle: TextStyle.lerp(a.pageTitle, b.pageTitle, t)!,
+      detailTitle: TextStyle.lerp(a.detailTitle, b.detailTitle, t)!,
       section: TextStyle.lerp(a.section, b.section, t)!,
+      groupTitle: TextStyle.lerp(a.groupTitle, b.groupTitle, t)!,
       cardTitle: TextStyle.lerp(a.cardTitle, b.cardTitle, t)!,
       subtitle: TextStyle.lerp(a.subtitle, b.subtitle, t)!,
       body: TextStyle.lerp(a.body, b.body, t)!,
@@ -569,6 +604,7 @@ class AppRadius {
   const AppRadius();
 
   double get card => AppRadii.r24;
+  double get nested => AppRadii.r16;
   double get small => AppRadii.r14;
   double get button => AppRadii.r14;
   double get sheet => AppRadii.r28;
@@ -683,6 +719,12 @@ abstract final class AppMetrics {
   static const double settingRowHeight = 56;
   static const double dividerIndent = 56;
 
+  /// Shared control metrics from the secondary-page pass.
+  static const double inputRowHeight = 52;
+  static const double primaryButtonHeight = 50;
+  static const double secondaryButtonHeight = 44;
+  static const double compactRowHeight = 56;
+
   /// Fixed height that keeps the two half-card rows on the home page aligned.
   static const double halfCardHeight = 168;
 }
@@ -791,6 +833,7 @@ abstract final class AppSpacing {
   static const s28 = 28.0;
   static const s32 = 32.0;
   static const s34 = 34.0;
+  static const s40 = 40.0;
   static const s132 = 132.0;
 }
 

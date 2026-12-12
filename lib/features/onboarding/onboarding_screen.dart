@@ -245,7 +245,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         child: PillButton(
                           label: '上一步',
                           onPressed: _saving ? null : _back,
-                          height: 48,
+                          height: AppMetrics.primaryButtonHeight,
                         ),
                       ),
                       SizedBox(width: t.space.md),
@@ -257,7 +257,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         onPressed: _saving ? null : _next,
                         style: PillButtonStyle.primary,
                         expand: true,
-                        height: 48,
+                        height: AppMetrics.primaryButtonHeight,
                         loading: _saving,
                       ),
                     ),

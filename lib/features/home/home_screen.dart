@@ -62,7 +62,6 @@ class HomeScreen extends ConsumerWidget {
     final targetCalories = targets?.calories ?? 0;
     final remaining = targetCalories - totals.calories;
     final dayCount = DateTime.now().difference(profile.createdAt).inDays + 1;
-    final meal = mealTypeForTime(now);
     final t = context.tokens;
 
     Future<void> addWeight() async {
@@ -183,16 +182,6 @@ class HomeScreen extends ConsumerWidget {
         ),
         SizedBox(height: t.space.xxl),
         const StaggeredEntrance(index: 3, child: RecommendationCard()),
-        SizedBox(height: t.space.xxl),
-        StaggeredEntrance(
-          index: 4,
-          child: _AiCaptureCard(
-            onTap: () => context.push(
-              '/photo?meal=$meal'
-              '&day=${Uri.encodeComponent(startOfDay(now).toIso8601String())}',
-            ),
-          ),
-        ),
       ],
     );
   }

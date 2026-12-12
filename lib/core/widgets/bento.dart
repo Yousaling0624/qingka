@@ -447,7 +447,7 @@ class MiniBarChart extends StatelessWidget {
                       textAlign: TextAlign.center,
                       maxLines: 1,
                       overflow: TextOverflow.clip,
-                      style: t.text.nav.copyWith(color: t.textTertiary),
+                      style: t.text.nav.copyWith(color: t.textSecondary),
                     ),
                   ),
               ],
@@ -551,7 +551,7 @@ class NestedTile extends StatelessWidget {
           EdgeInsets.symmetric(horizontal: t.space.md, vertical: t.space.sm),
       decoration: BoxDecoration(
         color: t.cardMuted,
-        borderRadius: BorderRadius.circular(t.radii.small),
+        borderRadius: BorderRadius.circular(t.radii.nested),
       ),
       child: Row(
         children: [
@@ -595,8 +595,10 @@ class NestedTile extends StatelessWidget {
 
 enum PillButtonStyle { primary, secondary }
 
-/// Primary action (accentStrong, 48dp, radius 14) or secondary pill (nested
-/// background, primary text).
+/// Primary action (accentStrong, 50dp, radius 14) or secondary action
+/// (nested background, accent text, 44dp, same radius). The "pill" name is
+/// historical: rounded rectangles are the button shape; pills are reserved for
+/// tags and segmented controls.
 class PillButton extends StatelessWidget {
   const PillButton({
     super.key,
@@ -625,10 +627,14 @@ class PillButton extends StatelessWidget {
     final t = context.tokens;
     final primary = style == PillButtonStyle.primary;
     final enabled = onPressed != null || loading;
-    final foreground = primary ? t.onAccent : t.textPrimary;
+    final foreground = primary ? t.onAccent : t.accentStrong;
     final background = primary ? t.accentStrong : t.cardMuted;
-    final radius = primary ? t.radii.button : t.radii.pill;
-    final resolvedHeight = height ?? (primary ? 48.0 : 40.0);
+    final radius = t.radii.button;
+    final resolvedHeight =
+        height ??
+        (primary
+            ? AppMetrics.primaryButtonHeight
+            : AppMetrics.secondaryButtonHeight);
 
     final button = Opacity(
       opacity: enabled ? 1 : 0.5,
@@ -742,7 +748,8 @@ class EmptyHint extends StatelessWidget {
   }
 }
 
-/// Group heading inside a page. 18sp/w600 with an optional trailing action.
+/// Group heading inside a page. 13sp/w500 secondary, inset 4dp. Card titles
+/// carry more weight than these labels so hierarchy stays top-down.
 class AppSectionTitle extends StatelessWidget {
   const AppSectionTitle({
     super.key,
@@ -759,7 +766,11 @@ class AppSectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return Padding(
-      padding: EdgeInsets.only(top: t.space.xxs, bottom: t.space.sm),
+      padding: EdgeInsets.only(
+        left: t.space.xxs,
+        top: t.space.xxs,
+        bottom: t.space.sm,
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -767,7 +778,7 @@ class AppSectionTitle extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: t.text.section),
+                Text(title, style: t.text.groupTitle),
                 if (subtitle != null) ...[
                   SizedBox(height: t.space.xxxs),
                   Text(subtitle!, style: t.text.caption),

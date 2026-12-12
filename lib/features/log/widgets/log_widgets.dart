@@ -241,8 +241,52 @@ class _StatDivider extends StatelessWidget {
   }
 }
 
-class _MealCard extends StatelessWidget {
-  const _MealCard({
+class _MealGroup extends StatelessWidget {
+  const _MealGroup({
+    required this.entries,
+    required this.onAdd,
+    required this.onEdit,
+    required this.onLongPress,
+    required this.onDelete,
+  });
+
+  final List<MealEntry> entries;
+  final ValueChanged<String> onAdd;
+  final ValueChanged<MealEntry> onEdit;
+  final ValueChanged<MealEntry> onLongPress;
+  final ValueChanged<MealEntry> onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(t.radii.card),
+      child: BentoCard(
+        padding: EdgeInsets.zero,
+        child: Column(
+          children: [
+            for (var i = 0; i < _mealOrder.length; i++) ...[
+              if (i > 0) Container(height: t.space.hairline, color: t.divider),
+              _MealSection(
+                mealType: _mealOrder[i],
+                entries: entries
+                    .where((entry) => entry.mealType == _mealOrder[i])
+                    .toList(),
+                onAdd: () => onAdd(_mealOrder[i]),
+                onEdit: onEdit,
+                onLongPress: onLongPress,
+                onDelete: onDelete,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MealSection extends StatelessWidget {
+  const _MealSection({
     required this.mealType,
     required this.entries,
     required this.onAdd,
@@ -262,97 +306,75 @@ class _MealCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final total = entries.fold<double>(0, (sum, entry) => sum + entry.calories);
-    final hasEntries = entries.isNotEmpty;
+    final addButton = AppIconButton(
+      icon: Icons.add_rounded,
+      tooltip: '添加${mealTypeLabel(mealType)}',
+      filled: true,
+      size: AppSpacing.s32,
+      iconSize: AppSpacing.s18,
+      onTap: onAdd,
+    );
 
-    return BentoCard(
-      padding: EdgeInsets.fromLTRB(
-        t.space.card,
-        t.space.md,
-        t.space.card,
-        hasEntries ? t.space.sm : t.space.md,
-      ),
-      child: Column(
-        children: [
-          Row(
+    if (entries.isEmpty) {
+      return SizedBox(
+        height: AppMetrics.compactRowHeight,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: t.space.lg),
+          child: Row(
             children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: t.accentSoft,
-                  borderRadius: BorderRadius.circular(t.radii.iconTile),
-                ),
-                child: Icon(
-                  _mealIcon(mealType),
-                  size: 18,
-                  color: t.accentStrong,
-                ),
-              ),
+              Text(mealTypeLabel(mealType), style: t.text.bodyStrong),
               SizedBox(width: t.space.sm),
-              Expanded(
-                child: Text(
-                  mealTypeLabel(mealType),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.text.section,
+              Expanded(child: Text('还没记录', style: t.text.caption)),
+              addButton,
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: AppMetrics.compactRowHeight,
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: t.space.lg),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    mealTypeLabel(mealType),
+                    style: t.text.bodyStrong,
+                  ),
                 ),
-              ),
-              if (hasEntries) ...[
                 Text(
                   '${total.round()} kcal',
                   style: t.text.numberSmall.copyWith(color: t.textSecondary),
                 ),
-                SizedBox(width: t.space.xs),
-              ],
-              AppIconButton(
-                icon: Icons.add_rounded,
-                tooltip: '添加${mealTypeLabel(mealType)}',
-                filled: true,
-                size: 32,
-                iconSize: 18,
-                onTap: onAdd,
-              ),
-            ],
-          ),
-          if (!hasEntries) ...[
-            SizedBox(height: t.space.sm),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '还没记录',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.text.caption,
-                  ),
-                ),
-                PillButton(label: '＋记录', onPressed: onAdd),
+                SizedBox(width: t.space.sm),
+                addButton,
               ],
             ),
-          ] else ...[
-            SizedBox(height: t.space.sm),
-            for (var i = 0; i < entries.length; i++) ...[
-              if (i > 0) SizedBox(height: t.space.sm),
-              _EntryRow(
-                entry: entries[i],
-                onEdit: () => onEdit(entries[i]),
-                onLongPress: () => onLongPress(entries[i]),
-                onDelete: () => onDelete(entries[i]),
-              ),
-            ],
-          ],
-        ],
-      ),
+          ),
+        ),
+        for (final entry in entries)
+          _EntryRow(
+            entry: entry,
+            onEdit: () => onEdit(entry),
+            onLongPress: () => onLongPress(entry),
+            onDelete: () => onDelete(entry),
+          ),
+      ],
     );
   }
-
-  IconData _mealIcon(String mealType) => switch (mealType) {
-    'breakfast' => Icons.free_breakfast_rounded,
-    'lunch' => Icons.lunch_dining_rounded,
-    'dinner' => Icons.dinner_dining_rounded,
-    _ => Icons.cookie_rounded,
-  };
 }
+
+IconData _mealIcon(String mealType) => switch (mealType) {
+  'breakfast' => Icons.free_breakfast_rounded,
+  'lunch' => Icons.lunch_dining_rounded,
+  'dinner' => Icons.dinner_dining_rounded,
+  _ => Icons.cookie_rounded,
+};
 
 class _EntryRow extends StatelessWidget {
   const _EntryRow({
@@ -376,10 +398,7 @@ class _EntryRow extends StatelessWidget {
       background: Container(
         alignment: Alignment.centerRight,
         padding: EdgeInsets.only(right: t.space.lg),
-        decoration: BoxDecoration(
-          color: t.warningSoft,
-          borderRadius: BorderRadius.circular(t.radii.small),
-        ),
+        color: t.warningSoft,
         child: Icon(
           Icons.delete_outline_rounded,
           color: t.warningStrong,
@@ -387,19 +406,81 @@ class _EntryRow extends StatelessWidget {
         ),
       ),
       onDismissed: (_) => onDelete(),
-      child: NestedTile(
-        title: entry.name,
-        subtitle:
-            '${formatGrams(entry.grams)} · '
-            '蛋白 ${entry.proteinG.round()}g · '
-            '脂肪 ${entry.fatG.round()}g · '
-            '碳水 ${entry.carbsG.round()}g',
-        trailing: Text(
-          '${entry.calories.round()} kcal',
-          style: t.text.numberSmall.copyWith(color: t.textSecondary),
-        ),
+      child: PressableScale(
         onTap: onEdit,
         onLongPress: onLongPress,
+        child: Container(
+          constraints: const BoxConstraints(
+            minHeight: AppMetrics.compactRowHeight,
+          ),
+          padding: EdgeInsets.symmetric(
+            horizontal: t.space.lg,
+            vertical: t.space.sm,
+          ),
+          child: Row(
+            children: [
+              _EntryThumbnail(entry: entry),
+              SizedBox(width: t.space.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      entry.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.text.bodyStrong,
+                    ),
+                    SizedBox(height: t.space.xxxs),
+                    Text(
+                      formatGrams(entry.grams),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.text.caption,
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(width: t.space.sm),
+              Text(
+                '${entry.calories.round()} kcal',
+                style: t.text.numberSmall.copyWith(color: t.textSecondary),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EntryThumbnail extends StatelessWidget {
+  const _EntryThumbnail({required this.entry});
+
+  final MealEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final fallback = FeatureIcon(
+      icon: _mealIcon(entry.mealType),
+      color: t.accentStrong,
+      size: AppSpacing.s40,
+      iconSize: AppSpacing.s20,
+    );
+    final path = entry.photoPath;
+    if (path == null || path.isEmpty) return fallback;
+    final file = File(path);
+    if (!file.existsSync()) return fallback;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(t.radii.iconTile),
+      child: Image.file(
+        file,
+        width: AppSpacing.s40,
+        height: AppSpacing.s40,
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) => fallback,
       ),
     );
   }
