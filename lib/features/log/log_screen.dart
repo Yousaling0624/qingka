@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -67,26 +69,13 @@ class LogScreen extends ConsumerWidget {
           behavior: HitTestBehavior.translucent,
           onHorizontalDragEnd: (details) =>
               _shiftSelectedDay(ref, selectedDay, details),
-          child: Column(
-            children: [
-              for (var i = 0; i < _mealOrder.length; i++) ...[
-                if (i > 0) SizedBox(height: t.space.gap),
-                _MealCard(
-                  mealType: _mealOrder[i],
-                  entries: entries
-                      .where((entry) => entry.mealType == _mealOrder[i])
-                      .toList(),
-                  onAdd: () => _addFood(context, selectedDay, _mealOrder[i]),
-                  onEdit: (entry) => showAppSheet<void>(
-                    context,
-                    _EditEntrySheet(entry: entry),
-                  ),
-                  onLongPress: (entry) =>
-                      _showEntryActions(context, ref, entry),
-                  onDelete: (entry) => _deleteEntry(context, ref, entry),
-                ),
-              ],
-            ],
+          child: _MealGroup(
+            entries: entries,
+            onAdd: (mealType) => _addFood(context, selectedDay, mealType),
+            onEdit: (entry) =>
+                showAppSheet<void>(context, _EditEntrySheet(entry: entry)),
+            onLongPress: (entry) => _showEntryActions(context, ref, entry),
+            onDelete: (entry) => _deleteEntry(context, ref, entry),
           ),
         ),
       ],

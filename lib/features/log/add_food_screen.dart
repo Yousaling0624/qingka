@@ -81,7 +81,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
               label: '自定义食物',
               icon: Icons.add_rounded,
               style: PillButtonStyle.secondary,
-              height: 48,
+              height: AppMetrics.primaryButtonHeight,
               expand: true,
               onPressed: () => context.push('/food/new'),
             ),

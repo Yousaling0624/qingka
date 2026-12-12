@@ -20,6 +20,7 @@ class BackupPayload {
     required this.health,
     required this.settings,
     required this.fasting,
+    this.exportedAt,
   });
 
   final List<Profile> profiles;
@@ -30,6 +31,7 @@ class BackupPayload {
   final List<HealthSample> health;
   final List<AppSetting> settings;
   final List<FastingSession> fasting;
+  final DateTime? exportedAt;
 }
 
 /// Pure JSON encoding/decoding for backup files.
@@ -118,6 +120,7 @@ class BackupCodec {
         data['fastingSessions'],
         (json) => FastingSession.fromJson(json),
       ),
+      exportedAt: DateTime.tryParse('${data['exportedAt'] ?? ''}'),
     );
   }
 

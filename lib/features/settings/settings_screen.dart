@@ -84,7 +84,7 @@ class SettingsScreen extends ConsumerWidget {
           children: [
             SettingsTile(
               icon: Icons.flag_rounded,
-              iconColor: t.accentStrong,
+              iconColor: t.featureTargets,
               title: '每日目标',
               subtitle: targets == null
                   ? '还没有设置'
@@ -100,7 +100,7 @@ class SettingsScreen extends ConsumerWidget {
           children: [
             SettingsTile(
               icon: Icons.auto_awesome_rounded,
-              iconColor: t.fat,
+              iconColor: t.featureAi,
               title: 'AI 识别',
               subtitle: aiConfig.hasKey
                   ? '已配置 · ${aiConfig.model}'
@@ -109,14 +109,14 @@ class SettingsScreen extends ConsumerWidget {
             ),
             SettingsTile(
               icon: Icons.watch_rounded,
-              iconColor: t.protein,
+              iconColor: t.featureHealth,
               title: '健康数据',
               subtitle: demo ? '演示数据' : 'Health Connect',
               onTap: () => context.push('/settings/health'),
             ),
             SettingsTile(
               icon: Icons.timelapse_rounded,
-              iconColor: t.fasting,
+              iconColor: t.featureFasting,
               title: '轻断食',
               subtitle: plan.enabled
                   ? '${plan.protocol} · ${formatHour(plan.startHour)}–'
@@ -126,7 +126,7 @@ class SettingsScreen extends ConsumerWidget {
             ),
             SettingsTile(
               icon: Icons.backup_rounded,
-              iconColor: t.carbs,
+              iconColor: t.featureBackup,
               title: '备份与恢复',
               subtitle: '导出 JSON 文件，或从备份导入',
               onTap: () => context.push('/settings/backup'),

@@ -38,7 +38,7 @@ String formatDuration(Duration duration) {
 
 String formatHour(int hour) => '${hour.toString().padLeft(2, '0')}:00';
 
-/// Group label above settings cards. 13sp, secondary color, no decoration.
+/// Group label above settings cards. 13sp/w500 secondary, inset 4dp.
 class SectionHeader extends StatelessWidget {
   const SectionHeader({
     super.key,
@@ -55,23 +55,21 @@ class SectionHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return Padding(
-      padding: EdgeInsets.only(bottom: t.space.sm, top: t.space.xxs),
+      padding: EdgeInsets.only(
+        left: t.space.xxs,
+        bottom: t.space.sm,
+        top: t.space.xxs,
+      ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  style: t.text.captionStrong.copyWith(
-                    color: t.textSecondary,
-                    letterSpacing: 0.2,
-                  ),
-                ),
+                Text(title, style: t.text.groupTitle),
                 if (subtitle != null) ...[
-                  const SizedBox(height: 2),
+                  SizedBox(height: t.space.xxxs),
                   Text(subtitle!, style: t.text.caption),
                 ],
               ],
@@ -251,7 +249,8 @@ class SettingsTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final accent = iconColor ?? t.accentStrong;
-    final fill = AccentPalette.ensureContrast(accent, Colors.white, 3);
+    final tint = t.tintOf(accent, 0.14);
+    final glyph = AccentPalette.ensureContrast(accent, tint, 3);
     final row = Container(
       constraints: const BoxConstraints(minHeight: AppMetrics.settingRowHeight),
       padding: EdgeInsets.symmetric(
@@ -265,14 +264,10 @@ class SettingsTile extends StatelessWidget {
             height: AppMetrics.iconTileSize,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: fill,
+              color: tint,
               borderRadius: BorderRadius.circular(t.radii.iconTile),
             ),
-            child: Icon(
-              icon,
-              size: AppMetrics.iconGlyphSize,
-              color: Colors.white,
-            ),
+            child: Icon(icon, size: AppMetrics.iconGlyphSize, color: glyph),
           ),
           SizedBox(width: t.space.md),
           Expanded(
@@ -311,6 +306,189 @@ class SettingsTile extends StatelessWidget {
 
     if (onTap == null) return row;
     return PressableScale(onTap: onTap, child: row);
+  }
+}
+
+/// Rounded-square feature icon: soft tinted fill plus the feature colour.
+class FeatureIcon extends StatelessWidget {
+  const FeatureIcon({
+    super.key,
+    required this.icon,
+    required this.color,
+    this.size = 32,
+    this.iconSize = 18,
+  });
+
+  final IconData icon;
+  final Color color;
+  final double size;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final tint = t.tintOf(color, 0.14);
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: tint,
+        borderRadius: BorderRadius.circular(t.radii.iconTile),
+      ),
+      child: Icon(
+        icon,
+        size: iconSize,
+        color: AccentPalette.ensureContrast(color, tint, 3),
+      ),
+    );
+  }
+}
+
+/// Switch whose active track uses the owning feature's colour.
+class FeatureSwitch extends StatelessWidget {
+  const FeatureSwitch({
+    super.key,
+    required this.value,
+    required this.color,
+    this.onChanged,
+  });
+
+  final bool value;
+  final Color color;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final theme = SwitchTheme.of(context);
+    return SwitchTheme(
+      data: theme.copyWith(
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return color;
+          return t.switchOff;
+        }),
+        thumbColor: const WidgetStatePropertyAll(Colors.white),
+        trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+      ),
+      child: Switch(value: value, onChanged: onChanged),
+    );
+  }
+}
+
+/// One label/value line for connection settings. 52dp tall, inline editable
+/// screens wrap their own field but keep these metrics.
+class SettingsValueRow extends StatelessWidget {
+  const SettingsValueRow({
+    super.key,
+    required this.label,
+    required this.value,
+    this.onTap,
+    this.trailing,
+    this.valueColor,
+    this.showChevron = true,
+    this.valueWidget,
+  });
+
+  final String label;
+  final String value;
+  final VoidCallback? onTap;
+  final Widget? trailing;
+  final Color? valueColor;
+  final bool showChevron;
+  final Widget? valueWidget;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final row = Container(
+      constraints: const BoxConstraints(minHeight: AppMetrics.inputRowHeight),
+      padding: EdgeInsets.symmetric(
+        horizontal: t.space.lg,
+        vertical: t.space.xs,
+      ),
+      child: Row(
+        children: [
+          Text(label, style: t.text.caption),
+          SizedBox(width: t.space.md),
+          Expanded(
+            child:
+                valueWidget ??
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: t.text.body.copyWith(
+                    color: valueColor ?? t.textPrimary,
+                  ),
+                ),
+          ),
+          if (trailing != null) ...[
+            SizedBox(width: t.space.sm),
+            trailing!,
+          ] else if (showChevron) ...[
+            SizedBox(width: t.space.xxs),
+            Icon(Icons.chevron_right_rounded, size: 18, color: t.textTertiary),
+          ],
+        ],
+      ),
+    );
+    if (onTap == null) return row;
+    return PressableScale(onTap: onTap, child: row);
+  }
+}
+
+/// Compact 13sp notice bar with a tinted background. Replaces the old large
+/// warning blocks; callers pass the semantic colour (accent or warning).
+class InlineNotice extends StatelessWidget {
+  const InlineNotice({
+    super.key,
+    required this.message,
+    this.icon = Icons.info_outline_rounded,
+    this.color,
+    this.action,
+  });
+
+  final String message;
+  final IconData icon;
+  final Color? color;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final tone = color ?? t.textSecondary;
+    final background = t.tintOf(tone, 0.12);
+    final textColor = AccentPalette.ensureContrast(tone, background, 4.5);
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(
+        horizontal: t.space.md,
+        vertical: t.space.sm + t.space.xxxs,
+      ),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(t.radii.nested),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: EdgeInsets.only(top: t.space.xxxs),
+            child: Icon(icon, size: 17, color: textColor),
+          ),
+          SizedBox(width: t.space.sm),
+          Expanded(
+            child: Text(
+              message,
+              style: t.text.caption.copyWith(color: textColor),
+            ),
+          ),
+          if (action != null) ...[SizedBox(width: t.space.sm), action!],
+        ],
+      ),
+    );
   }
 }
 

@@ -16,6 +16,34 @@ class _WeightTrendCard extends StatelessWidget {
     final t = context.tokens;
     final hasChart = weights.length >= 2;
 
+    if (weights.isEmpty) {
+      return BentoCard(
+        padding: EdgeInsets.fromLTRB(
+          t.space.card,
+          t.space.sm,
+          t.space.sm,
+          t.space.sm,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(child: Text('体重趋势', style: t.text.cardTitle)),
+                TextButton(onPressed: onAddWeight, child: const Text('记录体重')),
+              ],
+            ),
+            SizedBox(height: t.space.xxs),
+            Padding(
+              padding: EdgeInsets.only(left: t.space.xxs),
+              child: Text('还没有体重记录', style: t.text.caption),
+            ),
+          ],
+        ),
+      );
+    }
+
     return BentoCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -23,42 +51,14 @@ class _WeightTrendCard extends StatelessWidget {
           Row(
             children: [
               Expanded(child: Text('体重趋势', style: t.text.cardTitle)),
-              if (hasChart)
-                PillButton(
-                  label: '记录',
-                  icon: Icons.add_rounded,
-                  height: 32,
-                  onPressed: onAddWeight,
-                ),
+              TextButton(onPressed: onAddWeight, child: const Text('记录体重')),
             ],
           ),
-          if (weights.isEmpty) ...[
-            SizedBox(height: t.space.sm),
-            EmptyHint(
-              icon: Icons.monitor_weight_outlined,
-              title: '还没有体重记录',
-              message: '记录第一次体重，趋势会从这里开始。',
-              action: PillButton(
-                label: '记录体重',
-                style: PillButtonStyle.primary,
-                onPressed: onAddWeight,
-              ),
-            ),
-          ] else ...[
-            SizedBox(height: t.space.md),
-            _WeightSummary(weights: weights, goalWeight: goalWeight),
-            if (!hasChart) ...[
-              SizedBox(height: t.space.md),
-              Row(
-                children: [
-                  Expanded(child: Text('再记录一次，就能看到曲线', style: t.text.caption)),
-                  PillButton(label: '记录体重', height: 32, onPressed: onAddWeight),
-                ],
-              ),
-            ] else ...[
-              SizedBox(height: t.space.lg),
-              _WeightChart(weights: weights),
-            ],
+          SizedBox(height: t.space.sm),
+          _WeightSummary(weights: weights, goalWeight: goalWeight),
+          if (hasChart) ...[
+            SizedBox(height: t.space.lg),
+            _WeightChart(weights: weights),
           ],
         ],
       ),

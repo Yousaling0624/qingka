@@ -35,7 +35,7 @@ class _DemoLine extends StatelessWidget {
             '演示健康数据 · 可在「我的」中关闭',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: t.text.nav.copyWith(color: t.textTertiary),
+            style: t.text.caption,
           ),
         ),
       ],
@@ -210,7 +210,7 @@ class _EnergyCard extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text('BMR ${bmr.round()}', style: t.text.caption),
+                  Text('基础代谢 ${bmr.round()}', style: t.text.caption),
                   SizedBox(height: t.space.xxxs),
                   Text('活动 ${activeCalories.round()}', style: t.text.caption),
                 ],
@@ -327,7 +327,7 @@ class _WeightHalfCard extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: t.text.caption.copyWith(
               color: change == null
-                  ? t.textTertiary
+                  ? t.textSecondary
                   : change <= 0
                   ? t.accentStrong
                   : t.warningStrong,
@@ -437,44 +437,6 @@ class _SevenDayHalfCard extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: t.text.caption,
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AiCaptureCard extends StatelessWidget {
-  const _AiCaptureCard({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    return BentoCard(
-      padding: EdgeInsets.all(t.space.lg),
-      onTap: onTap,
-      semanticLabel: 'AI 拍照识别',
-      child: Row(
-        children: [
-          _DataIcon(icon: Icons.auto_awesome_rounded, color: t.accent),
-          SizedBox(width: t.space.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('AI 拍照识别', style: t.text.bodyStrong),
-                SizedBox(height: t.space.xxxs),
-                Text(
-                  '拍下餐盘，自动估算热量和营养',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.text.caption,
-                ),
-              ],
-            ),
-          ),
-          Icon(Icons.chevron_right_rounded, size: 20, color: t.textTertiary),
         ],
       ),
     );

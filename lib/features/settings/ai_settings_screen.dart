@@ -6,11 +6,12 @@ import '../../core/models/models.dart';
 import '../../core/providers.dart';
 import '../../core/services/ai_service.dart';
 import '../../core/theme/app_tokens.dart';
-import '../../core/theme/glass.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_detail_scaffold.dart';
 import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
+
+enum _TestStatus { idle, testing, success, failure }
 
 class AiSettingsScreen extends ConsumerStatefulWidget {
   const AiSettingsScreen({super.key});
@@ -20,22 +21,27 @@ class AiSettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
+  static const _presetBaseUrl =
+      'https://dashscope.aliyuncs.com/compatible-mode/v1';
+  static const _presets = ['qwen3-vl-plus', 'qwen3-vl-flash'];
+  static const _customPreset = '__custom__';
+
   final _baseUrl = TextEditingController();
   final _model = TextEditingController();
   final _apiKey = TextEditingController();
-  final _dailyLimit = TextEditingController();
   bool _loaded = false;
   bool _enabled = true;
-  bool _obscure = true;
+  int _dailyLimit = AiConfig.defaults.dailyLimit;
   bool _saving = false;
   bool _testing = false;
+  _TestStatus _testStatus = _TestStatus.idle;
+  String _testError = '';
 
   @override
   void dispose() {
     _baseUrl.dispose();
     _model.dispose();
     _apiKey.dispose();
-    _dailyLimit.dispose();
     super.dispose();
   }
 
@@ -44,7 +50,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     _baseUrl.text = config.baseUrl;
     _model.text = config.model;
     _apiKey.text = config.apiKey;
-    _dailyLimit.text = config.dailyLimit.toString();
+    _dailyLimit = config.dailyLimit.clamp(1, 200).toInt();
     _enabled = config.enabled;
     _loaded = true;
   }
@@ -54,8 +60,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     model: _model.text.trim(),
     apiKey: _apiKey.text.trim(),
     enabled: _enabled,
-    dailyLimit:
-        int.tryParse(_dailyLimit.text.trim()) ?? AiConfig.defaults.dailyLimit,
+    dailyLimit: _dailyLimit,
   );
 
   bool _isHttpsUrl(String value) {
@@ -65,23 +70,74 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
         uri.host.isNotEmpty;
   }
 
+  String get _selectedPreset => _presets.contains(_model.text.trim())
+      ? _model.text.trim()
+      : _customPreset;
+
+  String _presetLabel(String value) =>
+      value == 'qwen3-vl-plus' ? 'Qwen3-VL-Plus' : 'Flash';
+
+  String get _statusLabel => switch (_testStatus) {
+    _TestStatus.idle => '未测试',
+    _TestStatus.testing => '测试中…',
+    _TestStatus.success => '连接成功',
+    _TestStatus.failure => '失败：$_testError',
+  };
+
+  Color _statusColor(AppTokens t) => switch (_testStatus) {
+    _TestStatus.success => t.accentStrong,
+    _TestStatus.failure => t.warningStrong,
+    _ => t.textSecondary,
+  };
+
+  void _markConfigChanged() {
+    if (_testStatus == _TestStatus.idle) return;
+    setState(() {
+      _testStatus = _TestStatus.idle;
+      _testError = '';
+    });
+  }
+
+  void _stepDailyLimit(int delta) {
+    final next = _dailyLimit + delta;
+    if (next < 1 || next > 200) return;
+    setState(() => _dailyLimit = next);
+  }
+
   Future<void> _test() async {
     if (_testing) return;
     final config = _currentConfig();
     if (config.baseUrl.isNotEmpty && !_isHttpsUrl(config.baseUrl)) {
+      setState(() {
+        _testStatus = _TestStatus.failure;
+        _testError = 'Base URL 必须使用 https://';
+      });
       showAppSnack(context, 'Base URL 必须使用 https://', error: true);
       return;
     }
-    setState(() => _testing = true);
+    setState(() {
+      _testing = true;
+      _testStatus = _TestStatus.testing;
+      _testError = '';
+    });
     try {
       await ref.read(aiServiceProvider).testConnection(_currentConfig());
       if (!mounted) return;
+      setState(() => _testStatus = _TestStatus.success);
       showAppSnack(context, '连接成功，配置可用');
     } on AiException catch (e) {
       if (!mounted) return;
+      setState(() {
+        _testStatus = _TestStatus.failure;
+        _testError = e.message;
+      });
       showAppSnack(context, e.message, error: true);
     } catch (e) {
       if (!mounted) return;
+      setState(() {
+        _testStatus = _TestStatus.failure;
+        _testError = '$e';
+      });
       showAppSnack(context, '连接失败：$e', error: true);
     } finally {
       if (mounted) setState(() => _testing = false);
@@ -120,31 +176,13 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     }
   }
 
-  void _applyPreset(String baseUrl, String model) {
+  void _applyPreset(String model) {
     setState(() {
-      _baseUrl.text = baseUrl;
+      _baseUrl.text = _presetBaseUrl;
       _model.text = model;
+      _testStatus = _TestStatus.idle;
+      _testError = '';
     });
-  }
-
-  /// Pinned action that keeps the spinner visible during test and save calls.
-  Widget _actionPill({
-    required String label,
-    required IconData icon,
-    required bool loading,
-    required VoidCallback action,
-    required PillButtonStyle style,
-    double height = 48,
-  }) {
-    return PillButton(
-      label: label,
-      icon: loading ? null : icon,
-      onPressed: loading ? null : action,
-      style: style,
-      height: height,
-      expand: true,
-      loading: loading,
-    );
   }
 
   @override
@@ -203,26 +241,42 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     return AppDetailScaffold(
       title: 'AI 识别',
       onBack: () => context.pop(),
-      bottomBar: Row(
+      bottomBar: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
-            child: _actionPill(
-              label: '测试配置',
-              icon: Icons.wifi_tethering_rounded,
-              loading: _testing,
-              action: _test,
-              style: PillButtonStyle.secondary,
-            ),
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: PillButton(
+                  label: '测试连接',
+                  style: PillButtonStyle.secondary,
+                  height: AppMetrics.primaryButtonHeight,
+                  loading: _testing,
+                  onPressed: _testing || _saving ? null : _test,
+                ),
+              ),
+              SizedBox(width: t.space.md),
+              Expanded(
+                flex: 2,
+                child: Text(
+                  _statusLabel,
+                  textAlign: TextAlign.right,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.text.caption.copyWith(color: _statusColor(t)),
+                ),
+              ),
+            ],
           ),
-          SizedBox(width: t.space.gap),
-          Expanded(
-            child: _actionPill(
-              label: '保存',
-              icon: Icons.check_rounded,
-              loading: _saving,
-              action: _save,
-              style: PillButtonStyle.primary,
-            ),
+          SizedBox(height: t.space.sm),
+          PillButton(
+            label: '保存',
+            style: PillButtonStyle.primary,
+            height: AppMetrics.primaryButtonHeight,
+            expand: true,
+            loading: _saving,
+            onPressed: _saving || _testing ? null : _save,
           ),
         ],
       ),
@@ -231,141 +285,362 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
           children: [
             SettingsTile(
               icon: Icons.auto_awesome_rounded,
+              iconColor: t.featureAi,
               title: '启用拍照识别',
-              subtitle: '没有 API Key 时会返回演示结果',
-              trailing: Switch(
+              subtitle: '未配置 Key 时使用演示结果',
+              trailing: FeatureSwitch(
                 value: _enabled,
-                onChanged: (value) => setState(() => _enabled = value),
+                color: t.featureAi,
+                onChanged: (value) => setState(() {
+                  _enabled = value;
+                  _testStatus = _TestStatus.idle;
+                  _testError = '';
+                }),
               ),
             ),
           ],
         ),
         SizedBox(height: t.space.lg),
-        const AppSectionTitle(title: '预设'),
-        Wrap(
-          spacing: t.space.sm,
-          runSpacing: t.space.sm,
-          children: [
-            GlassPill(
-              label: 'Qwen3-VL-Plus',
-              selected: _model.text == 'qwen3-vl-plus',
-              onTap: () => _applyPreset(
-                'https://dashscope.aliyuncs.com/compatible-mode/v1',
-                'qwen3-vl-plus',
-              ),
-            ),
-            GlassPill(
-              label: 'Qwen3-VL-Flash',
-              selected: _model.text == 'qwen3-vl-flash',
-              onTap: () => _applyPreset(
-                'https://dashscope.aliyuncs.com/compatible-mode/v1',
-                'qwen3-vl-flash',
-              ),
-            ),
-          ],
+        const AppSectionTitle(title: '模型'),
+        AppSegmentedControl<String>(
+          values: _presets,
+          selected: _selectedPreset,
+          labelOf: _presetLabel,
+          onChanged: _applyPreset,
         ),
         SizedBox(height: t.space.lg),
-        const AppSectionTitle(title: '连接配置'),
+        const AppSectionTitle(title: '连接'),
         AppCard(
+          padding: EdgeInsets.zero,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Base URL', style: t.text.caption),
-              SizedBox(height: t.space.xs),
-              Semantics(
+              _InlineEditRow(
                 label: 'Base URL',
-                child: TextField(
-                  controller: _baseUrl,
-                  keyboardType: TextInputType.url,
-                  decoration: const InputDecoration(
-                    hintText:
-                        'https://dashscope.aliyuncs.com/compatible-mode/v1',
-                  ),
-                ),
+                controller: _baseUrl,
+                hintText: _presetBaseUrl,
+                keyboardType: TextInputType.url,
+                onChanged: (_) => _markConfigChanged(),
               ),
-              SizedBox(height: t.space.md),
-              Text('模型名', style: t.text.caption),
-              SizedBox(height: t.space.xs),
-              Semantics(
+              _rowDivider(t),
+              _InlineEditRow(
                 label: '模型名',
-                child: TextField(
-                  controller: _model,
-                  decoration: const InputDecoration(hintText: 'qwen3-vl-plus'),
-                ),
+                controller: _model,
+                hintText: 'qwen3-vl-plus',
+                onChanged: (_) => _markConfigChanged(),
               ),
-              SizedBox(height: t.space.md),
-              Text('API Key', style: t.text.caption),
-              SizedBox(height: t.space.xs),
-              Semantics(
+              _rowDivider(t),
+              _InlineEditRow(
                 label: 'API Key',
-                child: TextField(
-                  controller: _apiKey,
-                  obscureText: _obscure,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  decoration: InputDecoration(
-                    hintText: 'sk-...',
-                    suffixIcon: IconButton(
-                      onPressed: () => setState(() => _obscure = !_obscure),
-                      icon: Icon(
-                        _obscure
-                            ? Icons.visibility_off_rounded
-                            : Icons.visibility_rounded,
-                        size: 19,
+                controller: _apiKey,
+                hintText: 'sk-...',
+                masked: true,
+                onChanged: (_) => _markConfigChanged(),
+              ),
+              _rowDivider(t),
+              SettingsValueRow(
+                label: '每日上限',
+                value: '$_dailyLimit',
+                showChevron: false,
+                valueWidget: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    _StepperButton(
+                      icon: Icons.remove_rounded,
+                      label: '减少每日上限',
+                      onTap: _dailyLimit > 1 ? () => _stepDailyLimit(-1) : null,
+                    ),
+                    Padding(
+                      padding: EdgeInsets.symmetric(horizontal: t.space.sm),
+                      child: Text(
+                        '$_dailyLimit',
+                        style: t.text.body.copyWith(color: t.textPrimary),
                       ),
                     ),
-                  ),
-                ),
-              ),
-              SizedBox(height: t.space.md),
-              Text('每日识别次数上限', style: t.text.caption),
-              SizedBox(height: t.space.xs),
-              Semantics(
-                label: '每日识别次数上限',
-                child: TextField(
-                  controller: _dailyLimit,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(suffixText: '次'),
+                    _StepperButton(
+                      icon: Icons.add_rounded,
+                      label: '增加每日上限',
+                      onTap: _dailyLimit < 200
+                          ? () => _stepDailyLimit(1)
+                          : null,
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
         ),
-        SizedBox(height: t.space.lg),
-        Container(
-          padding: EdgeInsets.all(t.space.lg),
-          decoration: BoxDecoration(
-            color: t.cardMuted,
-            borderRadius: BorderRadius.circular(t.radii.small),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    Icons.lock_outline_rounded,
-                    size: 18,
-                    color: t.accentStrong,
-                  ),
-                  SizedBox(width: t.space.sm),
-                  Expanded(
-                    child: Text(
-                      'Key 存在系统安全存储，不写入备份文件',
-                      style: t.text.captionStrong,
-                    ),
-                  ),
-                ],
-              ),
-              SizedBox(height: t.space.sm),
-              Text(
-                '支持任意 OpenAI 兼容的视觉模型接口（DashScope、豆包、OpenAI、Gemini 兼容网关等）。Qwen3-VL-Plus 官方价约 ¥4/千张图片，以实际账单为准；每日次数限制可防止误用。',
-                style: t.text.caption.copyWith(height: 1.6),
-              ),
-            ],
-          ),
+        SizedBox(height: t.space.md),
+        const InlineNotice(
+          message: '仅保存在本机，不会写入备份',
+          icon: Icons.lock_outline_rounded,
         ),
       ],
+    );
+  }
+}
+
+Widget _rowDivider(AppTokens t) => Container(
+  height: t.space.hairline,
+  margin: EdgeInsets.symmetric(horizontal: t.space.lg),
+  color: t.divider,
+);
+
+/// Label/value row that turns into an inline text field on tap. The field
+/// edits the page controller directly, so the parent always holds the latest
+/// value; focus loss or the trailing check ends the edit.
+class _InlineEditRow extends StatefulWidget {
+  const _InlineEditRow({
+    required this.label,
+    required this.controller,
+    this.hintText,
+    this.keyboardType,
+    this.masked = false,
+    this.onChanged,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final String? hintText;
+  final TextInputType? keyboardType;
+  final bool masked;
+  final ValueChanged<String>? onChanged;
+
+  @override
+  State<_InlineEditRow> createState() => _InlineEditRowState();
+}
+
+class _InlineEditRowState extends State<_InlineEditRow> {
+  final FocusNode _focusNode = FocusNode();
+  bool _editing = false;
+  bool _revealed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(_handleFocusChange);
+  }
+
+  @override
+  void dispose() {
+    _focusNode
+      ..removeListener(_handleFocusChange)
+      ..dispose();
+    super.dispose();
+  }
+
+  void _handleFocusChange() {
+    if (_focusNode.hasFocus || !_editing) return;
+    // Defer so moving focus to another row does not fight that row's rebuild.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _focusNode.hasFocus || !_editing) return;
+      setState(() => _editing = false);
+    });
+  }
+
+  void _startEditing() {
+    if (_editing) return;
+    setState(() => _editing = true);
+  }
+
+  void _finishEditing() {
+    _focusNode.unfocus();
+    if (!mounted || !_editing) return;
+    setState(() => _editing = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return _editing ? _buildEditor(t) : _buildValue(t);
+  }
+
+  Widget _buildValue(AppTokens t) {
+    final value = widget.controller.text;
+    final empty = value.trim().isEmpty;
+    final display = widget.masked
+        ? (empty ? '未填写' : (_revealed ? value : '••••••'))
+        : (empty ? (widget.hintText ?? '') : value);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _startEditing,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: AppMetrics.inputRowHeight),
+        padding: EdgeInsets.symmetric(
+          horizontal: t.space.lg,
+          vertical: t.space.xs,
+        ),
+        child: Row(
+          children: [
+            Text(widget.label, style: t.text.caption),
+            SizedBox(width: t.space.md),
+            Expanded(
+              child: Text(
+                display,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+                style: t.text.body.copyWith(
+                  color: empty ? t.textSecondary : t.textPrimary,
+                ),
+              ),
+            ),
+            if (widget.masked) ...[
+              SizedBox(width: t.space.xs),
+              _RowIconButton(
+                icon: _revealed
+                    ? Icons.visibility_rounded
+                    : Icons.visibility_off_rounded,
+                label: _revealed ? '隐藏 API Key' : '显示 API Key',
+                onTap: () => setState(() => _revealed = !_revealed),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEditor(AppTokens t) {
+    return Container(
+      constraints: const BoxConstraints(minHeight: AppMetrics.inputRowHeight),
+      padding: EdgeInsets.symmetric(
+        horizontal: t.space.lg,
+        vertical: t.space.xs,
+      ),
+      child: TextFieldTapRegion(
+        child: Row(
+          children: [
+            Text(widget.label, style: t.text.caption),
+            SizedBox(width: t.space.md),
+            Expanded(
+              child: TextField(
+                controller: widget.controller,
+                focusNode: _focusNode,
+                autofocus: true,
+                obscureText: widget.masked && !_revealed,
+                keyboardType: widget.keyboardType,
+                autocorrect: false,
+                enableSuggestions: false,
+                textInputAction: TextInputAction.done,
+                textAlign: TextAlign.right,
+                style: t.text.body.copyWith(color: t.textPrimary),
+                cursorColor: t.accentStrong,
+                decoration: InputDecoration(
+                  isDense: true,
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  disabledBorder: InputBorder.none,
+                  contentPadding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minHeight: 0),
+                  hintText: widget.hintText,
+                  hintStyle: t.text.body.copyWith(color: t.textTertiary),
+                ),
+                onChanged: widget.onChanged,
+                onSubmitted: (_) => _finishEditing(),
+                onTapOutside: (_) => _finishEditing(),
+              ),
+            ),
+            if (widget.masked) ...[
+              SizedBox(width: t.space.xs),
+              _RowIconButton(
+                icon: _revealed
+                    ? Icons.visibility_rounded
+                    : Icons.visibility_off_rounded,
+                label: _revealed ? '隐藏 API Key' : '显示 API Key',
+                onTap: () => setState(() => _revealed = !_revealed),
+              ),
+            ],
+            SizedBox(width: t.space.xxs),
+            _RowIconButton(
+              icon: Icons.check_rounded,
+              label: '完成编辑',
+              color: t.accentStrong,
+              onTap: _finishEditing,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RowIconButton extends StatelessWidget {
+  const _RowIconButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: PressableScale(
+        onTap: onTap,
+        child: SizedBox(
+          width: AppSpacing.s40,
+          height: AppSpacing.s40,
+          child: Icon(
+            icon,
+            size: AppSpacing.s18,
+            color: color ?? t.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StepperButton extends StatelessWidget {
+  const _StepperButton({required this.icon, required this.label, this.onTap});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final enabled = onTap != null;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: label,
+      excludeSemantics: true,
+      child: PressableScale(
+        onTap: onTap,
+        child: SizedBox(
+          width: AppSpacing.s40,
+          height: AppSpacing.s40,
+          child: Center(
+            child: Container(
+              width: AppSpacing.s32,
+              height: AppSpacing.s32,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: t.cardMuted,
+                borderRadius: BorderRadius.circular(t.radii.iconTile),
+              ),
+              child: Icon(
+                icon,
+                size: AppSpacing.s18,
+                color: enabled ? t.textPrimary : t.textTertiary,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
