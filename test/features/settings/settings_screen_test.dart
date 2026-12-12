@@ -45,15 +45,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('外观'), findsOneWidget);
-    expect(find.text('外观模式'), findsOneWidget);
-    expect(find.text('跟随系统'), findsOneWidget);
+    expect(find.text('主题'), findsOneWidget);
+    expect(find.text('跟随系统'), findsWidgets);
     expect(find.text('强调色'), findsOneWidget);
     expect(find.byTooltip('水鸭青'), findsOneWidget);
+    expect(find.text('关闭底栏模糊'), findsOneWidget);
 
     // Switch appearance mode; the selector keeps a single label per option.
     await tester.tap(find.text('深色'));
     await tester.pumpAndSettle();
-    expect(find.text('深色'), findsOneWidget);
+    expect(find.text('深色'), findsNWidgets(2));
 
     // Switch to the fog-blue preset and confirm the selection is reflected.
     await tester.tap(find.byTooltip('雾蓝'));

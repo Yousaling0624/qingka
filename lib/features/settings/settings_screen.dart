@@ -8,8 +8,10 @@ import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
 import '../../core/widgets/accent_picker.dart';
 import '../../core/widgets/app_card.dart';
-import '../../core/widgets/common.dart';
+import '../../core/widgets/app_page_scaffold.dart';
 import '../../core/widgets/app_tag.dart';
+import '../../core/widgets/bento.dart';
+import '../../core/widgets/common.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -25,15 +27,12 @@ class SettingsScreen extends ConsumerWidget {
     final demo = settings[SettingsKeys.demoHealth] != 'false';
     final reduce = settings[SettingsKeys.reduceGlass] == 'true';
 
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: pagePaddingFor(context),
+    return AppPageScaffold(
+      title: '我的',
+      subtitle: '本地优先 · 数据默认只在这台手机上',
       children: [
-        Text('我的', style: t.text.pageTitle),
-        SizedBox(height: t.space.xxs),
-        Text('本地优先 · 数据默认只在这台手机上', style: t.text.caption),
-        SizedBox(height: t.space.md),
-        AppCard(
+        BentoCard(
+          color: t.accentSoft,
           child: Row(
             children: [
               Container(
@@ -41,7 +40,7 @@ class SettingsScreen extends ConsumerWidget {
                 height: 56,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: t.accentSoft,
+                  color: t.card,
                   shape: BoxShape.circle,
                 ),
                 child: Text(
@@ -54,13 +53,15 @@ class SettingsScreen extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('轻卡用户', style: t.text.cardTitle),
+                    Text('轻卡用户', style: t.text.section),
                     SizedBox(height: t.space.xxxs),
                     Text(
                       profile == null
                           ? '完善资料后开始记录'
                           : '目标 ${profile.goalWeightKg.toStringAsFixed(1)} kg · '
                                 '每周 ${profile.weeklyRateKg.abs().toStringAsFixed(2)} kg',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: t.text.caption,
                     ),
                   ],
@@ -69,21 +70,21 @@ class SettingsScreen extends ConsumerWidget {
               SizedBox(width: t.space.sm),
               AppIconButton(
                 icon: Icons.edit_rounded,
-                size: 38,
+                size: 36,
                 iconSize: 18,
-                filled: true,
                 tooltip: '编辑资料',
                 onTap: () => context.push('/settings/profile'),
               ),
             ],
           ),
         ),
-        SizedBox(height: t.space.lg),
-        const SectionHeader(title: '目标'),
+        SizedBox(height: t.space.xxl),
+        const AppSectionTitle(title: '目标'),
         SettingsGroup(
           children: [
             SettingsTile(
               icon: Icons.flag_rounded,
+              iconColor: t.accentStrong,
               title: '每日目标',
               subtitle: targets == null
                   ? '还没有设置'
@@ -93,12 +94,13 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ],
         ),
-        SizedBox(height: t.space.lg),
-        const SectionHeader(title: '记录与数据'),
+        SizedBox(height: t.space.xxl),
+        const AppSectionTitle(title: '记录与数据'),
         SettingsGroup(
           children: [
             SettingsTile(
               icon: Icons.auto_awesome_rounded,
+              iconColor: t.fat,
               title: 'AI 识别',
               subtitle: aiConfig.hasKey
                   ? '已配置 · ${aiConfig.model}'
@@ -107,12 +109,14 @@ class SettingsScreen extends ConsumerWidget {
             ),
             SettingsTile(
               icon: Icons.watch_rounded,
+              iconColor: t.protein,
               title: '健康数据',
               subtitle: demo ? '演示数据' : 'Health Connect',
               onTap: () => context.push('/settings/health'),
             ),
             SettingsTile(
               icon: Icons.timelapse_rounded,
+              iconColor: t.fasting,
               title: '轻断食',
               subtitle: plan.enabled
                   ? '${plan.protocol} · ${formatHour(plan.startHour)}–'
@@ -122,23 +126,25 @@ class SettingsScreen extends ConsumerWidget {
             ),
             SettingsTile(
               icon: Icons.backup_rounded,
+              iconColor: t.carbs,
               title: '备份与恢复',
               subtitle: '导出 JSON 文件，或从备份导入',
               onTap: () => context.push('/settings/backup'),
             ),
           ],
         ),
-        SizedBox(height: t.space.lg),
-        const SectionHeader(title: '外观'),
+        SizedBox(height: t.space.xxl),
+        const AppSectionTitle(title: '外观'),
         const _AppearanceCard(),
-        SizedBox(height: t.space.lg),
-        const SectionHeader(title: '通用'),
+        SizedBox(height: t.space.xxl),
+        const AppSectionTitle(title: '通用'),
         SettingsGroup(
           children: [
             SettingsTile(
               icon: Icons.blur_on_rounded,
-              title: '降低透明效果',
-              subtitle: '关闭导航栏模糊，提升低端机流畅度',
+              iconColor: t.accentStrong,
+              title: '关闭底栏模糊',
+              subtitle: '底栏改为不透明，提升低端机流畅度',
               trailing: Switch(
                 value: reduce,
                 onChanged: (value) async {
@@ -151,6 +157,7 @@ class SettingsScreen extends ConsumerWidget {
             ),
             SettingsTile(
               icon: Icons.notifications_none_rounded,
+              iconColor: t.textSecondary,
               title: '提醒',
               subtitle: '喝水、吃饭和断食窗口提醒',
               trailing: AppTag(
@@ -161,26 +168,26 @@ class SettingsScreen extends ConsumerWidget {
             ),
             SettingsTile(
               icon: Icons.info_outline_rounded,
+              iconColor: t.textSecondary,
               title: '关于轻卡',
               subtitle: 'v1.0.0 · 本地优先',
               onTap: () => _showAbout(context),
             ),
             SettingsTile(
               icon: Icons.delete_sweep_rounded,
+              iconColor: t.warningStrong,
               title: '清空本机数据',
               subtitle: '删除记录、目标与设置，重新开始',
-              iconColor: t.warningStrong,
               onTap: () => _clearData(context, ref),
             ),
           ],
         ),
-        SizedBox(height: t.space.xl),
+        SizedBox(height: t.space.xxl),
         Text(
           '食物数据来自自建中餐库与公开许可来源\n健康数据优先读取 Health Connect',
           textAlign: TextAlign.center,
           style: t.text.caption.copyWith(height: 1.6),
         ),
-        SizedBox(height: t.space.sm),
       ],
     );
   }
@@ -195,6 +202,7 @@ class SettingsScreen extends ConsumerWidget {
             Container(
               width: 38,
               height: 38,
+              alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: t.accentSoft,
                 shape: BoxShape.circle,
@@ -289,19 +297,28 @@ class _AppearanceCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = context.tokens;
     final prefs = ref.watch(uiPreferencesProvider);
-    return AppCard(
+    final labels = {for (final (mode, label) in _modes) mode: label};
+    return BentoCard(
+      padding: EdgeInsets.all(t.space.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('外观模式', style: t.text.bodyStrong),
-          SizedBox(height: t.space.sm),
-          _ThemeModeSelector(
+          Row(
+            children: [
+              Expanded(child: Text('主题', style: t.text.bodyStrong)),
+              Text(labels[prefs.themeMode] ?? '', style: t.text.caption),
+            ],
+          ),
+          SizedBox(height: t.space.md),
+          AppSegmentedControl<ThemeMode>(
+            values: _modes.map((entry) => entry.$1).toList(),
             selected: prefs.themeMode,
-            onSelect: (mode) =>
+            labelOf: (mode) => labels[mode] ?? '',
+            onChanged: (mode) =>
                 ref.read(uiPreferencesProvider.notifier).setThemeMode(mode),
           ),
           SizedBox(height: t.space.lg),
-          Divider(height: 1, color: t.divider),
+          Container(height: t.space.hairline, color: t.divider),
           SizedBox(height: t.space.lg),
           Row(
             children: [
@@ -312,59 +329,6 @@ class _AppearanceCard extends ConsumerWidget {
           ),
           SizedBox(height: t.space.md),
           const AccentPicker(),
-        ],
-      ),
-    );
-  }
-}
-
-class _ThemeModeSelector extends StatelessWidget {
-  const _ThemeModeSelector({required this.selected, required this.onSelect});
-
-  final ThemeMode selected;
-  final ValueChanged<ThemeMode> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    return Container(
-      height: 40,
-      padding: EdgeInsets.all(t.space.xxxs),
-      decoration: BoxDecoration(
-        color: t.cardMuted,
-        borderRadius: BorderRadius.circular(t.radii.pill),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (mode, label) in _AppearanceCard._modes)
-            Expanded(
-              child: PressableScale(
-                onTap: () => onSelect(mode),
-                scale: 0.96,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  curve: Curves.easeOut,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: mode == selected ? t.card : Colors.transparent,
-                    borderRadius: BorderRadius.circular(t.radii.pill),
-                    boxShadow: mode == selected ? t.shadows.soft : null,
-                  ),
-                  child: Text(
-                    label,
-                    style: t.text.captionStrong.copyWith(
-                      color: mode == selected
-                          ? t.accentStrong
-                          : t.textSecondary,
-                      fontWeight: mode == selected
-                          ? FontWeight.w600
-                          : FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ),
-            ),
         ],
       ),
     );
