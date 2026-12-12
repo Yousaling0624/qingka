@@ -47,13 +47,16 @@ dart format .
 ## 4. 主题与设计规范
 
 - 颜色、字号、间距、圆角必须来自主题 token 或公共组件：
-  - 颜色：`AppColors`、`Theme.of(context).colorScheme`
+  - 颜色/字号/间距/圆角：`context.tokens`（`AppTokens`，见 `lib/core/theme/app_tokens.dart`）
   - 主题与输入框/按钮样式：`AppTheme`
-  - 玻璃组件：`lib/core/theme/glass.dart`
-  - 公共组件与页面间距：`lib/core/widgets/common.dart`（`pagePadding`）
+  - 动效时长与曲线：`AppMotion`
+  - Bento 卡片与通用控件：`lib/core/widgets/bento.dart`
+  - 浮动底栏与实色弹层：`lib/core/theme/glass.dart`
+  - 根页面框架：`lib/core/widgets/app_page_scaffold.dart`；旧页面仍可用 `pagePaddingFor`
 - 新增代码禁止硬编码 `Color(0x...)`、魔法字号和魔法圆角。
 - 存量页面仍有字面量，属于已知债务；只在改到的范围内逐步收敛，不做无关全量替换。
-- 深色优先，跟随系统主题的能力目前未启用（`themeMode` 固定深色）。
+- 浅色与深色主题都必须可用，跟随系统为默认；强调色通过 `AccentPalette` 派生，页面不得直接写死强调色。
+- 只有浮动底栏使用背景模糊，卡片与弹层保持实色。
 
 ## 5. 测试准则
 
