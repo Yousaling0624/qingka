@@ -165,7 +165,8 @@ class AppTokens extends ThemeExtension<AppTokens> {
       textSecondary: secondary,
       textTertiary: tertiary,
       divider: const Color(0xFF2C2C2E),
-      accent: brighten(palette.accent, 0.08),
+      // AccentPalette already lifts the seed by 8% for dark surfaces.
+      accent: palette.accent,
       accentStrong: palette.accentStrong,
       accentSoft: palette.accentSoft,
       onAccent: palette.onAccent,
