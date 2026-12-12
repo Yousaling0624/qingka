@@ -211,16 +211,19 @@ class SettingsGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return AppCard(
-      padding: EdgeInsets.symmetric(
-        horizontal: t.space.xxs,
-        vertical: t.space.xxs,
-      ),
+      padding: EdgeInsets.zero,
       child: Column(
         children: [
           for (var i = 0; i < children.length; i++) ...[
             children[i],
             if (i != children.length - 1)
-              Divider(height: 1, indent: 56, color: t.divider),
+              Container(
+                height: t.space.hairline,
+                margin: const EdgeInsets.only(
+                  left: AppMetrics.dividerIndent,
+                ),
+                color: t.divider,
+              ),
           ],
         ],
       ),
@@ -250,54 +253,66 @@ class SettingsTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final accent = iconColor ?? t.accentStrong;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(t.radii.small),
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: t.space.sm,
-          vertical: t.space.md,
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: Color.alphaBlend(accent.withValues(alpha: 0.12), t.card),
-                borderRadius: BorderRadius.circular(t.radii.small),
-              ),
-              child: Icon(icon, size: 19, color: accent),
+    final fill = AccentPalette.ensureContrast(accent, Colors.white, 3);
+    final row = Container(
+      constraints: const BoxConstraints(minHeight: AppMetrics.settingRowHeight),
+      padding: EdgeInsets.symmetric(
+        horizontal: t.space.lg,
+        vertical: t.space.sm,
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: AppMetrics.iconTileSize,
+            height: AppMetrics.iconTileSize,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: fill,
+              borderRadius: BorderRadius.circular(t.radii.iconTile),
             ),
-            SizedBox(width: t.space.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: t.text.bodyStrong),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle!,
-                      style: t.text.caption,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ],
-              ),
+            child: Icon(
+              icon,
+              size: AppMetrics.iconGlyphSize,
+              color: Colors.white,
             ),
-            SizedBox(width: t.space.sm),
-            trailing ??
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 20,
-                  color: t.textTertiary,
+          ),
+          SizedBox(width: t.space.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.text.bodyStrong,
                 ),
-          ],
-        ),
+                if (subtitle != null) ...[
+                  SizedBox(height: t.space.xxxs),
+                  Text(
+                    subtitle!,
+                    style: t.text.caption,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          SizedBox(width: t.space.sm),
+          trailing ??
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: t.textTertiary,
+              ),
+        ],
       ),
     );
+
+    if (onTap == null) return row;
+    return PressableScale(onTap: onTap, child: row);
   }
 }
 
