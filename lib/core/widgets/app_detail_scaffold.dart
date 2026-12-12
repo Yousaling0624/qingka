@@ -11,6 +11,11 @@ import 'app_card.dart';
 /// centred title instead of the large collapsing title used by root tabs. The
 /// body is one scroll view with the shared page padding; an optional
 /// [bottomBar] pins the primary action above the gesture inset.
+///
+/// Pass [slivers] instead of [children] when the body needs lazy rendering
+/// (for example a long result list). Slivers receive the shared horizontal
+/// padding from this scaffold and are responsible for their own vertical
+/// spacing; the bottom page inset is appended automatically.
 class AppDetailScaffold extends StatelessWidget {
   const AppDetailScaffold({
     super.key,
@@ -18,6 +23,7 @@ class AppDetailScaffold extends StatelessWidget {
     this.subtitle,
     this.actions = const [],
     this.children = const [],
+    this.slivers,
     this.bottomBar,
     this.onRefresh,
     this.onBack,
@@ -28,6 +34,7 @@ class AppDetailScaffold extends StatelessWidget {
   final String? subtitle;
   final List<Widget> actions;
   final List<Widget> children;
+  final List<Widget>? slivers;
   final Widget? bottomBar;
   final Future<void> Function()? onRefresh;
   final VoidCallback? onBack;
@@ -39,9 +46,28 @@ class AppDetailScaffold extends StatelessWidget {
     final media = MediaQuery.of(context);
     final horizontal = horizontalPadding ? t.space.page : 0.0;
 
-    Widget scrollView = CustomScrollView(
-      physics: AppMotion.scrollPhysics(context),
-      slivers: [
+    final bodySlivers = slivers;
+    final List<Widget> scrollSlivers;
+    if (bodySlivers != null) {
+      scrollSlivers = [
+        for (var i = 0; i < bodySlivers.length; i++)
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              horizontal,
+              i == 0 ? t.space.sm : 0,
+              horizontal,
+              0,
+            ),
+            sliver: bodySlivers[i],
+          ),
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: AppMetrics.pageBottomGap + media.padding.bottom,
+          ),
+        ),
+      ];
+    } else {
+      scrollSlivers = [
         SliverPadding(
           padding: EdgeInsets.fromLTRB(
             horizontal,
@@ -51,7 +77,12 @@ class AppDetailScaffold extends StatelessWidget {
           ),
           sliver: SliverList(delegate: SliverChildListDelegate(children)),
         ),
-      ],
+      ];
+    }
+
+    Widget scrollView = CustomScrollView(
+      physics: AppMotion.scrollPhysics(context),
+      slivers: scrollSlivers,
     );
 
     final refresh = onRefresh;
@@ -88,7 +119,7 @@ class AppDetailScaffold extends StatelessWidget {
                       horizontal,
                       t.space.sm,
                       horizontal,
-                      t.space.md,
+                      t.space.xxl,
                     ),
                     child: actionBar,
                   ),
