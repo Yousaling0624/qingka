@@ -8,12 +8,15 @@ import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/dates.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_page_scaffold.dart';
+import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
-import '../../core/widgets/week_strip.dart';
 
 part 'widgets/log_widgets.dart';
 
 const _mealOrder = ['breakfast', 'lunch', 'dinner', 'snack'];
+
+enum _EntryAction { edit, delete }
 
 class LogScreen extends ConsumerWidget {
   const LogScreen({super.key});
@@ -33,93 +36,59 @@ class LogScreen extends ConsumerWidget {
         : totals.calories / targets.calories;
     final accent = remaining >= 0 ? t.accent : t.warning;
 
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: pagePaddingFor(context),
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('记录', style: t.text.pageTitle),
-                  SizedBox(height: t.space.xxs),
-                  Text(
-                    isToday ? '今天吃了什么？' : formatDateCn(selectedDay),
-                    style: t.text.caption,
-                  ),
-                ],
-              ),
-            ),
-            AppIconButton(
-              icon: Icons.calendar_month_rounded,
-              tooltip: '选择日期',
-              filled: true,
-              onTap: () => _pickDate(context, ref, selectedDay),
-            ),
-          ],
+    return AppPageScaffold(
+      title: '记录',
+      subtitle: isToday
+          ? '今天 · ${formatDateCn(selectedDay)}'
+          : formatDateCn(selectedDay),
+      actions: [
+        AppIconButton(
+          icon: Icons.calendar_month_rounded,
+          tooltip: '选择日期',
+          filled: true,
+          onTap: () => _pickDate(context, ref, selectedDay),
         ),
-        SizedBox(height: t.space.md),
-        WeekStrip(
+      ],
+      children: [
+        _WeekPager(
           selectedDay: selectedDay,
           onSelect: (day) => ref.read(selectedDayProvider.notifier).select(day),
         ),
         SizedBox(height: t.space.md),
-        AppCard(
+        _SummaryCard(
+          intake: totals.calories,
+          targetCalories: targets?.calories,
+          remaining: remaining,
+          progress: progress,
+          accent: accent,
+        ),
+        SizedBox(height: t.space.gap),
+        GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onHorizontalDragEnd: (details) =>
+              _shiftSelectedDay(ref, selectedDay, details),
           child: Column(
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: StatColumn(
-                      label: '摄入',
-                      value: '${totals.calories.round()}',
-                      unit: 'kcal',
-                    ),
+              for (var i = 0; i < _mealOrder.length; i++) ...[
+                if (i > 0) SizedBox(height: t.space.gap),
+                _MealCard(
+                  mealType: _mealOrder[i],
+                  entries: entries
+                      .where((entry) => entry.mealType == _mealOrder[i])
+                      .toList(),
+                  onAdd: () => _addFood(context, selectedDay, _mealOrder[i]),
+                  onEdit: (entry) => showAppSheet<void>(
+                    context,
+                    _EditEntrySheet(entry: entry),
                   ),
-                  _StatDivider(color: t.divider),
-                  Expanded(
-                    child: StatColumn(
-                      label: '目标',
-                      value: targets == null ? '暂无' : '${targets.calories}',
-                      unit: targets == null ? null : 'kcal',
-                    ),
-                  ),
-                  _StatDivider(color: t.divider),
-                  Expanded(
-                    child: StatColumn(
-                      label: remaining >= 0 ? '剩余' : '超出',
-                      value: targets == null
-                          ? '暂无'
-                          : '${remaining.abs().round()}',
-                      unit: targets == null ? null : 'kcal',
-                      color: targets == null
-                          ? t.textSecondary
-                          : remaining >= 0
-                          ? t.accentStrong
-                          : t.warningStrong,
-                    ),
-                  ),
-                ],
-              ),
-              SizedBox(height: t.space.md),
-              ProgressBar(value: progress, color: accent, height: 4),
+                  onLongPress: (entry) =>
+                      _showEntryActions(context, ref, entry),
+                  onDelete: (entry) => _deleteEntry(context, ref, entry),
+                ),
+              ],
             ],
           ),
         ),
-        SizedBox(height: t.space.gap),
-        for (final meal in _mealOrder) ...[
-          _MealCard(
-            mealType: meal,
-            entries: entries.where((entry) => entry.mealType == meal).toList(),
-            onAdd: () => _addFood(context, selectedDay, meal),
-            onEdit: (entry) =>
-                showAppSheet<void>(context, _EditEntrySheet(entry: entry)),
-            onDelete: (entry) => _deleteEntry(context, ref, entry),
-          ),
-          SizedBox(height: t.space.gap),
-        ],
       ],
     );
   }
@@ -138,6 +107,40 @@ class LogScreen extends ConsumerWidget {
     );
     if (picked != null) {
       ref.read(selectedDayProvider.notifier).select(picked);
+    }
+  }
+
+  /// Horizontal flicks over the meal list step one day back/forward. Vertical
+  /// drags are left to the page scroll view, and horizontal drags that start on
+  /// a food row are claimed by its [Dismissible].
+  void _shiftSelectedDay(
+    WidgetRef ref,
+    DateTime selectedDay,
+    DragEndDetails details,
+  ) {
+    final velocity = details.primaryVelocity ?? 0;
+    if (velocity.abs() < 240) return;
+    final delta = velocity > 0 ? -1 : 1;
+    ref
+        .read(selectedDayProvider.notifier)
+        .select(selectedDay.add(Duration(days: delta)));
+  }
+
+  Future<void> _showEntryActions(
+    BuildContext context,
+    WidgetRef ref,
+    MealEntry entry,
+  ) async {
+    final action = await showAppSheet<_EntryAction>(
+      context,
+      _EntryActionsSheet(entry: entry),
+    );
+    if (action == null || !context.mounted) return;
+    switch (action) {
+      case _EntryAction.edit:
+        await showAppSheet<void>(context, _EditEntrySheet(entry: entry));
+      case _EntryAction.delete:
+        await _deleteEntry(context, ref, entry);
     }
   }
 
