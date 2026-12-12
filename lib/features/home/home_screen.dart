@@ -115,69 +115,82 @@ class HomeScreen extends ConsumerWidget {
       },
       children: [
         if (demoHealth) ...[const _DemoLine(), SizedBox(height: t.space.gap)],
-        _EnergyCard(
-          intake: totals.calories,
-          remaining: remaining,
-          targetCalories: targetCalories,
-          burn: burn,
-          bmr: bmr,
-          activeCalories: health.activeCalories,
-          targets: targets,
-          totals: totals,
-          onSetTarget: () => context.push('/settings/targets'),
-        ),
-        SizedBox(height: t.space.gap),
-        SizedBox(
-          height: AppMetrics.halfCardHeight,
-          child: Row(
-            children: [
-              Expanded(
-                child: _FastingHalfCard(
-                  plan: plan,
-                  status: fasting,
-                  now: now,
-                  onTap: () => context.push('/settings/fasting'),
-                ),
-              ),
-              SizedBox(width: t.space.gap),
-              Expanded(
-                child: _WeightHalfCard(
-                  weights: weights,
-                  fallbackWeight: profile.weightKg,
-                  onTap: addWeight,
-                ),
-              ),
-            ],
+        StaggeredEntrance(
+          index: 0,
+          child: _EnergyCard(
+            intake: totals.calories,
+            remaining: remaining,
+            targetCalories: targetCalories,
+            burn: burn,
+            bmr: bmr,
+            activeCalories: health.activeCalories,
+            targets: targets,
+            totals: totals,
+            onSetTarget: () => context.push('/settings/targets'),
           ),
         ),
         SizedBox(height: t.space.gap),
-        SizedBox(
-          height: AppMetrics.halfCardHeight,
-          child: Row(
-            children: [
-              Expanded(
-                child: _TodayHalfCard(
-                  entryCount: entries.length,
-                  calories: totals.calories,
-                  onTap: onOpenLog,
+        StaggeredEntrance(
+          index: 1,
+          child: SizedBox(
+            height: AppMetrics.halfCardHeight,
+            child: Row(
+              children: [
+                Expanded(
+                  child: _FastingHalfCard(
+                    plan: plan,
+                    status: fasting,
+                    now: now,
+                    onTap: () => context.push('/settings/fasting'),
+                  ),
                 ),
-              ),
-              SizedBox(width: t.space.gap),
-              Expanded(
-                child: _SevenDayHalfCard(
-                  summaries: summaries,
-                  deficit: deficit,
+                SizedBox(width: t.space.gap),
+                Expanded(
+                  child: _WeightHalfCard(
+                    weights: weights,
+                    fallbackWeight: profile.weightKg,
+                    onTap: addWeight,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
+          ),
+        ),
+        SizedBox(height: t.space.gap),
+        StaggeredEntrance(
+          index: 2,
+          child: SizedBox(
+            height: AppMetrics.halfCardHeight,
+            child: Row(
+              children: [
+                Expanded(
+                  child: _TodayHalfCard(
+                    entryCount: entries.length,
+                    calories: totals.calories,
+                    onTap: onOpenLog,
+                  ),
+                ),
+                SizedBox(width: t.space.gap),
+                Expanded(
+                  child: _SevenDayHalfCard(
+                    summaries: summaries,
+                    deficit: deficit,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
         SizedBox(height: t.space.xxl),
-        const RecommendationCard(),
+        const StaggeredEntrance(index: 3, child: RecommendationCard()),
         SizedBox(height: t.space.xxl),
-        _AiCaptureCard(
-          onTap: () => context.push(
-            '/photo?meal=$meal&day=${Uri.encodeComponent(startOfDay(now).toIso8601String())}',
+        StaggeredEntrance(
+          index: 4,
+          child: _AiCaptureCard(
+            onTap: () => context.push(
+              '/photo?meal=$meal'
+              '&day=${Uri.encodeComponent(startOfDay(now).toIso8601String())}',
+            ),
           ),
         ),
       ],
