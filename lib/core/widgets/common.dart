@@ -9,15 +9,20 @@ import 'macro_bar.dart';
 export 'empty_state.dart';
 
 /// Bottom inset for scrollable root tabs. Keeps content clear of the floating
-/// navigation (78dp), the system safe area and a 16dp breathing gap.
+/// navigation (64dp), its 8dp gap, the system safe area and a 24dp breathing
+/// gap. Top padding clears the status bar for screens not using
+/// `AppPageScaffold`.
 EdgeInsets pagePaddingFor(BuildContext context) {
+  final safeBottom = MediaQuery.paddingOf(context).bottom;
+  final safeTop = MediaQuery.paddingOf(context).top;
   return EdgeInsets.fromLTRB(
     AppSpacing.s16,
-    AppSpacing.s8,
+    safeTop + AppSpacing.s8,
     AppSpacing.s16,
     AppMetrics.bottomNavHeight +
+        AppMetrics.bottomNavBottomGap +
         AppMetrics.pageBottomGap +
-        MediaQuery.paddingOf(context).bottom,
+        safeBottom,
   );
 }
 
@@ -296,7 +301,7 @@ class SettingsTile extends StatelessWidget {
   }
 }
 
-Future<T?> showGlassSheet<T>(BuildContext context, Widget child) {
+Future<T?> showAppSheet<T>(BuildContext context, Widget child) {
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
@@ -307,7 +312,7 @@ Future<T?> showGlassSheet<T>(BuildContext context, Widget child) {
       final maxHeight = MediaQuery.of(sheetContext).size.height * 0.82;
       return Padding(
         padding: EdgeInsets.only(bottom: bottomInset),
-        child: GlassSheet(
+        child: AppSheet(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: maxHeight),
             child: SingleChildScrollView(child: child),

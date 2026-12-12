@@ -115,7 +115,7 @@ class LogScreen extends ConsumerWidget {
             entries: entries.where((entry) => entry.mealType == meal).toList(),
             onAdd: () => _addFood(context, selectedDay, meal),
             onEdit: (entry) =>
-                showGlassSheet<void>(context, _EditEntrySheet(entry: entry)),
+                showAppSheet<void>(context, _EditEntrySheet(entry: entry)),
             onDelete: (entry) => _deleteEntry(context, ref, entry),
           ),
           SizedBox(height: t.space.gap),

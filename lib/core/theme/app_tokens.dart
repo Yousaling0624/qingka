@@ -645,7 +645,15 @@ abstract final class AppMetrics {
   static const double bottomNavCameraSize = 48;
   static const double bottomNavProtrusion = 0;
   static const double bottomNavBottomGap = 8;
+  static const double bottomNavMargin = 16;
+  static const double bottomNavBlurSigma = 28;
   static const double pageBottomGap = 24;
+
+  /// Distance from the status bar to the top of the large page title.
+  static const double largeTitleTopInset = 56;
+
+  /// Height of the small centred title shown once the large title scrolls away.
+  static const double collapsedBarHeight = 44;
 }
 
 /// Public colors kept for legacy screens and platform glue.

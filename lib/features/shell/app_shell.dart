@@ -6,12 +6,12 @@ import '../../core/providers.dart';
 import '../../core/theme/glass.dart';
 import '../../core/utils/dates.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/floating_nav_bar.dart';
 import '../home/home_screen.dart';
 import '../log/log_screen.dart';
 import '../settings/settings_screen.dart';
 import '../trends/trends_screen.dart';
 import 'camera_quick_sheet.dart';
-import 'glass_bottom_nav.dart';
 
 class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key});
@@ -33,7 +33,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 
   Future<void> _showCameraMenu() async {
-    await showGlassSheet<void>(
+    await showAppSheet<void>(
       context,
       CameraQuickSheet(
         mealType: _meal,
@@ -67,11 +67,8 @@ class _AppShellState extends ConsumerState<AppShell> {
       child: Scaffold(
         backgroundColor: Colors.transparent,
         extendBody: true,
-        body: SafeArea(
-          bottom: false,
-          child: IndexedStack(index: _index, children: pages),
-        ),
-        bottomNavigationBar: GlassBottomNav(
+        body: IndexedStack(index: _index, children: pages),
+        bottomNavigationBar: FloatingNavBar(
           index: _index,
           onSelect: (value) => setState(() => _index = value),
           onCameraTap: _openCamera,

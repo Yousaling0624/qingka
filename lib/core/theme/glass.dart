@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 
 import '../widgets/app_card.dart';
@@ -153,9 +151,10 @@ class GlassIconButton extends StatelessWidget {
   }
 }
 
-/// The only other glass surface besides the bottom navigation.
-class GlassSheet extends StatelessWidget {
-  const GlassSheet({
+/// Solid bottom-sheet surface. Sheets are intentionally opaque: the spec keeps
+/// backdrop blur for the floating navigation only.
+class AppSheet extends StatelessWidget {
+  const AppSheet({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.fromLTRB(
@@ -172,43 +171,30 @@ class GlassSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return ValueListenableBuilder<bool>(
-      valueListenable: reduceGlassNotifier,
-      builder: (context, reduce, _) => ClipRRect(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(t.radii.sheet),
+    final radius = BorderRadius.vertical(top: Radius.circular(t.radii.sheet));
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: t.card,
+        borderRadius: radius,
+        border: Border(
+          top: BorderSide(color: t.divider, width: t.space.hairline),
         ),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(
-            sigmaX: reduce ? 0 : 20,
-            sigmaY: reduce ? 0 : 20,
-          ),
-          child: Container(
-            padding: padding,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 36,
+            height: 4,
+            margin: EdgeInsets.only(bottom: t.space.lg),
             decoration: BoxDecoration(
-              color: reduce ? t.card.withValues(alpha: 0.96) : t.glass,
-              borderRadius: BorderRadius.vertical(
-                top: Radius.circular(t.radii.sheet),
-              ),
-              border: Border.all(color: t.glassBorder, width: 0.5),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 36,
-                  height: 4,
-                  margin: EdgeInsets.only(bottom: t.space.lg),
-                  decoration: BoxDecoration(
-                    color: t.divider,
-                    borderRadius: BorderRadius.circular(t.radii.pill),
-                  ),
-                ),
-                child,
-              ],
+              color: t.divider,
+              borderRadius: BorderRadius.circular(t.radii.pill),
             ),
           ),
-        ),
+          child,
+        ],
       ),
     );
   }
