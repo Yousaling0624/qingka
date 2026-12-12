@@ -232,8 +232,10 @@ class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: t.isDark ? t.cardMuted : const Color(0xFF16211F),
-        contentTextStyle: const TextStyle(color: Colors.white, fontSize: 13),
+        backgroundColor: t.isDark ? t.cardMuted : t.textPrimary,
+        contentTextStyle: t.text.body.copyWith(
+          color: t.isDark ? t.textPrimary : Colors.white,
+        ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(t.radii.small),
         ),

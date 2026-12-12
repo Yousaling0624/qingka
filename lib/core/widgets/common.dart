@@ -66,7 +66,6 @@ class SectionHeader extends StatelessWidget {
                 Text(
                   title,
                   style: t.text.captionStrong.copyWith(
-                    fontSize: 13,
                     color: t.textSecondary,
                     letterSpacing: 0.2,
                   ),
@@ -219,9 +218,7 @@ class SettingsGroup extends StatelessWidget {
             if (i != children.length - 1)
               Container(
                 height: t.space.hairline,
-                margin: const EdgeInsets.only(
-                  left: AppMetrics.dividerIndent,
-                ),
+                margin: const EdgeInsets.only(left: AppMetrics.dividerIndent),
                 color: t.divider,
               ),
           ],
