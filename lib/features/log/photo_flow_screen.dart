@@ -11,9 +11,11 @@ import '../../core/db/app_database.dart';
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
 import '../../core/services/ai_service.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
 import '../../core/utils/dates.dart';
+import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_tag.dart';
 import '../../core/widgets/common.dart';
 
 part 'widgets/photo_flow_sections.dart';
@@ -21,10 +23,18 @@ part 'widgets/photo_flow_sections.dart';
 part 'widgets/photo_flow_widgets.dart';
 
 class PhotoFlowScreen extends ConsumerStatefulWidget {
-  const PhotoFlowScreen({super.key, required this.mealType, required this.day});
+  const PhotoFlowScreen({
+    super.key,
+    required this.mealType,
+    required this.day,
+    this.initialSource,
+  });
 
   final String mealType;
   final DateTime day;
+
+  /// `camera` or `gallery`; when set the picker opens automatically once.
+  final String? initialSource;
 
   @override
   ConsumerState<PhotoFlowScreen> createState() => _PhotoFlowScreenState();
@@ -47,6 +57,13 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
   void initState() {
     super.initState();
     _meal = widget.mealType;
+    final source = widget.initialSource;
+    if (source != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _pick(source == 'gallery' ? ImageSource.gallery : ImageSource.camera);
+      });
+    }
   }
 
   double get _totalCalories =>
@@ -203,6 +220,7 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     return AppBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
@@ -210,37 +228,31 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.s16,
-                  AppSpacing.s8,
-                  AppSpacing.s16,
-                  AppSpacing.s4,
+                padding: EdgeInsets.fromLTRB(
+                  t.space.page,
+                  t.space.sm,
+                  t.space.page,
+                  t.space.xs,
                 ),
                 child: Row(
                   children: [
-                    GlassIconButton(
+                    AppIconButton(
                       icon: Icons.arrow_back_rounded,
                       tooltip: '返回',
                       onTap: () => context.pop(),
                     ),
-                    const SizedBox(width: AppSpacing.s12),
-                    const Expanded(
+                    SizedBox(width: t.space.md),
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            '拍照识别',
-                            style: TextStyle(
-                              fontSize: AppFontSizes.s21,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
+                          Text('拍照识别', style: t.text.pageTitle),
+                          SizedBox(height: t.space.xxxs),
                           Text(
                             'AI 估算，结果可以逐项修正',
-                            style: TextStyle(
-                              fontSize: AppFontSizes.s11,
-                              color: AppColors.muted,
-                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.text.caption,
                           ),
                         ],
                       ),
@@ -255,9 +267,6 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
                                 _error = null;
                                 _imagePath = null;
                               }),
-                        style: TextButton.styleFrom(
-                          foregroundColor: AppColors.mint,
-                        ),
                         child: const Text('重选'),
                       ),
                   ],

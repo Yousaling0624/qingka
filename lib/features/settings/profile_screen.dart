@@ -5,8 +5,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/db/app_database.dart';
 import '../../core/providers.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
+import '../../core/widgets/app_card.dart';
 import '../../core/widgets/common.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
@@ -110,6 +111,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     return AppBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
@@ -117,36 +119,34 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.s16,
-                  AppSpacing.s8,
-                  AppSpacing.s16,
-                  AppSpacing.s4,
+                padding: EdgeInsets.fromLTRB(
+                  t.space.lg,
+                  t.space.sm,
+                  t.space.lg,
+                  t.space.xxs,
                 ),
                 child: Row(
                   children: [
-                    GlassIconButton(
+                    AppIconButton(
                       icon: Icons.arrow_back_rounded,
                       tooltip: '返回',
                       onTap: () => context.pop(),
                     ),
-                    const SizedBox(width: AppSpacing.s12),
-                    const Expanded(
+                    SizedBox(width: t.space.md),
+                    Expanded(
                       child: Text(
                         '个人资料',
-                        style: TextStyle(
-                          fontSize: AppFontSizes.s21,
-                          fontWeight: FontWeight.w800,
-                        ),
+                        style: t.text.pageTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    SizedBox(width: t.space.sm),
                     FilledButton(
                       onPressed: _saving ? null : _save,
                       style: FilledButton.styleFrom(
-                        minimumSize: const Size(0, 38),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.s18,
-                        ),
+                        minimumSize: const Size(0, 40),
+                        padding: EdgeInsets.symmetric(horizontal: t.space.lg),
                       ),
                       child: _saving
                           ? const SizedBox(
@@ -161,27 +161,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               ),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.s20,
-                    AppSpacing.s10,
-                    AppSpacing.s20,
-                    AppSpacing.s32,
+                  padding: EdgeInsets.fromLTRB(
+                    t.space.page,
+                    t.space.md,
+                    t.space.page,
+                    t.space.xxl,
                   ),
                   children: [
-                    GlassCard(
-                      radius: AppRadii.r24,
-                      padding: const EdgeInsets.all(AppSpacing.s16),
+                    const SectionHeader(title: '基本信息'),
+                    AppCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            '性别',
-                            style: TextStyle(
-                              fontSize: AppFontSizes.s12,
-                              color: AppColors.muted,
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.s8),
+                          Text('性别', style: t.text.caption),
+                          SizedBox(height: t.space.sm),
                           SizedBox(
                             width: double.infinity,
                             child: SegmentedButton<String>(
@@ -204,7 +197,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   setState(() => _sex = value.first),
                             ),
                           ),
-                          const SizedBox(height: AppSpacing.s14),
+                          SizedBox(height: t.space.lg),
                           Row(
                             children: [
                               Expanded(
@@ -215,39 +208,32 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   keyboardType: TextInputType.number,
                                 ),
                               ),
-                              const SizedBox(width: AppSpacing.s10),
+                              SizedBox(width: t.space.md),
                               Expanded(child: _field(_height, '身高', 'cm')),
                             ],
                           ),
-                          const SizedBox(height: AppSpacing.s12),
+                          SizedBox(height: t.space.md),
                           Row(
                             children: [
                               Expanded(child: _field(_weight, '当前体重', 'kg')),
-                              const SizedBox(width: AppSpacing.s10),
+                              SizedBox(width: t.space.md),
                               Expanded(child: _field(_goal, '目标体重', 'kg')),
                             ],
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.s14),
-                    GlassCard(
-                      radius: AppRadii.r24,
-                      padding: const EdgeInsets.all(AppSpacing.s16),
+                    SizedBox(height: t.space.lg),
+                    const SectionHeader(title: '活动与速度'),
+                    AppCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            '日常活动量',
-                            style: TextStyle(
-                              fontSize: AppFontSizes.s14,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.s10),
+                          Text('日常活动量', style: t.text.cardTitle),
+                          SizedBox(height: t.space.md),
                           Wrap(
-                            spacing: AppSpacing.s8,
-                            runSpacing: 8,
+                            spacing: t.space.sm,
+                            runSpacing: t.space.sm,
                             children: [
                               for (final option in const [
                                 ('sedentary', '久坐'),
@@ -263,23 +249,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 ),
                             ],
                           ),
-                          const SizedBox(height: AppSpacing.s14),
+                          SizedBox(height: t.space.lg),
+                          Divider(height: 1, color: t.divider),
+                          SizedBox(height: t.space.lg),
                           Row(
                             children: [
-                              const Text(
-                                '减重速度',
-                                style: TextStyle(
-                                  fontSize: AppFontSizes.s13,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
+                              Text('减重速度', style: t.text.bodyStrong),
                               const Spacer(),
                               Text(
                                 '${_weeklyRate.toStringAsFixed(2)} kg / 周',
-                                style: const TextStyle(
-                                  fontSize: AppFontSizes.s12,
-                                  color: AppColors.mint,
-                                  fontWeight: FontWeight.w700,
+                                style: t.text.numberSmall.copyWith(
+                                  color: t.accentStrong,
                                 ),
                               ),
                             ],
@@ -289,8 +269,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             min: -1.0,
                             max: -0.25,
                             divisions: 3,
-                            activeColor: AppColors.mint,
-                            inactiveColor: Colors.white12,
                             label: '${_weeklyRate.toStringAsFixed(2)} kg/周',
                             onChanged: (value) =>
                                 setState(() => _weeklyRate = value),
@@ -298,27 +276,21 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.s14),
-                    const GlassCard(
-                      radius: AppRadii.r20,
-                      padding: EdgeInsets.all(AppSpacing.s15),
+                    SizedBox(height: t.space.lg),
+                    AppCard(
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Icon(
                             Icons.info_outline_rounded,
-                            size: 17,
-                            color: AppColors.muted,
+                            size: 18,
+                            color: t.textSecondary,
                           ),
-                          SizedBox(width: AppSpacing.s9),
+                          SizedBox(width: t.space.sm),
                           Expanded(
                             child: Text(
                               '修改资料后，每日热量和宏量目标不会自动变化。到「每日目标」里点一次自动计算即可。',
-                              style: TextStyle(
-                                fontSize: AppFontSizes.s10_5,
-                                color: AppColors.muted,
-                                height: 1.5,
-                              ),
+                              style: t.text.caption.copyWith(height: 1.6),
                             ),
                           ),
                         ],
