@@ -8,6 +8,8 @@ import '../../core/services/ai_service.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_detail_scaffold.dart';
+import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
 
 class AiSettingsScreen extends ConsumerStatefulWidget {
@@ -125,6 +127,26 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     });
   }
 
+  /// Pinned action that keeps the spinner visible during test and save calls.
+  Widget _actionPill({
+    required String label,
+    required IconData icon,
+    required bool loading,
+    required VoidCallback action,
+    required PillButtonStyle style,
+    double height = 48,
+  }) {
+    return PillButton(
+      label: label,
+      icon: loading ? null : icon,
+      onPressed: loading ? null : action,
+      style: style,
+      height: height,
+      expand: true,
+      loading: loading,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -133,262 +155,217 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
       _load(configAsync.value!);
     }
     if (configAsync.isLoading && !_loaded) {
-      return const AppBackground(
-        child: Scaffold(
-          backgroundColor: Colors.transparent,
-          body: Center(child: CircularProgressIndicator()),
-        ),
-      );
-    }
-    if (configAsync.hasError && !_loaded) {
-      return AppBackground(
-        child: Scaffold(
-          backgroundColor: Colors.transparent,
-          body: SafeArea(
+      return AppDetailScaffold(
+        title: 'AI 识别',
+        onBack: () => context.pop(),
+        children: [
+          Padding(
+            padding: EdgeInsets.symmetric(vertical: t.space.xxl),
             child: Center(
-              child: Padding(
-                padding: EdgeInsets.all(t.space.page),
-                child: AppCard(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('读取 AI 配置失败', style: t.text.cardTitle),
-                      SizedBox(height: t.space.sm),
-                      Text(
-                        '${configAsync.error}',
-                        textAlign: TextAlign.center,
-                        style: t.text.caption,
-                      ),
-                      SizedBox(height: t.space.lg),
-                      FilledButton(
-                        onPressed: () => ref.invalidate(aiConfigProvider),
-                        child: const Text('重试'),
-                      ),
-                    ],
-                  ),
-                ),
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: t.accentStrong,
               ),
             ),
           ),
-        ),
+        ],
+      );
+    }
+    if (configAsync.hasError && !_loaded) {
+      return AppDetailScaffold(
+        title: 'AI 识别',
+        onBack: () => context.pop(),
+        children: [
+          AppCard(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('读取 AI 配置失败', style: t.text.cardTitle),
+                SizedBox(height: t.space.sm),
+                Text(
+                  '${configAsync.error}',
+                  textAlign: TextAlign.center,
+                  style: t.text.caption,
+                ),
+                SizedBox(height: t.space.lg),
+                PillButton(
+                  label: '重试',
+                  style: PillButtonStyle.primary,
+                  onPressed: () => ref.invalidate(aiConfigProvider),
+                ),
+              ],
+            ),
+          ),
+        ],
       );
     }
 
-    return AppBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: SafeArea(
+    return AppDetailScaffold(
+      title: 'AI 识别',
+      onBack: () => context.pop(),
+      bottomBar: Row(
+        children: [
+          Expanded(
+            child: _actionPill(
+              label: '测试配置',
+              icon: Icons.wifi_tethering_rounded,
+              loading: _testing,
+              action: _test,
+              style: PillButtonStyle.secondary,
+            ),
+          ),
+          SizedBox(width: t.space.gap),
+          Expanded(
+            child: _actionPill(
+              label: '保存',
+              icon: Icons.check_rounded,
+              loading: _saving,
+              action: _save,
+              style: PillButtonStyle.primary,
+            ),
+          ),
+        ],
+      ),
+      children: [
+        SettingsGroup(
+          children: [
+            SettingsTile(
+              icon: Icons.auto_awesome_rounded,
+              title: '启用拍照识别',
+              subtitle: '没有 API Key 时会返回演示结果',
+              trailing: Switch(
+                value: _enabled,
+                onChanged: (value) => setState(() => _enabled = value),
+              ),
+            ),
+          ],
+        ),
+        SizedBox(height: t.space.lg),
+        const AppSectionTitle(title: '预设'),
+        Wrap(
+          spacing: t.space.sm,
+          runSpacing: t.space.sm,
+          children: [
+            GlassPill(
+              label: 'Qwen3-VL-Plus',
+              selected: _model.text == 'qwen3-vl-plus',
+              onTap: () => _applyPreset(
+                'https://dashscope.aliyuncs.com/compatible-mode/v1',
+                'qwen3-vl-plus',
+              ),
+            ),
+            GlassPill(
+              label: 'Qwen3-VL-Flash',
+              selected: _model.text == 'qwen3-vl-flash',
+              onTap: () => _applyPreset(
+                'https://dashscope.aliyuncs.com/compatible-mode/v1',
+                'qwen3-vl-flash',
+              ),
+            ),
+          ],
+        ),
+        SizedBox(height: t.space.lg),
+        const AppSectionTitle(title: '连接配置'),
+        AppCard(
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  t.space.lg,
-                  t.space.sm,
-                  t.space.lg,
-                  t.space.xxs,
-                ),
-                child: Row(
-                  children: [
-                    AppIconButton(
-                      icon: Icons.arrow_back_rounded,
-                      tooltip: '返回',
-                      onTap: () => context.pop(),
-                    ),
-                    SizedBox(width: t.space.md),
-                    Expanded(
-                      child: Text(
-                        'AI 识别',
-                        style: t.text.pageTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: ListView(
-                  padding: EdgeInsets.fromLTRB(
-                    t.space.page,
-                    t.space.md,
-                    t.space.page,
-                    t.space.xxl,
+              Text('Base URL', style: t.text.caption),
+              SizedBox(height: t.space.xs),
+              Semantics(
+                label: 'Base URL',
+                child: TextField(
+                  controller: _baseUrl,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    hintText:
+                        'https://dashscope.aliyuncs.com/compatible-mode/v1',
                   ),
-                  children: [
-                    SettingsGroup(
-                      children: [
-                        SettingsTile(
-                          icon: Icons.auto_awesome_rounded,
-                          title: '启用拍照识别',
-                          subtitle: '没有 API Key 时会返回演示结果',
-                          trailing: Switch(
-                            value: _enabled,
-                            onChanged: (value) =>
-                                setState(() => _enabled = value),
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: t.space.lg),
-                    const SectionHeader(title: '预设'),
-                    Wrap(
-                      spacing: t.space.sm,
-                      runSpacing: t.space.sm,
-                      children: [
-                        GlassPill(
-                          label: 'Qwen3-VL-Plus',
-                          selected: _model.text == 'qwen3-vl-plus',
-                          onTap: () => _applyPreset(
-                            'https://dashscope.aliyuncs.com/compatible-mode/v1',
-                            'qwen3-vl-plus',
-                          ),
-                        ),
-                        GlassPill(
-                          label: 'Qwen3-VL-Flash',
-                          selected: _model.text == 'qwen3-vl-flash',
-                          onTap: () => _applyPreset(
-                            'https://dashscope.aliyuncs.com/compatible-mode/v1',
-                            'qwen3-vl-flash',
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: t.space.lg),
-                    const SectionHeader(title: '连接配置'),
-                    AppCard(
-                      child: Column(
-                        children: [
-                          TextField(
-                            controller: _baseUrl,
-                            keyboardType: TextInputType.url,
-                            decoration: const InputDecoration(
-                              labelText: 'Base URL',
-                              hintText: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-                            ),
-                          ),
-                          SizedBox(height: t.space.md),
-                          TextField(
-                            controller: _model,
-                            decoration: const InputDecoration(
-                              labelText: '模型名',
-                              hintText: 'qwen3-vl-plus',
-                            ),
-                          ),
-                          SizedBox(height: t.space.md),
-                          TextField(
-                            controller: _apiKey,
-                            obscureText: _obscure,
-                            autocorrect: false,
-                            enableSuggestions: false,
-                            decoration: InputDecoration(
-                              labelText: 'API Key',
-                              hintText: 'sk-...',
-                              suffixIcon: IconButton(
-                                onPressed: () =>
-                                    setState(() => _obscure = !_obscure),
-                                icon: Icon(
-                                  _obscure
-                                      ? Icons.visibility_off_rounded
-                                      : Icons.visibility_rounded,
-                                  size: 19,
-                                ),
-                              ),
-                            ),
-                          ),
-                          SizedBox(height: t.space.md),
-                          TextField(
-                            controller: _dailyLimit,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: '每日识别次数上限',
-                              suffixText: '次',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(height: t.space.lg),
-                    AppCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.lock_outline_rounded,
-                                size: 18,
-                                color: t.accentStrong,
-                              ),
-                              SizedBox(width: t.space.sm),
-                              Expanded(
-                                child: Text(
-                                  'Key 存在系统安全存储，不写入备份文件',
-                                  style: t.text.captionStrong,
-                                ),
-                              ),
-                            ],
-                          ),
-                          SizedBox(height: t.space.sm),
-                          Text(
-                            '支持任意 OpenAI 兼容的视觉模型接口（DashScope、豆包、OpenAI、Gemini 兼容网关等）。Qwen3-VL-Plus 官方价约 ¥4/千张图片，以实际账单为准；每日次数限制可防止误用。',
-                            style: t.text.caption.copyWith(height: 1.6),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
                 ),
               ),
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  t.space.page,
-                  t.space.sm,
-                  t.space.page,
-                  t.space.md,
+              SizedBox(height: t.space.md),
+              Text('模型名', style: t.text.caption),
+              SizedBox(height: t.space.xs),
+              Semantics(
+                label: '模型名',
+                child: TextField(
+                  controller: _model,
+                  decoration: const InputDecoration(hintText: 'qwen3-vl-plus'),
                 ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _testing ? null : _test,
-                        icon: _testing
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(
-                                Icons.wifi_tethering_rounded,
-                                size: 18,
-                              ),
-                        label: const Text('测试配置'),
+              ),
+              SizedBox(height: t.space.md),
+              Text('API Key', style: t.text.caption),
+              SizedBox(height: t.space.xs),
+              Semantics(
+                label: 'API Key',
+                child: TextField(
+                  controller: _apiKey,
+                  obscureText: _obscure,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: InputDecoration(
+                    hintText: 'sk-...',
+                    suffixIcon: IconButton(
+                      onPressed: () => setState(() => _obscure = !_obscure),
+                      icon: Icon(
+                        _obscure
+                            ? Icons.visibility_off_rounded
+                            : Icons.visibility_rounded,
+                        size: 19,
                       ),
                     ),
-                    SizedBox(width: t.space.gap),
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: _saving ? null : _save,
-                        icon: _saving
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.check_rounded, size: 18),
-                        label: const Text('保存'),
-                      ),
-                    ),
-                  ],
+                  ),
+                ),
+              ),
+              SizedBox(height: t.space.md),
+              Text('每日识别次数上限', style: t.text.caption),
+              SizedBox(height: t.space.xs),
+              Semantics(
+                label: '每日识别次数上限',
+                child: TextField(
+                  controller: _dailyLimit,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(suffixText: '次'),
                 ),
               ),
             ],
           ),
         ),
-      ),
+        SizedBox(height: t.space.lg),
+        Container(
+          padding: EdgeInsets.all(t.space.lg),
+          decoration: BoxDecoration(
+            color: t.cardMuted,
+            borderRadius: BorderRadius.circular(t.radii.small),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.lock_outline_rounded,
+                    size: 18,
+                    color: t.accentStrong,
+                  ),
+                  SizedBox(width: t.space.sm),
+                  Expanded(
+                    child: Text(
+                      'Key 存在系统安全存储，不写入备份文件',
+                      style: t.text.captionStrong,
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(height: t.space.sm),
+              Text(
+                '支持任意 OpenAI 兼容的视觉模型接口（DashScope、豆包、OpenAI、Gemini 兼容网关等）。Qwen3-VL-Plus 官方价约 ¥4/千张图片，以实际账单为准；每日次数限制可防止误用。',
+                style: t.text.caption.copyWith(height: 1.6),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
