@@ -30,9 +30,6 @@ jobs:
     timeout-minutes: 45
     outputs:
       version_name: ${{ steps.package.outputs.version_name }}
-      size_bytes: ${{ steps.package.outputs.size_bytes }}
-      size_human: ${{ steps.package.outputs.size_human }}
-      sha256: ${{ steps.package.outputs.sha256 }}
       short_sha: ${{ steps.package.outputs.short_sha }}
       commit_subject: ${{ steps.package.outputs.commit_subject }}
       commit_author: ${{ steps.package.outputs.commit_author }}
@@ -164,36 +161,43 @@ jobs:
             exit 1
           fi
 
-      - name: Build release APK
+      - name: Build release APKs
         env:
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
           # versionName 来自 pubspec.yaml；versionCode 使用 run number，保证递增、可覆盖安装。
-          if ! flutter build apk --release --build-number="$BUILD_NUMBER"; then
+          # --split-per-abi 按 CPU 架构分包（armeabi-v7a / arm64-v8a / x86_64），
+          # 避免把所有架构打进同一个 60MB+ 的胖包。
+          if ! flutter build apk --release --split-per-abi --build-number="$BUILD_NUMBER"; then
             echo "::error title=Flutter/Gradle 构建失败::请查看上方日志。常见原因：Android SDK 组件缺失、依赖下载失败、签名配置错误或 Gradle 内存不足。"
             exit 1
           fi
 
-      - name: Rename APK and collect metadata
+      - name: Rename APKs and collect metadata
         id: package
         run: |
           set -euo pipefail
-          SRC="build/app/outputs/flutter-apk/app-release.apk"
-          if [ ! -f "$SRC" ]; then
-            echo "::error title=未找到 APK::预期输出 $SRC 不存在。"
-            exit 1
-          fi
-
+          SRC_DIR="build/app/outputs/flutter-apk"
           REF_NAME="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
           SAFE_REF=$(printf '%s' "$REF_NAME" | sed -E 's/[^A-Za-z0-9._-]+/-/g; s/^-+//; s/-+$//' | cut -c1-50)
           [ -n "$SAFE_REF" ] || SAFE_REF="ref"
           SHORT_SHA="${GITHUB_SHA:0:7}"
-          APK_NAME="qingka-${SAFE_REF}-${SHORT_SHA}-${GITHUB_RUN_NUMBER}.apk"
-          ARTIFACT_NAME="qingka-${SAFE_REF}-${SHORT_SHA}-${GITHUB_RUN_NUMBER}"
+          APK_BASE="qingka-${SAFE_REF}-${SHORT_SHA}-${GITHUB_RUN_NUMBER}"
+          ARTIFACT_NAME="$APK_BASE"
 
           mkdir -p dist
-          cp "$SRC" "dist/$APK_NAME"
+          for ABI in armeabi-v7a arm64-v8a x86_64; do
+            SRC="$SRC_DIR/app-${ABI}-release.apk"
+            if [ ! -f "$SRC" ]; then
+              echo "::error title=未找到 ${ABI} APK::预期输出 $SRC 不存在。"
+              exit 1
+            fi
+            cp "$SRC" "dist/${APK_BASE}-${ABI}.apk"
+          done
+
+          # 一次核对三个包的校验和。
+          (cd dist && sha256sum ./*.apk > SHA256SUMS.txt)
 
           VERSION_NAME=$(sed -nE 's/^version:[[:space:]]*([^+[:space:]]+).*/\1/p' pubspec.yaml | head -n 1)
           if [ -z "$VERSION_NAME" ]; then
@@ -201,21 +205,14 @@ jobs:
             exit 1
           fi
 
-          SIZE_BYTES=$(stat -c '%s' "dist/$APK_NAME")
-          SIZE_HUMAN=$(numfmt --to=iec --format='%.1f' --suffix=B "$SIZE_BYTES")
-          APK_SHA256=$(sha256sum "dist/$APK_NAME" | awk '{print $1}')
           COMMIT_SUBJECT=$(git log -1 --pretty=%s)
           COMMIT_AUTHOR=$(git log -1 --pretty=%an)
           BUILD_TIME_UTC=$(date -u '+%Y-%m-%d %H:%M:%S UTC')
           BUILD_TIME_CST=$(TZ='Asia/Shanghai' date '+%Y-%m-%d %H:%M:%S UTC+8')
 
           {
-            echo "apk_filename=$APK_NAME"
             echo "artifact_name=$ARTIFACT_NAME"
             echo "version_name=$VERSION_NAME"
-            echo "size_bytes=$SIZE_BYTES"
-            echo "size_human=$SIZE_HUMAN"
-            echo "sha256=$APK_SHA256"
             echo "short_sha=$SHORT_SHA"
             echo "commit_subject=$COMMIT_SUBJECT"
             echo "commit_author=$COMMIT_AUTHOR"
@@ -223,23 +220,22 @@ jobs:
             echo "build_time_cst=$BUILD_TIME_CST"
           } >> "$GITHUB_OUTPUT"
 
-          echo "APK: dist/$APK_NAME ($SIZE_HUMAN)"
+          echo "APKs:"
+          ls -lh dist/*.apk
 
-      - name: Upload APK artifact
+      - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.package.outputs.artifact_name }}
-          path: dist/${{ steps.package.outputs.apk_filename }}
+          path: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
           retention-days: 14
           if-no-files-found: error
 
       - name: Write job summary
         env:
-          APK_NAME: ${{ steps.package.outputs.apk_filename }}
           ARTIFACT_NAME: ${{ steps.package.outputs.artifact_name }}
-          SIZE_HUMAN: ${{ steps.package.outputs.size_human }}
-          SIZE_BYTES: ${{ steps.package.outputs.size_bytes }}
-          APK_SHA256: ${{ steps.package.outputs.sha256 }}
           VERSION_NAME: ${{ steps.package.outputs.version_name }}
           SHORT_SHA: ${{ steps.package.outputs.short_sha }}
           COMMIT_SUBJECT: ${{ steps.package.outputs.commit_subject }}
@@ -264,35 +260,54 @@ jobs:
           else
             SIGNED_LABEL="**debug（未配置 Secrets，不同运行间可能无法覆盖安装）**"
           fi
+          if [ "$IS_TAG" = "true" ]; then
+            RELEASE_TAG="$REF_NAME"
+          else
+            RELEASE_TAG="latest"
+          fi
+          RELEASE_URL="$REPO_URL/releases/tag/$RELEASE_TAG"
 
           {
-            echo "## ✅ 轻卡 APK 构建成功"
+            echo "## ✅ 轻卡 APK 构建成功（按 CPU 架构分包）"
             echo ""
             echo "| 项目 | 值 |"
             echo "|---|---|"
-            echo "| APK 文件名 | \`$APK_NAME\` |"
-            echo "| 大小 | $SIZE_HUMAN ($SIZE_BYTES 字节) |"
-            echo "| 版本 | $VERSION_NAME (versionCode $RUN_NUMBER) |"
+            echo "| 版本 | $VERSION_NAME (versionCode 基数 $RUN_NUMBER，按 ABI 偏移) |"
             echo "| Commit | [\`$SHORT_SHA\`]($COMMIT_URL) $COMMIT_SUBJECT_CELL |"
             echo "| 作者 | $COMMIT_AUTHOR_CELL |"
             echo "| 签名 | $SIGNED_LABEL |"
             echo "| 构建时间 | $BUILD_TIME_CST / $BUILD_TIME_UTC |"
-            echo "| SHA-256 | \`$APK_SHA256\` |"
+            echo ""
+            echo "| APK | 大小 | SHA-256 |"
+            echo "|---|---|---|"
+            for APK in $(find dist -maxdepth 1 -type f -name '*.apk' | sort); do
+              APK_FILE=$(basename "$APK")
+              APK_SIZE=$(numfmt --to=iec --format='%.1f' --suffix=B "$(stat -c '%s' "$APK")")
+              APK_SHA=$(sha256sum "$APK" | awk '{print $1}')
+              echo "| \`$APK_FILE\` | $APK_SIZE | \`$APK_SHA\` |"
+            done
             echo ""
             echo "### 下载"
-            echo "- **Actions artifact**（保留 14 天，需登录 GitHub）：在 [本次运行页面]($RUN_URL) 底部下载 \`$ARTIFACT_NAME\`。"
+            echo "- **Actions artifact**（保留 14 天，需登录 GitHub）：在 [本次运行页面]($RUN_URL) 底部下载 \`$ARTIFACT_NAME\`，内含三个架构 APK 与 \`SHA256SUMS.txt\`。"
             if [ "$SIGNED" != "release" ]; then
               echo "- **未发布 Release**：缺少签名 Secrets，debug 签名包仅供测试，不会发布到 Release。"
-            elif [ "$IS_MAIN" = "true" ]; then
-              echo "- **手机直接下载**：[latest Release](https://github.com/$REPO_SLUG/releases/download/latest/$APK_NAME)（整个工作流结束后可用，无需登录）。"
-            elif [ "$IS_TAG" = "true" ]; then
-              echo "- **手机直接下载**：[Release $REF_NAME](https://github.com/$REPO_SLUG/releases/download/$REF_NAME/$APK_NAME)（整个工作流结束后可用，无需登录）。"
+            elif [ "$IS_MAIN" = "true" ] || [ "$IS_TAG" = "true" ]; then
+              echo "- **手机直接下载**：[Release 页面]($RELEASE_URL)（整个工作流结束后可用，无需登录），按架构选择："
+              for APK in $(find dist -maxdepth 1 -type f -name '*.apk' | sort); do
+                APK_FILE=$(basename "$APK")
+                echo "  - [\`$APK_FILE\`]($REPO_URL/releases/download/$RELEASE_TAG/$APK_FILE)"
+              done
             else
               echo "- 当前不是 main 分支，只上传 artifact；合并到 main 或打 \`v*\` 标签后可在 Release 中直接下载 APK。"
             fi
             echo ""
+            echo "### 选择哪个 APK"
+            echo "- \`arm64-v8a\`：绝大多数现代 Android 手机。"
+            echo "- \`armeabi-v7a\`：较老的 32 位设备。"
+            echo "- \`x86_64\`：模拟器 / 少部分 x86 设备。"
+            echo ""
             echo "### 手机安装"
-            echo "1. 在手机上打开下载链接，下载 APK。"
+            echo "1. 在手机上打开下载链接，下载与设备架构匹配的 APK。"
             echo "2. 首次安装需允许浏览器“安装未知应用”。"
             echo "3. 若提示“应用未安装”，通常是签名不一致：先卸载旧的 debug 测试版再安装（会清除本地数据，请先在 App 内导出备份）。"
             echo ""
@@ -449,8 +464,6 @@ jobs:
 
       - name: Prepare release notes
         env:
-          SIZE_HUMAN: ${{ needs.build.outputs.size_human }}
-          APK_SHA256: ${{ needs.build.outputs.sha256 }}
           VERSION_NAME: ${{ needs.build.outputs.version_name }}
           SHORT_SHA: ${{ needs.build.outputs.short_sha }}
           COMMIT_SUBJECT: ${{ needs.build.outputs.commit_subject }}
@@ -463,15 +476,19 @@ jobs:
           IS_TAG: ${{ github.ref_type == 'tag' }}
         run: |
           set -euo pipefail
-          APK_PATH=$(find dist -maxdepth 3 -type f -name '*.apk' -print -quit)
-          if [[ -z "$APK_PATH" ]]; then
-            echo "No APK found under dist" >&2
+          mapfile -t APK_PATHS < <(find dist -maxdepth 3 -type f -name '*.apk' | sort)
+          if [ "${#APK_PATHS[@]}" -ne 3 ]; then
+            echo "Expected 3 APKs (armeabi-v7a / arm64-v8a / x86_64), got ${#APK_PATHS[@]}" >&2
             find dist -maxdepth 3 -type f >&2
             exit 1
           fi
-          APK_NAME=$(basename "$APK_PATH")
-          echo "APK_NAME=$APK_NAME" >> "$GITHUB_ENV"
-          echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
+          for ABI in armeabi-v7a arm64-v8a x86_64; do
+            if ! printf '%s\n' "${APK_PATHS[@]}" | grep -q -- "-${ABI}\.apk$"; then
+              echo "Missing ${ABI} APK under dist" >&2
+              exit 1
+            fi
+          done
+
           REPO_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           RUN_URL="$REPO_URL/actions/runs/$GITHUB_RUN_ID"
           COMMIT_URL="$REPO_URL/commit/$GITHUB_SHA"
@@ -494,17 +511,22 @@ jobs:
             printf '## %s\n\n' "$TITLE"
             printf '%s\n\n' "$CHANNEL_LINE"
             printf '| 项目 | 值 |\n|---|---|\n'
-            printf '| APK | `%s` |\n' "$APK_NAME"
-            printf '| 大小 | %s |\n' "$SIZE_HUMAN"
-            printf '| 版本 | %s (versionCode %s) |\n' "$VERSION_NAME" "$RUN_NUMBER"
+            printf '| 版本 | %s (versionCode 基数 %s，按 ABI 偏移) |\n' "$VERSION_NAME" "$RUN_NUMBER"
             printf '| Commit | [`%s`](%s) %s |\n' "$SHORT_SHA" "$COMMIT_URL" "$COMMIT_SUBJECT_CELL"
             printf '| 作者 | %s |\n' "$COMMIT_AUTHOR_CELL"
             printf '| 签名 | %s |\n' "$SIGNED_LABEL"
             printf '| 构建时间 | %s / %s |\n' "$BUILD_TIME_CST" "$BUILD_TIME_UTC"
-            printf '| SHA-256 | `%s` |\n' "$APK_SHA256"
             printf '| Workflow | [run #%s](%s) |\n\n' "$RUN_NUMBER" "$RUN_URL"
-            printf '### 手机安装\n\n'
-            printf '1. 在手机上打开本 Release，点开 **Assets**，下载 `%s`。\n' "$APK_NAME"
+            printf '### APK（按 CPU 架构分包）\n\n'
+            printf '| APK | 大小 | SHA-256 |\n|---|---|---|\n'
+            for APK in "${APK_PATHS[@]}"; do
+              APK_FILE=$(basename "$APK")
+              APK_SIZE=$(numfmt --to=iec --format='%.1f' --suffix=B "$(stat -c '%s' "$APK")")
+              APK_SHA=$(sha256sum "$APK" | awk '{print $1}')
+              printf '| `%s` | %s | `%s` |\n' "$APK_FILE" "$APK_SIZE" "$APK_SHA"
+            done
+            printf '\n### 手机安装\n\n'
+            printf '1. 在手机上打开本 Release，点开 **Assets**，按手机架构下载：**arm64-v8a**（绝大多数现代手机）、**armeabi-v7a**（老款 32 位设备）或 **x86_64**（模拟器）。\n'
             printf '2. 首次安装需允许浏览器 / 文件管理器“安装未知应用”。\n'
             printf '3. 若提示“应用未安装”，通常是签名不一致：先卸载旧测试版再安装（会清除本地数据，请先在 App 内导出备份）。\n'
           } > release-notes.md
@@ -518,11 +540,12 @@ jobs:
           else
             gh release create latest --prerelease --title "轻卡 latest" --notes-file release-notes.md --target "$GITHUB_SHA"
           fi
-          gh release upload latest "$APK_PATH" --clobber
+          gh release upload latest dist/*.apk --clobber
 
-          # 只保留最新的 APK，避免 latest Release 里堆满历史文件。
+          # 只保留本次构建的三个架构 APK，避免 latest Release 里堆满历史文件。
+          find dist -maxdepth 1 -type f -name '*.apk' -printf '%f\n' | sort > "$RUNNER_TEMP/current-apks.txt"
           gh release view latest --json assets --jq '.assets[].name' | while IFS= read -r asset; do
-            if [[ "$asset" == *.apk && "$asset" != "$APK_NAME" ]]; then
+            if [[ "$asset" == *.apk ]] && ! grep -qxF "$asset" "$RUNNER_TEMP/current-apks.txt"; then
               gh release delete-asset latest "$asset" --yes
             fi
           done
@@ -537,10 +560,11 @@ jobs:
           else
             gh release create "$TAG_NAME" --verify-tag --title "轻卡 $TAG_NAME" --notes-file release-notes.md
           fi
-          gh release upload "$TAG_NAME" "$APK_PATH" --clobber
+          gh release upload "$TAG_NAME" dist/*.apk --clobber
 
+          find dist -maxdepth 1 -type f -name '*.apk' -printf '%f\n' | sort > "$RUNNER_TEMP/current-apks.txt"
           gh release view "$TAG_NAME" --json assets --jq '.assets[].name' | while IFS= read -r asset; do
-            if [[ "$asset" == *.apk && "$asset" != "$APK_NAME" ]]; then
+            if [[ "$asset" == *.apk ]] && ! grep -qxF "$asset" "$RUNNER_TEMP/current-apks.txt"; then
               gh release delete-asset "$TAG_NAME" "$asset" --yes
             fi
           done
@@ -555,11 +579,15 @@ jobs:
             RELEASE_TAG="latest"
           fi
           RELEASE_URL="$REPO_URL/releases/tag/$RELEASE_TAG"
-          DOWNLOAD_URL="$REPO_URL/releases/download/$RELEASE_TAG/$APK_NAME"
+          DOWNLOAD_BASE="$REPO_URL/releases/download/$RELEASE_TAG"
           {
-            echo "## 🚀 Release 已发布"
+            echo "## 🚀 Release 已发布（3 个架构 APK）"
             echo ""
             echo "- Release 页面：[$RELEASE_TAG]($RELEASE_URL)"
-            echo "- APK 直链（手机可直接打开）：[$APK_NAME]($DOWNLOAD_URL)"
+            echo "- APK 直链（手机可直接打开，按架构选择）："
+            for APK in $(find dist -maxdepth 1 -type f -name '*.apk' | sort); do
+              APK_FILE=$(basename "$APK")
+              echo "  - [$APK_FILE]($DOWNLOAD_BASE/$APK_FILE)"
+            done
             echo "- APK 保留在 Release 中，不受 Actions artifact 14 天期限影响。"
           } >> "$GITHUB_STEP_SUMMARY"

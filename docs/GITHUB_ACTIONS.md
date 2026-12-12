@@ -8,10 +8,10 @@
 
 | 触发 | 行为 |
 |---|---|
-| push 任意分支 | 格式检查 → `flutter analyze` → `flutter test --coverage` → 构建 release APK → 上传 artifact（保留 14 天） |
+| push 任意分支 | 格式检查 → `flutter analyze` → `flutter test --coverage` → 构建 3 个架构的 release APK → 上传 artifact（保留 14 天） |
 | pull_request | 同上；正式构建通过后再额外构建一个 debug APK artifact（保留 7 天）；fork 拿不到 Secrets，release APK 自动回退 debug 签名 |
-| push 到 `main` | 额外创建 / 更新名为 `latest` 的 pre-release，附最新 APK（仅 release 签名） |
-| push `v*` tag（如 `v1.0.0`） | 额外创建正式 Release，附 APK（仅 release 签名） |
+| push 到 `main` | 额外创建 / 更新名为 `latest` 的 pre-release，附最新 3 个架构 APK（仅 release 签名） |
+| push `v*` tag（如 `v1.0.0`） | 额外创建正式 Release，附 3 个架构 APK（仅 release 签名） |
 | 手动触发（workflow_dispatch） | 只构建并上传 artifact，不发 Release |
 
 关键行为：
@@ -25,10 +25,14 @@
   评审安装验证，不进入 Release，也不影响正式构建的签名与 versionCode。debug job
   依赖 build job，所以 analyze / test 失败时它也不会执行。
 - **并发取消**：同一分支 / PR 有新推送时，自动取消仍在运行的旧构建。
-- **APK 命名**：`qingka-<分支或tag>-<7位commit>-<run编号>.apk`，例如
-  `qingka-main-c197ca5-42.apk`。
-- **版本号**：`versionName` 取自 `pubspec.yaml`（当前 `1.0.0`）；`versionCode` 使用
-  `GITHUB_RUN_NUMBER`，每次 workflow 运行递增，保证可以覆盖安装。
+- **按架构分包**：使用 `flutter build apk --release --split-per-abi`，一次产出
+  `armeabi-v7a`（32 位 ARM）、`arm64-v8a`（现代手机）、`x86_64`（模拟器）三个 APK，
+  不再生成 60MB+ 的胖包。artifacts 中同时包含 `SHA256SUMS.txt`。
+- **APK 命名**：`qingka-<分支或tag>-<7位commit>-<run编号>-<abi>.apk`，例如
+  `qingka-main-c197ca5-42-arm64-v8a.apk`。
+- **版本号**：`versionName` 取自 `pubspec.yaml`（当前 `1.0.0`）；`versionCode` 以
+  `GITHUB_RUN_NUMBER` 为基数，Flutter 会按 ABI 追加偏移（armeabi-v7a +1000、
+  arm64-v8a +2000、x86_64 +4000），同架构的新构建仍可覆盖安装。
 - **权限最小化**：workflow 顶层只有 `contents: read`；只有发布 Release 的 job
   声明 `contents: write`。
 - **本机代理处理**：CI 会在构建前删除 `android/gradle.properties` 里的
@@ -191,7 +195,8 @@ keyPassword=你的key密码
 ### 7.1 分支 / PR：artifact
 
 1. 打开仓库 **Actions → Build APK → 对应运行**。
-2. 页面底部 **Artifacts** 下载 `qingka-<ref>-<sha>-<run>`，解压后得到 APK。
+2. 页面底部 **Artifacts** 下载 `qingka-<ref>-<sha>-<run>`，解压后得到三个架构的 APK
+   与 `SHA256SUMS.txt`。
 3. PR 还会额外生成 `qingka-debug-pr<PR编号>-<run>`（debug 签名，保留 7 天），
    仅用于评审安装验证，不进入 Release。
 4. release artifact 保留 14 天，且需要登录 GitHub；长期使用请走 Release。
@@ -205,15 +210,16 @@ https://github.com/<owner>/<repo>/releases/tag/latest
 ```
 
 - `latest` 是 **pre-release**，不会覆盖正式版本。
-- 每次只保留最新 APK，旧 APK 会被自动删除。
+- 每次只保留最新三个架构的 APK，旧 APK 会被自动删除。
 - `latest` 这个 Git tag 指向第一次创建 Release 时的 commit；之后 Release 的说明和
   APK 会更新，但 tag 本身不会移动。判断是否为最新构建，以 Release 说明中的
   commit / 构建时间 / run 链接为准。
 - 如果发布过程中 `main` 又来了新推送，concurrency 会取消旧运行，`latest` Release
   可能短暂缺少最新 asset 或说明未更新；等新运行完成，或手动重跑旧运行即可恢复。
-- 手机直接下载页面：上面的链接 → **Assets** → 点 APK。
+- 手机直接下载页面：上面的链接 → **Assets** → 按手机架构选择 APK。
 - 直链格式：
-  `https://github.com/<owner>/<repo>/releases/download/latest/<APK 文件名>`。
+  `https://github.com/<owner>/<repo>/releases/download/latest/<APK 文件名>`，
+  文件名以 `-arm64-v8a.apk` / `-armeabi-v7a.apk` / `-x86_64.apk` 结尾。
 
 ### 7.3 v* tag：正式 Release
 
@@ -235,8 +241,9 @@ Release 名称；App 内显示的 `versionName` 始终来自 `pubspec.yaml`。
 
 ### 7.4 覆盖安装与 versionCode
 
-- `versionCode = GITHUB_RUN_NUMBER`，同一 workflow 内单调递增，因此新构建可以覆盖
-  安装旧构建。
+- `versionCode` 以 `GITHUB_RUN_NUMBER` 为基数；`--split-per-abi` 下 Flutter 会按 ABI
+  追加偏移（armeabi-v7a +1000、arm64-v8a +2000、x86_64 +4000）。run number 在同一
+  workflow 内单调递增，因此同架构的新构建可以覆盖安装旧构建。
 - 同一个 tag / 分支重复运行（re-run）会复用同一个 run number 和 versionCode，
   允许覆盖安装。
 - **不要重命名或删除再新建 workflow 文件**：run number 会从 1 重新计数，可能出现
@@ -249,7 +256,10 @@ Release 名称；App 内显示的 `versionName` 始终来自 `pubspec.yaml`。
 
 1. 手机浏览器打开
    `https://github.com/<owner>/<repo>/releases/tag/latest`（或某个 `v*` Release）。
-2. 展开 **Assets**，点击 `qingka-....apk` 下载。
+2. 展开 **Assets**，按手机架构点击下载：
+   - `*-arm64-v8a.apk`：绝大多数现代手机；
+   - `*-armeabi-v7a.apk`：较老的 32 位设备；
+   - `*-x86_64.apk`：模拟器 / 少部分 x86 设备。
 3. 下载完成后点通知或到“文件”里点击 APK。
 4. 首次安装会提示“未知来源 / 安装未知应用”：
    - 原生 Android：设置 → 应用 → 特殊应用权限 → 安装未知应用 → 选择你用的浏览器 /
@@ -272,8 +282,8 @@ Release 名称；App 内显示的 `versionName` 始终来自 `pubspec.yaml`。
 
 ### 7.6 如何确认装的是最新一次构建
 
-- 看文件名：最后一段是 run number，中间 7 位是短 commit。例如
-  `qingka-main-c197ca5-42.apk`。
+- 看文件名：`qingka-<ref>-<7位commit>-<run>-<abi>.apk`，中间 7 位是短 commit，
+  倒数第二段是 run number。例如 `qingka-main-c197ca5-42-arm64-v8a.apk`。
 - 对照 Release 说明：里面有 commit、构建时间（UTC+8 / UTC）、run 链接和 SHA-256。
 - 对照 Actions：打开最近一次 `Build APK` 运行，run number 应与文件名一致。
 - 命令行核对已安装的 versionCode：
@@ -364,10 +374,10 @@ git check-ignore -v android/key.properties android/upload-keystore.jks
 - [ ] 格式检查、analyze 或 test 失败时，Build 步骤不执行。
 - [ ] PR 运行中，正式构建成功后会额外出现 `PR 调试 APK` job，并上传
       `qingka-debug-pr<编号>-<run>` artifact。
-- [ ] 构建成功后，运行页面 Summary 显示 APK 文件名、大小、commit、下载说明。
-- [ ] artifact 名称形如 `qingka-<ref>-<sha>-<run>`，保留 14 天。
+- [ ] 构建成功后，运行页面 Summary 显示三个架构 APK 的文件名、大小、SHA-256、commit、下载说明。
+- [ ] artifact 名称形如 `qingka-<ref>-<sha>-<run>`，内含三个 APK 与 `SHA256SUMS.txt`，保留 14 天。
 - [ ] 配置 Secrets 后，Summary 的“签名”显示 `release keystore`；未配置时显示 debug 警告。
-- [ ] push 到 `main` 后，`latest` pre-release 出现/更新，Assets 中只有最新 APK。
+- [ ] push 到 `main` 后，`latest` pre-release 出现/更新，Assets 中只有最新三个架构的 APK。
 - [ ] push `v1.0.0` tag 后，出现正式 Release。
 - [ ] 手机能从 Release 下载、允许未知来源并安装。
 - [ ] 连续两次构建可以覆盖安装（versionCode 递增）。
