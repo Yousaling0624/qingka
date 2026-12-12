@@ -65,6 +65,12 @@ dart run build_runner build --delete-conflicting-outputs
 - 根页面使用 `AppPageScaffold` 的大标题滚动框架；二级页使用 `AppDetailScaffold` 的 52dp 紧凑标题栏与可选固定底部操作。
 - 页面通用间距使用 `lib/core/widgets/common.dart` 中的 `pagePadding` 和公共组件。
 
+## Agent 工作方式
+
+- 细分、机械或长时间占用窗口的工作（批量检索、全量测试 / 构建、CI 等待、日志排查等）优先交给 subagent 执行；主会话只保留结论、关键片段和文件路径，避免上下文过长导致质量下降。
+- 相互独立的子任务可以并行派发多个 subagent；要求 subagent 只回传精简报告，不要把大段源码、完整日志或整个文件内容带回主会话。
+- 主会话负责方案、关键决策、代码编辑和最终验收；长时间等待（CI、构建、外部状态轮询）不在主窗口里干等。
+
 ## 常用命令
 
 通用命令（Flutter 已在 PATH 中时）：
