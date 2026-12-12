@@ -5,10 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/db/app_database.dart';
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
+import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
 import '../../core/utils/nutrition.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
 
 part 'widgets/onboarding_steps.dart';
@@ -183,15 +185,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 child: Row(
                   children: [
                     Container(
-                      width: 34,
-                      height: 34,
+                      width: AppMetrics.iconTileSize,
+                      height: AppMetrics.iconTileSize,
+                      alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: t.accentSoft,
-                        shape: BoxShape.circle,
+                        borderRadius: BorderRadius.circular(t.radii.iconTile),
                       ),
                       child: Icon(
                         Icons.eco_rounded,
-                        size: 19,
+                        size: AppMetrics.iconGlyphSize,
                         color: t.accentStrong,
                       ),
                     ),
@@ -200,7 +203,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     const Spacer(),
                     for (var i = 0; i < 3; i++)
                       AnimatedContainer(
-                        duration: const Duration(milliseconds: 220),
+                        duration: AppMotion.duration(context, AppMotion.nav),
+                        curve: AppMotion.easeOut,
                         margin: EdgeInsets.only(left: t.space.xs),
                         width: i == _step ? 22 : 7,
                         height: 7,
@@ -238,27 +242,23 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   children: [
                     if (_step > 0) ...[
                       Expanded(
-                        child: OutlinedButton(
+                        child: PillButton(
+                          label: '上一步',
                           onPressed: _saving ? null : _back,
-                          child: const Text('上一步'),
+                          height: 48,
                         ),
                       ),
                       SizedBox(width: t.space.md),
                     ],
                     Expanded(
                       flex: _step > 0 ? 2 : 1,
-                      child: FilledButton(
+                      child: PillButton(
+                        label: _step == 2 ? '开始使用' : '下一步',
                         onPressed: _saving ? null : _next,
-                        child: _saving
-                            ? SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.2,
-                                  color: t.onAccent,
-                                ),
-                              )
-                            : Text(_step == 2 ? '开始使用' : '下一步'),
+                        style: PillButtonStyle.primary,
+                        expand: true,
+                        height: 48,
+                        loading: _saving,
                       ),
                     ),
                   ],

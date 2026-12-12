@@ -34,21 +34,16 @@ class _ChoiceCard extends StatelessWidget {
     return PressableScale(
       onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOut,
+        duration: AppMotion.duration(context, AppMotion.nav),
+        curve: AppMotion.easeOut,
         padding: EdgeInsets.symmetric(vertical: t.space.xl),
         decoration: BoxDecoration(
           color: selected ? t.accentSoft : t.card,
           borderRadius: BorderRadius.circular(t.radii.card),
-          border: Border.all(
-            color: selected ? t.accentStrong : t.divider,
-            width: selected ? 1.5 : 1,
-          ),
-          boxShadow: selected ? null : t.shadows.card,
         ),
         child: Column(
           children: [
-            Icon(icon, size: 28, color: fg),
+            Icon(icon, size: AppMetrics.iconTileSize, color: fg),
             SizedBox(height: t.space.sm),
             Row(
               mainAxisSize: MainAxisSize.min,
@@ -89,8 +84,8 @@ class _ActivityOption extends StatelessWidget {
     return PressableScale(
       onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOut,
+        duration: AppMotion.duration(context, AppMotion.nav),
+        curve: AppMotion.easeOut,
         padding: EdgeInsets.symmetric(
           horizontal: t.space.lg,
           vertical: t.space.md,
@@ -98,20 +93,16 @@ class _ActivityOption extends StatelessWidget {
         decoration: BoxDecoration(
           color: selected ? t.accentSoft : t.card,
           borderRadius: BorderRadius.circular(t.radii.card),
-          border: Border.all(
-            color: selected ? t.accentStrong : t.divider,
-            width: selected ? 1.5 : 1,
-          ),
-          boxShadow: selected ? null : t.shadows.card,
         ),
         child: Row(
           children: [
             Container(
               width: 38,
               height: 38,
+              alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: selected ? t.card : t.cardMuted,
-                borderRadius: BorderRadius.circular(t.radii.small),
+                borderRadius: BorderRadius.circular(t.radii.iconTile),
               ),
               child: Icon(
                 data.icon,
@@ -165,13 +156,18 @@ class _SwitchRow extends StatelessWidget {
     return Row(
       children: [
         Container(
-          width: 38,
-          height: 38,
+          width: AppMetrics.iconTileSize,
+          height: AppMetrics.iconTileSize,
+          alignment: Alignment.center,
           decoration: BoxDecoration(
             color: t.accentSoft,
-            shape: BoxShape.circle,
+            borderRadius: BorderRadius.circular(t.radii.iconTile),
           ),
-          child: Icon(icon, size: 19, color: t.accentStrong),
+          child: Icon(
+            icon,
+            size: AppMetrics.iconGlyphSize,
+            color: t.accentStrong,
+          ),
         ),
         SizedBox(width: t.space.md),
         Expanded(
@@ -186,6 +182,47 @@ class _SwitchRow extends StatelessWidget {
         ),
         SizedBox(width: t.space.sm),
         Switch.adaptive(value: value, onChanged: onChanged),
+      ],
+    );
+  }
+}
+
+class _LabeledNumberField extends StatelessWidget {
+  const _LabeledNumberField({
+    required this.label,
+    required this.controller,
+    required this.unit,
+    required this.onChanged,
+    this.decimal = false,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final String unit;
+  final ValueChanged<String> onChanged;
+  final bool decimal;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: t.text.captionStrong),
+        SizedBox(height: t.space.xs),
+        TextField(
+          controller: controller,
+          keyboardType: decimal
+              ? const TextInputType.numberWithOptions(decimal: true)
+              : TextInputType.number,
+          style: t.text.numberSmall,
+          decoration: InputDecoration(
+            isDense: true,
+            suffixText: unit,
+            suffixStyle: t.text.captionStrong,
+          ),
+          onChanged: onChanged,
+        ),
       ],
     );
   }
