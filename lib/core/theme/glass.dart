@@ -172,15 +172,12 @@ class AppSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final radius = BorderRadius.vertical(top: Radius.circular(t.radii.sheet));
+    final inset = padding.resolve(Directionality.of(context));
     return Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: t.card,
-        borderRadius: radius,
-        border: Border(
-          top: BorderSide(color: t.divider, width: t.space.hairline),
-        ),
+      padding: inset.add(
+        EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
       ),
+      decoration: BoxDecoration(color: t.card, borderRadius: radius),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
