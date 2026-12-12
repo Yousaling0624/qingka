@@ -56,4 +56,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('打开'), findsOneWidget);
   });
+
+  testWidgets('detail scaffold slivers render lazily', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: AppDetailScaffold(
+          title: '添加食物',
+          slivers: [
+            SliverList.builder(
+              itemCount: 400,
+              itemBuilder: (_, index) =>
+                  SizedBox(height: 56, child: Text('食物 $index')),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    expect(find.text('食物 0'), findsOneWidget);
+    expect(find.text('食物 399'), findsNothing);
+  });
 }
