@@ -1,0 +1,58 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:qingka/core/theme/app_theme.dart';
+import 'package:qingka/core/widgets/app_page_scaffold.dart';
+
+Widget _host({bool withActions = false}) {
+  return MaterialApp(
+    theme: AppTheme.light(),
+    home: AppPageScaffold(
+      title: '趋势',
+      subtitle: '近 7 天',
+      actions: withActions
+          ? [IconButton(onPressed: () {}, icon: const Icon(Icons.tune_rounded))]
+          : const [],
+      children: [
+        for (var i = 0; i < 6; i++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: SizedBox(height: 160, child: Text('区块 $i')),
+          ),
+      ],
+    ),
+  );
+}
+
+void main() {
+  testWidgets('renders the large title and subtitle', (tester) async {
+    await tester.pumpWidget(_host());
+
+    final large = tester.widget<Text>(
+      find.byKey(const Key('page-large-title')),
+    );
+    expect(large.data, '趋势');
+    expect(large.style?.fontSize, 34);
+    expect(find.text('近 7 天'), findsOneWidget);
+  });
+
+  testWidgets('collapsed bar fades in after scrolling', (tester) async {
+    await tester.pumpWidget(_host());
+
+    AnimatedOpacity bar() =>
+        tester.widget(find.byKey(const Key('page-collapsed-bar')));
+    expect(bar().opacity, 0);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -240));
+    await tester.pumpAndSettle();
+
+    expect(bar().opacity, 1);
+    final collapsed = tester.widget<Text>(find.text('趋势'));
+    expect(collapsed.style?.fontSize, 17);
+  });
+
+  testWidgets('actions appear beside the title', (tester) async {
+    await tester.pumpWidget(_host(withActions: true));
+
+    expect(find.byIcon(Icons.tune_rounded), findsNWidgets(2));
+  });
+}

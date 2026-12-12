@@ -368,7 +368,7 @@ Future<void> showPortionSheet(
   String mealType,
   DateTime day,
 ) async {
-  await showGlassSheet<void>(
+  await showAppSheet<void>(
     context,
     _PortionSheet(food: food, initialMeal: mealType, day: day),
   );

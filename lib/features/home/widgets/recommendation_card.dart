@@ -159,7 +159,7 @@ class RecommendationCard extends ConsumerWidget {
     List<MealRecommendation> recommendations,
     String meal,
   ) {
-    showGlassSheet<void>(
+    showAppSheet<void>(
       context,
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,

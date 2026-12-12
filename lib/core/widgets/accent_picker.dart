@@ -43,7 +43,7 @@ class AccentPicker extends ConsumerWidget {
     WidgetRef ref,
     Color initial,
   ) async {
-    final color = await showGlassSheet<Color>(
+    final color = await showAppSheet<Color>(
       context,
       CustomAccentSheet(initial: initial),
     );
