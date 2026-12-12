@@ -122,6 +122,18 @@ final nowProvider = StreamProvider<DateTime>((ref) {
   );
 });
 
+/// Hour-bucketed clock. The 20-second [nowProvider] tick rebuilds dependents
+/// only when the hour changes, so fallback copy and meal boundaries stay
+/// correct without churning network providers every tick.
+final clockHourProvider = Provider<DateTime>((ref) {
+  final now = ref.watch(nowProvider).value ?? DateTime.now();
+  return DateTime(now.year, now.month, now.day, now.hour);
+});
+
+final mealTypeProvider = Provider<String>((ref) {
+  return mealTypeForTime(ref.watch(clockHourProvider));
+});
+
 final todayEntriesProvider = StreamProvider<List<MealEntry>>((ref) {
   final db = ref.watch(databaseProvider);
   final day = ref.watch(selectedDayProvider);
@@ -242,8 +254,8 @@ final recommendationsProvider = FutureProvider<RecommendationResult>((
   final totals = ref.watch(dayTotalsProvider);
   final seed = ref.watch(recommendationSeedProvider);
   final avoid = ref.watch(preferencesAvoidProvider);
-  // Deliberately not watching nowProvider: a 20-second tick must not churn
-  // the network pipeline. Meal boundaries still refresh through day totals.
+  // Rebuild only when the meal bucket changes, never on every clock tick.
+  ref.watch(mealTypeProvider);
   final now = DateTime.now();
 
   List<MealRecommendation> buildLocal() => const RecommendationEngine().build(
@@ -317,7 +329,7 @@ class DailyCopyNotifier extends Notifier<DailyCopy> {
 
   @override
   DailyCopy build() {
-    final now = DateTime.now();
+    final now = ref.watch(clockHourProvider);
     final today = dateKey(now);
     final settingsState = ref.watch(settingsProvider);
     final settings = settingsState.value ?? const {};
