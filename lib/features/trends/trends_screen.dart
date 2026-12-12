@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -5,14 +8,18 @@ import 'package:uuid/uuid.dart';
 import '../../core/db/app_database.dart';
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
+import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/nutrition.dart';
-import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_page_scaffold.dart';
+import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
-import '../../core/widgets/trend_chart_card.dart';
+import '../../core/widgets/weight_dialog.dart';
 
+part 'widgets/deficit_trend_card.dart';
 part 'widgets/trends_widgets.dart';
+part 'widgets/weight_trend_card.dart';
 
 class TrendsScreen extends ConsumerStatefulWidget {
   const TrendsScreen({super.key});
@@ -56,73 +63,40 @@ class _TrendsScreenState extends ConsumerState<TrendsScreen> {
         ? null
         : NutritionMath.average(logged.map((summary) => summary.deficit));
 
-    return RefreshIndicator(
-      color: t.accentStrong,
-      backgroundColor: t.card,
+    return AppPageScaffold(
+      title: '趋势',
+      subtitle: '近 $_range 天 · 缺口为正表示在减脂区间',
       onRefresh: () async {
         ref.invalidate(daySummariesProvider);
         await ref.read(daySummariesProvider.future);
       },
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: pagePaddingFor(context),
-        children: [
-          Text('趋势', style: t.text.pageTitle),
-          SizedBox(height: t.space.xxs),
-          Text('近 $_range 天 · 缺口为正表示在减脂区间', style: t.text.caption),
-          SizedBox(height: t.space.md),
-          _RangeSwitcher(
-            ranges: _ranges,
-            selected: _range,
-            onSelect: (value) => setState(() => _range = value),
-          ),
-          SizedBox(height: t.space.md),
-          AppCard(
-            child: Row(
-              children: [
-                Expanded(
-                  child: StatColumn(
-                    label: '平均摄入',
-                    value: avgIntake == null ? '暂无' : '${avgIntake.round()}',
-                    unit: avgIntake == null ? null : 'kcal',
-                    color: avgIntake == null ? t.textSecondary : null,
-                  ),
-                ),
-                _StatDivider(color: t.divider),
-                Expanded(
-                  child: StatColumn(
-                    label: '平均消耗',
-                    value: avgBurn == null ? '暂无' : '${avgBurn.round()}',
-                    unit: avgBurn == null ? null : 'kcal',
-                    color: avgBurn == null ? t.textSecondary : null,
-                  ),
-                ),
-                _StatDivider(color: t.divider),
-                Expanded(
-                  child: StatColumn(
-                    label: '平均缺口',
-                    value: avgDeficit == null ? '暂无' : '${avgDeficit.round()}',
-                    unit: avgDeficit == null ? null : 'kcal',
-                    color: avgDeficit == null
-                        ? t.textSecondary
-                        : avgDeficit >= 0
-                        ? t.accentStrong
-                        : t.warningStrong,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          SizedBox(height: t.space.gap),
-          WeightTrendCard(
-            weights: selectedWeights,
-            goalWeight: profile?.goalWeightKg,
-            onAddWeight: () => _addWeight(context, profile, weights),
-          ),
-          SizedBox(height: t.space.gap),
-          DeficitTrendCard(summaries: selectedSummaries),
-        ],
-      ),
+      children: [
+        AppSegmentedControl<int>(
+          values: _ranges,
+          selected: _range,
+          labelOf: (range) => '$range 天',
+          onChanged: (range) => setState(() => _range = range),
+        ),
+        SizedBox(height: t.space.gap),
+        _WeightTrendCard(
+          weights: selectedWeights,
+          goalWeight: profile?.goalWeightKg,
+          onAddWeight: () => _addWeight(context, profile, weights),
+        ),
+        SizedBox(height: t.space.gap),
+        _DeficitTrendCard(
+          summaries: selectedSummaries,
+          averageDeficit: avgDeficit,
+          averageBurn: avgBurn,
+          rangeDays: _range,
+        ),
+        SizedBox(height: t.space.gap),
+        _AverageRow(
+          averageIntake: avgIntake,
+          averageDeficit: avgDeficit,
+          rangeDays: _range,
+        ),
+      ],
     );
   }
 
@@ -134,10 +108,7 @@ class _TrendsScreenState extends ConsumerState<TrendsScreen> {
     final initial = weights.isNotEmpty
         ? weights.last.weightKg
         : (profile?.weightKg ?? 70);
-    final value = await showDialog<double>(
-      context: context,
-      builder: (_) => _WeightDialog(initial: initial),
-    );
+    final value = await showWeightDialog(context, initial: initial);
     if (value == null) return;
     if (value < 20 || value > 300) {
       if (!context.mounted) return;
