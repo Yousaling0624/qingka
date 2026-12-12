@@ -13,11 +13,11 @@ import '../../core/widgets/common.dart';
 
 enum _TestStatus { idle, testing, success, failure }
 
-bool _isHttpsUrl(String value) {
+bool _isSupportedUrl(String value) {
   final uri = Uri.tryParse(value.trim());
-  return uri != null &&
-      uri.scheme.toLowerCase() == 'https' &&
-      uri.host.isNotEmpty;
+  if (uri == null || uri.host.isEmpty) return false;
+  final scheme = uri.scheme.toLowerCase();
+  return scheme == 'http' || scheme == 'https';
 }
 
 class AiSettingsScreen extends ConsumerStatefulWidget {
@@ -117,8 +117,8 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
       _failTest('请填写 Base URL 和模型名');
       return;
     }
-    if (!_isHttpsUrl(baseUrl)) {
-      _failTest('Base URL 必须使用 https://');
+    if (!_isSupportedUrl(baseUrl)) {
+      _failTest('Base URL 需以 http:// 或 https:// 开头');
       return;
     }
     if (_apiKey.text.trim().isEmpty) {
@@ -165,8 +165,8 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
       showAppSnack(context, '请填写 Base URL 和模型名', error: true);
       return;
     }
-    if (baseUrl.isNotEmpty && !_isHttpsUrl(baseUrl)) {
-      showAppSnack(context, 'Base URL 必须使用 https://', error: true);
+    if (baseUrl.isNotEmpty && !_isSupportedUrl(baseUrl)) {
+      showAppSnack(context, 'Base URL 需以 http:// 或 https:// 开头', error: true);
       return;
     }
     if (config.dailyLimit < 1 || config.dailyLimit > 200) {
@@ -433,6 +433,13 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
           message: 'API Key 仅保存在本机安全存储，不会写入备份。',
           icon: Icons.lock_outline_rounded,
         ),
+        if (_baseUrl.text.trim().toLowerCase().startsWith('http://')) ...[
+          SizedBox(height: t.space.sm),
+          const InlineNotice(
+            message: '当前使用 http，API Key 会以明文传输；建议仅用于本机或可信局域网。',
+            icon: Icons.warning_amber_rounded,
+          ),
+        ],
       ],
     );
   }
@@ -479,7 +486,7 @@ class _ModelPickerSheetState extends State<_ModelPickerSheet> {
   }
 
   bool get _canFetch =>
-      _isHttpsUrl(widget.baseUrl) && widget.apiKey.trim().isNotEmpty;
+      _isSupportedUrl(widget.baseUrl) && widget.apiKey.trim().isNotEmpty;
 
   List<String> get _visibleModels {
     final query = _search.text.trim().toLowerCase();

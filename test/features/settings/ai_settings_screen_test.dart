@@ -16,6 +16,9 @@ class _FakeAiService extends AiService {
     'deepseek-chat',
     'deepseek-reasoner',
   ];
+
+  @override
+  Future<void> testConnection(AiConfig config) async {}
 }
 
 Future<void> _pumpAiSettings(WidgetTester tester, AiConfig config) async {
@@ -118,6 +121,35 @@ void main() {
     await tester.tap(find.byIcon(Icons.add_rounded));
     await tester.pumpAndSettle();
     expect(find.text('21'), findsOneWidget);
+  });
+
+  testWidgets('http base URL is accepted for local model servers', (
+    tester,
+  ) async {
+    await _pumpAiSettings(
+      tester,
+      const AiConfig(
+        baseUrl: 'http://127.0.0.1:3425/v1',
+        model: 'deepseek-chat',
+        apiKey: 'test-key',
+        enabled: true,
+        dailyLimit: 20,
+      ),
+    );
+
+    expect(find.text('http://127.0.0.1:3425/v1'), findsOneWidget);
+    expect(find.text('Base URL 必须使用 https://'), findsNothing);
+    expect(find.textContaining('API Key 会以明文传输'), findsOneWidget);
+
+    await tester.tap(find.text('测试连接'));
+    await tester.pumpAndSettle();
+    expect(find.text('连接成功'), findsWidgets);
+
+    await tester.tap(find.text('模型'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('拉取模型'));
+    await tester.pumpAndSettle();
+    expect(find.text('deepseek-reasoner'), findsOneWidget);
   });
 
   testWidgets('legacy custom config stays editable as 自定义', (tester) async {

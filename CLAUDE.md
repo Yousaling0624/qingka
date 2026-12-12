@@ -124,7 +124,7 @@ C:\dev-toolchain\flutter\bin\flutter.bat build apk --debug
 
 - 入口：App 内「我的 → AI 功能」，填写 Base URL、API Key，通过 `/models` 拉取或手填模型，先「测试连接」再保存。
 - 预设：DeepSeek（默认 `https://api.deepseek.com/v1` + `deepseek-chat`）、OpenAI（`https://api.openai.com/v1`）、自定义；旧 Qwen/DashScope 配置按「自定义」继续可用。
-- Base URL 规范：用户输入裸域名或 `/v1` 都统一为单个 `/v1`；模型列表 `GET {base}/models`，对话 `POST {base}/chat/completions`，Header 为 Bearer Key。
+- Base URL 规范：支持 `http://` 与 `https://`（本机/可信局域网可用 http，界面提示密钥明文传输）；用户输入裸域名或 `/v1` 都统一为单个 `/v1`；模型列表 `GET {base}/models`，对话 `POST {base}/chat/completions`，Header 为 Bearer Key。
 - 每日上限为所有 AI chat 请求共用；`/models` 不计入，失败请求不扣次数。额度计数在 `app_settings` 的 `ai.requestsDate` / `ai.requestsCount`。
 - 能力：拍照识别、AI 下一餐推荐（失败回退 `RecommendationEngine`）、首页每日问候与提示（每天最多一次，缓存 `ai.copy.*`，失败用确定性兜底）。
 - Key 使用 `flutter_secure_storage` 存储（key 名 `ai.apiKey`），不写入 SQLite、源码、日志或备份文件；UI 掩码显示。
