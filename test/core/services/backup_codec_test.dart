@@ -63,6 +63,7 @@ void main() {
     expect(decoded.health.single.toJson(), payload.health.single.toJson());
     expect(decoded.settings.single.toJson(), payload.settings.single.toJson());
     expect(decoded.fasting.single.toJson(), payload.fasting.single.toJson());
+    expect(decoded.exportedAt, DateTime(2026, 1, 2));
   });
 
   test('does not serialize API keys from the backup payload', () {
