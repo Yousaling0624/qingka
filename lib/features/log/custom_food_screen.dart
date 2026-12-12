@@ -7,8 +7,9 @@ import 'package:uuid/uuid.dart';
 import '../../core/db/app_database.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
-import '../../core/theme/glass.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_detail_scaffold.dart';
+import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
 
 const _customCategories = [
@@ -127,167 +128,125 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return AppBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: SafeArea(
+    return AppDetailScaffold(
+      title: '自定义食物',
+      onBack: () => context.pop(),
+      bottomBar: PillButton(
+        label: '保存',
+        style: PillButtonStyle.primary,
+        icon: Icons.check_rounded,
+        expand: true,
+        loading: _saving,
+        onPressed: _saving ? null : _save,
+      ),
+      children: [
+        const AppSectionTitle(title: '食物信息'),
+        AppCard(
+          padding: EdgeInsets.all(t.space.md),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  t.space.page,
-                  t.space.sm,
-                  t.space.page,
-                  t.space.xs,
-                ),
-                child: Row(
-                  children: [
-                    AppIconButton(
-                      icon: Icons.arrow_back_rounded,
-                      tooltip: '返回',
-                      onTap: () => context.pop(),
-                    ),
-                    SizedBox(width: t.space.md),
-                    Expanded(child: Text('自定义食物', style: t.text.pageTitle)),
-                    SizedBox(width: t.space.sm),
-                    FilledButton(
-                      onPressed: _saving ? null : _save,
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(0, 44),
-                        padding: EdgeInsets.symmetric(horizontal: t.space.lg),
-                      ),
-                      child: _saving
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Text('保存'),
-                    ),
-                  ],
+              _labeledField(
+                label: '名称',
+                child: TextField(
+                  controller: _name,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(hintText: '例如：妈妈做的番茄炒蛋'),
                 ),
               ),
-              Expanded(
-                child: ListView(
-                  padding: EdgeInsets.fromLTRB(
-                    t.space.page,
-                    t.space.md,
-                    t.space.page,
-                    t.space.xxl,
-                  ),
-                  children: [
-                    const SectionHeader(title: '食物信息'),
-                    AppCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          TextField(
-                            controller: _name,
-                            textInputAction: TextInputAction.next,
-                            decoration: const InputDecoration(
-                              labelText: '名称',
-                              hintText: '例如：妈妈做的番茄炒蛋',
-                            ),
-                          ),
-                          SizedBox(height: t.space.md),
-                          DropdownButtonFormField<String>(
-                            initialValue: _category,
-                            isExpanded: true,
-                            decoration: const InputDecoration(labelText: '分类'),
-                            dropdownColor: t.card,
-                            items: [
-                              for (final category in _customCategories)
-                                DropdownMenuItem(
-                                  value: category,
-                                  child: Text(category),
-                                ),
-                            ],
-                            onChanged: (value) {
-                              if (value != null) {
-                                setState(() => _category = value);
-                              }
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(height: t.space.gap),
-                    const SectionHeader(title: '每 100g 营养'),
-                    AppCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _numberField(
-                                  _calories,
-                                  '热量',
-                                  'kcal / 100g',
-                                ),
-                              ),
-                              SizedBox(width: t.space.md),
-                              Expanded(
-                                child: _numberField(
-                                  _protein,
-                                  '蛋白质',
-                                  'g / 100g',
-                                ),
-                              ),
-                            ],
-                          ),
-                          SizedBox(height: t.space.md),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _numberField(_fat, '脂肪', 'g / 100g'),
-                              ),
-                              SizedBox(width: t.space.md),
-                              Expanded(
-                                child: _numberField(_carbs, '碳水', 'g / 100g'),
-                              ),
-                            ],
-                          ),
-                          SizedBox(height: t.space.md),
-                          _numberField(_sodium, '钠', 'mg / 100g'),
-                        ],
-                      ),
-                    ),
-                    SizedBox(height: t.space.gap),
-                    const SectionHeader(title: '默认份量'),
-                    AppCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _numberField(_portionGrams, '克数', 'g'),
-                              ),
-                              SizedBox(width: t.space.md),
-                              Expanded(
-                                child: TextField(
-                                  controller: _portionLabel,
-                                  decoration: const InputDecoration(
-                                    labelText: '描述',
-                                    hintText: '1 碗 / 1 份',
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          SizedBox(height: t.space.sm),
-                          Text('添加时会默认使用这个份量，仍然可以临时修改。', style: t.text.caption),
-                        ],
-                      ),
-                    ),
+              SizedBox(height: t.space.md),
+              _labeledField(
+                label: '分类',
+                child: DropdownButtonFormField<String>(
+                  initialValue: _category,
+                  isExpanded: true,
+                  decoration: const InputDecoration(),
+                  dropdownColor: t.card,
+                  items: [
+                    for (final category in _customCategories)
+                      DropdownMenuItem(value: category, child: Text(category)),
                   ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() => _category = value);
+                    }
+                  },
                 ),
               ),
             ],
           ),
         ),
-      ),
+        SizedBox(height: t.space.gap),
+        const AppSectionTitle(title: '每 100g 营养'),
+        AppCard(
+          padding: EdgeInsets.all(t.space.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: _numberField(_calories, '热量', 'kcal / 100g')),
+                  SizedBox(width: t.space.md),
+                  Expanded(child: _numberField(_protein, '蛋白质', 'g / 100g')),
+                ],
+              ),
+              SizedBox(height: t.space.md),
+              Row(
+                children: [
+                  Expanded(child: _numberField(_fat, '脂肪', 'g / 100g')),
+                  SizedBox(width: t.space.md),
+                  Expanded(child: _numberField(_carbs, '碳水', 'g / 100g')),
+                ],
+              ),
+              SizedBox(height: t.space.md),
+              _numberField(_sodium, '钠', 'mg / 100g'),
+            ],
+          ),
+        ),
+        SizedBox(height: t.space.gap),
+        const AppSectionTitle(title: '默认份量'),
+        AppCard(
+          padding: EdgeInsets.all(t.space.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: _numberField(_portionGrams, '克数', 'g')),
+                  SizedBox(width: t.space.md),
+                  Expanded(
+                    child: _labeledField(
+                      label: '描述',
+                      child: TextField(
+                        controller: _portionLabel,
+                        decoration: const InputDecoration(
+                          hintText: '1 碗 / 1 份',
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(height: t.space.sm),
+              Text('添加时会默认使用这个份量，仍然可以临时修改。', style: t.text.caption),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _labeledField({required String label, required Widget child}) {
+    final t = context.tokens;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label, style: t.text.captionStrong),
+        SizedBox(height: t.space.xs),
+        child,
+      ],
     );
   }
 
@@ -296,10 +255,13 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
     String label,
     String suffix,
   ) {
-    return TextField(
-      controller: controller,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      decoration: InputDecoration(labelText: label, suffixText: suffix),
+    return _labeledField(
+      label: label,
+      child: TextField(
+        controller: controller,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: InputDecoration(suffixText: suffix),
+      ),
     );
   }
 }
