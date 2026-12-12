@@ -7,23 +7,42 @@ import 'package:uuid/uuid.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/models/models.dart';
 import '../../../core/providers.dart';
+import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/dates.dart';
-import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/app_tag.dart';
+import '../../../core/widgets/bento.dart';
 import '../../../core/widgets/common.dart';
 
-/// "下一餐" suggestions as a horizontal carousel. The primary action logs the
-/// whole recommendation in one tap; alternatives open a secondary sheet.
-class RecommendationCard extends ConsumerWidget {
+const double _tileHeight = 344;
+
+/// "下一餐" suggestions as a paged carousel. Each page is a bento card with
+/// nested food tiles, totals and a primary log action; the header's 换一换 pill
+/// reshuffles the underlying recommendation seed.
+class RecommendationCard extends ConsumerStatefulWidget {
   const RecommendationCard({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<RecommendationCard> createState() => _RecommendationCardState();
+}
+
+class _RecommendationCardState extends ConsumerState<RecommendationCard> {
+  final PageController _controller = PageController(viewportFraction: 0.94);
+  int _page = 0;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final t = context.tokens;
-    final recs = ref.watch(recommendationsProvider);
+    final recsAsync = ref.watch(recommendationsProvider);
     final now = ref.watch(nowProvider).value ?? DateTime.now();
     final meal = mealTypeForTime(now);
+    final recs = recsAsync.value ?? const <MealRecommendation>[];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -36,91 +55,104 @@ class RecommendationCard extends ConsumerWidget {
                 style: t.text.section,
               ),
             ),
-            TextButton.icon(
-              onPressed: () =>
-                  ref.read(recommendationSeedProvider.notifier).shuffle(),
-              icon: const Icon(Icons.refresh_rounded, size: 17),
-              label: const Text('换一换'),
+            PillButton(
+              label: '换一换',
+              icon: Icons.refresh_rounded,
+              height: 32,
+              onPressed: () {
+                ref.read(recommendationSeedProvider.notifier).shuffle();
+                if (_controller.hasClients) _controller.jumpToPage(0);
+                setState(() => _page = 0);
+              },
             ),
           ],
         ),
-        SizedBox(height: t.space.xs),
-        if (recs.isLoading)
-          AppCard(
-            child: SizedBox(
-              height: 168,
-              child: Center(
-                child: SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: t.accentStrong,
-                  ),
+        SizedBox(height: t.space.sm),
+        if (recsAsync.isLoading)
+          BentoCard(
+            height: 200,
+            child: Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: t.accentStrong,
                 ),
               ),
             ),
           )
-        else if (recs.hasError)
-          AppCard(
+        else if (recsAsync.hasError)
+          BentoCard(
             child: Text(
-              '推荐加载失败：${recs.error}',
+              '推荐加载失败：${recsAsync.error}',
               style: t.text.caption.copyWith(color: t.warningStrong),
             ),
           )
-        else if ((recs.value ?? const []).isEmpty)
-          AppCard(
-            child: EmptyState(
+        else if (recs.isEmpty)
+          BentoCard(
+            child: EmptyHint(
               icon: Icons.restaurant_rounded,
               title: '先记一点，才好推荐',
               message: '添加今天的食物后，会按剩余热量和蛋白质给出下一餐。',
-              action: FilledButton.tonalIcon(
+              action: PillButton(
+                label: '添加食物',
+                style: PillButtonStyle.primary,
                 onPressed: () => context.push('/add-food?meal=$meal'),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('添加食物'),
               ),
             ),
           )
         else ...[
           SizedBox(
-            height: 238,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              clipBehavior: Clip.none,
-              itemCount: recs.value!.length,
-              separatorBuilder: (_, _) => SizedBox(width: t.space.gap),
-              itemBuilder: (context, index) {
-                final recommendation = recs.value![index];
-                return SizedBox(
-                  width: 264,
-                  child: _RecommendationTile(
-                    recommendation: recommendation,
-                    meal: meal,
-                    onLog: () => _log(context, ref, recommendation, meal),
-                  ),
-                );
-              },
-            ),
-          ),
-          if (recs.value!.length > 1)
-            Center(
-              child: TextButton(
-                onPressed: () =>
-                    _showAlternatives(context, ref, recs.value!, meal),
-                child: const Text('查看其他方案'),
+            height: _tileHeight,
+            child: PageView.builder(
+              controller: _controller,
+              padEnds: false,
+              itemCount: recs.length,
+              onPageChanged: (index) => setState(() => _page = index),
+              itemBuilder: (context, index) => Padding(
+                padding: EdgeInsets.only(right: t.space.gap),
+                child: _RecommendationTile(
+                  recommendation: recs[index],
+                  meal: meal,
+                  onLog: () => _log(recs[index], meal),
+                  onAlternatives: recs.length > 1
+                      ? () => _showAlternatives(recs, meal)
+                      : null,
+                ),
               ),
             ),
+          ),
+          SizedBox(height: t.space.md),
+          Row(
+            children: [
+              for (var i = 0; i < recs.length; i++)
+                AnimatedContainer(
+                  duration: AppMotion.nav,
+                  curve: Curves.easeOut,
+                  width: i == _page ? 16 : 6,
+                  height: 6,
+                  margin: EdgeInsets.only(right: t.space.xs),
+                  decoration: BoxDecoration(
+                    color: i == _page ? t.accentStrong : t.track,
+                    borderRadius: BorderRadius.circular(t.radii.pill),
+                  ),
+                ),
+              if (recs.length > 1) ...[
+                SizedBox(width: t.space.xs),
+                Text(
+                  '${_page.clamp(0, recs.length - 1) + 1}/${recs.length}',
+                  style: t.text.caption,
+                ),
+              ],
+            ],
+          ),
         ],
       ],
     );
   }
 
-  Future<void> _log(
-    BuildContext context,
-    WidgetRef ref,
-    MealRecommendation recommendation,
-    String meal,
-  ) async {
+  Future<void> _log(MealRecommendation recommendation, String meal) async {
     final db = ref.read(databaseProvider);
     const uuid = Uuid();
     final now = DateTime.now();
@@ -142,44 +174,54 @@ class RecommendationCard extends ConsumerWidget {
           ),
         );
       }
-      if (!context.mounted) return;
+      if (!mounted) return;
+      AppMotion.successHaptic();
       showAppSnack(
         context,
         '已记入${mealTypeLabel(meal)} · ${recommendation.calories.round()} kcal',
       );
     } catch (e) {
-      if (!context.mounted) return;
+      if (!mounted) return;
       showAppSnack(context, '记入失败：$e', error: true);
     }
   }
 
   void _showAlternatives(
-    BuildContext context,
-    WidgetRef ref,
     List<MealRecommendation> recommendations,
     String meal,
   ) {
+    final t = context.tokens;
     showAppSheet<void>(
       context,
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('其他方案', style: context.tokens.text.section),
-          SizedBox(height: context.tokens.space.xxs),
-          Text('选一组直接记入，或者回到首页继续换一换。', style: context.tokens.text.caption),
-          SizedBox(height: context.tokens.space.lg),
-          for (var i = 0; i < recommendations.length; i++) ...[
-            _AlternativeTile(
-              recommendation: recommendations[i],
-              index: i,
-              onTap: () async {
-                Navigator.of(context).pop();
-                await _log(context, ref, recommendations[i], meal);
-              },
+          Text('其他方案', style: t.text.section),
+          SizedBox(height: t.space.xxs),
+          Text('选一组直接记入，或者回到首页继续换一换。', style: t.text.caption),
+          SizedBox(height: t.space.lg),
+          for (final recommendation in recommendations)
+            Padding(
+              padding: EdgeInsets.only(bottom: t.space.sm),
+              child: NestedTile(
+                title: recommendation.items
+                    .map((item) => item.food.name)
+                    .join(' + '),
+                subtitle:
+                    '${recommendation.calories.round()} kcal · '
+                    '蛋白 ${recommendation.proteinG.round()}g · '
+                    '${recommendation.tag}',
+                trailing: Icon(
+                  Icons.add_circle_rounded,
+                  size: 22,
+                  color: t.accentStrong,
+                ),
+                onTap: () async {
+                  Navigator.of(context).pop();
+                  await _log(recommendation, meal);
+                },
+              ),
             ),
-            if (i != recommendations.length - 1)
-              SizedBox(height: context.tokens.space.sm),
-          ],
         ],
       ),
     );
@@ -191,19 +233,22 @@ class _RecommendationTile extends StatelessWidget {
     required this.recommendation,
     required this.meal,
     required this.onLog,
+    required this.onAlternatives,
   });
 
   final MealRecommendation recommendation;
   final String meal;
   final VoidCallback onLog;
+  final VoidCallback? onAlternatives;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final foods = recommendation.items
-        .map((item) => item.food.name)
-        .join(' + ');
-    return AppCard(
+    final items = recommendation.items;
+    final visible = items.take(2).toList();
+
+    return BentoCard(
+      height: _tileHeight,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -216,7 +261,6 @@ class _RecommendationTile extends StatelessWidget {
                   background: t.accentSoft,
                 ),
               ),
-              SizedBox(width: t.space.sm),
               const Spacer(),
               Text(
                 '${recommendation.calories.round()} kcal',
@@ -231,14 +275,25 @@ class _RecommendationTile extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: t.text.caption,
           ),
-          SizedBox(height: t.space.sm),
-          Text(
-            foods,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: t.text.bodyStrong,
-          ),
-          SizedBox(height: t.space.xxs),
+          SizedBox(height: t.space.md),
+          for (final item in visible)
+            Padding(
+              padding: EdgeInsets.only(bottom: t.space.sm),
+              child: NestedTile(
+                title: item.food.name,
+                subtitle: '${item.grams.round()} g',
+                trailing: Text(
+                  '${item.calories.round()} kcal',
+                  style: t.text.captionStrong,
+                ),
+              ),
+            ),
+          if (items.length > visible.length)
+            Text(
+              '还有 ${items.length - visible.length} 种食材',
+              style: t.text.caption,
+            ),
+          const Spacer(),
           Text(
             '蛋白 ${recommendation.proteinG.round()}g · '
             '脂肪 ${recommendation.fatG.round()}g · '
@@ -247,80 +302,22 @@ class _RecommendationTile extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: t.text.caption,
           ),
-          const Spacer(),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: onLog,
-              style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
-              child: Text('记入${mealTypeLabel(meal)}'),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AlternativeTile extends StatelessWidget {
-  const _AlternativeTile({
-    required this.recommendation,
-    required this.index,
-    required this.onTap,
-  });
-
-  final MealRecommendation recommendation;
-  final int index;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    return AppCard(
-      onTap: onTap,
-      padding: EdgeInsets.all(t.space.md),
-      child: Row(
-        children: [
-          Container(
-            width: 30,
-            height: 30,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: t.accentSoft,
-              shape: BoxShape.circle,
-            ),
-            child: Text(
-              '${index + 1}',
-              style: t.text.numberSmall.copyWith(color: t.accentStrong),
-            ),
-          ),
-          SizedBox(width: t.space.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  recommendation.items
-                      .map((item) => item.food.name)
-                      .join(' + '),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.text.bodyStrong,
+          SizedBox(height: t.space.md),
+          Row(
+            children: [
+              Expanded(
+                child: PillButton(
+                  label: '记入${mealTypeLabel(meal)}',
+                  style: PillButtonStyle.primary,
+                  onPressed: onLog,
                 ),
-                SizedBox(height: t.space.xxxs),
-                Text(
-                  '${recommendation.calories.round()} kcal · '
-                  '蛋白 ${recommendation.proteinG.round()}g · '
-                  '${recommendation.tag}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.text.caption,
-                ),
+              ),
+              if (onAlternatives != null) ...[
+                SizedBox(width: t.space.sm),
+                PillButton(label: '其他', onPressed: onAlternatives),
               ],
-            ),
+            ],
           ),
-          SizedBox(width: t.space.sm),
-          Icon(Icons.add_circle_rounded, size: 22, color: t.accentStrong),
         ],
       ),
     );
