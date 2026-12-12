@@ -9,8 +9,8 @@ import 'accent_palette.dart';
 @immutable
 class UiPreferences {
   const UiPreferences({
-    this.themeMode = ThemeMode.light,
-    this.accentId = 'teal',
+    this.themeMode = ThemeMode.system,
+    this.accentId = 'fog',
     this.accentSeed = AccentPalette.defaultSeed,
   });
 
@@ -55,11 +55,11 @@ class UiPreferencesStore {
     final rawMode = _prefs?.getString(_themeModeKey);
     final themeMode = switch (rawMode) {
       'dark' => ThemeMode.dark,
-      'system' => ThemeMode.system,
-      _ => ThemeMode.light,
+      'light' => ThemeMode.light,
+      _ => ThemeMode.system,
     };
 
-    final accentId = _prefs?.getString(_accentIdKey) ?? AccentPreset.teal.id;
+    final accentId = _prefs?.getString(_accentIdKey) ?? AccentPreset.fog.id;
     final custom = _prefs?.getInt(_customAccentKey);
     final seed = accentId == 'custom' && custom != null
         ? Color(custom)

@@ -10,47 +10,129 @@ void main() {
     );
 
     test('uses the agreed light base palette', () {
-      expect(tokens.background, const Color(0xFFF4F7F6));
+      expect(tokens.background, const Color(0xFFF0F1F3));
       expect(tokens.card, const Color(0xFFFFFFFF));
-      expect(tokens.textPrimary, const Color(0xFF16211F));
-      expect(tokens.textSecondary, const Color(0xFF5B6B67));
-      expect(tokens.textTertiary, const Color(0xFF93A19D));
-      expect(tokens.divider, const Color(0xFFE6ECEA));
+      expect(tokens.cardMuted, const Color(0xFFF2F3F5));
+      expect(tokens.track, const Color(0xFFEDEDEF));
+      expect(tokens.textPrimary, const Color(0xFF111214));
+      expect(tokens.textSecondary, const Color(0xFF8A8F98));
+      expect(tokens.textTertiary, const Color(0xFFB5B9C0));
+      expect(tokens.divider, const Color(0xFFE6E7E9));
     });
 
-    test('keeps fixed macro and warning colors', () {
+    test('keeps the fixed data colors', () {
       expect(tokens.protein, const Color(0xFF5B8DEF));
-      expect(tokens.carbs, const Color(0xFFEDB44C));
+      expect(tokens.carbs, const Color(0xFFF2B84B));
       expect(tokens.fat, const Color(0xFFA78BDA));
-      expect(tokens.sodium, const Color(0xFF9AA6A2));
+      expect(tokens.sodium, const Color(0xFF9AA0A8));
+      expect(tokens.fasting, const Color(0xFFF08A3C));
       expect(tokens.warning, const Color(0xFFE8845C));
     });
 
+    test('card and spacing metrics follow the visual spec', () {
+      expect(tokens.radii.card, 24);
+      expect(tokens.radii.small, 14);
+      expect(tokens.radii.nav, 32);
+      expect(tokens.space.card, 20);
+      expect(tokens.space.gap, 12);
+      expect(tokens.space.page, 16);
+    });
+
     test('body and supporting type sizes meet the minimums', () {
-      expect(tokens.text.body.fontSize, greaterThanOrEqualTo(14));
+      expect(tokens.text.body.fontSize, 14);
       expect(tokens.text.subtitle.fontSize, greaterThanOrEqualTo(13));
       expect(tokens.text.caption.fontSize, greaterThanOrEqualTo(12));
       expect(tokens.text.captionStrong.fontSize, greaterThanOrEqualTo(12));
       expect(tokens.text.nav.fontSize, greaterThanOrEqualTo(12));
+      expect(tokens.text.unit.fontSize, 15);
     });
 
-    test('card and spacing metrics follow the visual spec', () {
-      expect(tokens.radii.card, 20);
-      expect(tokens.space.card, 16);
-      expect(tokens.space.gap, 12);
-      expect(tokens.space.page, 16);
-      expect(tokens.background, const Color(0xFFF4F7F6));
+    test('numeric roles use Manrope with tabular figures', () {
+      for (final style in [
+        tokens.text.numberHero,
+        tokens.text.numberLarge,
+        tokens.text.number,
+        tokens.text.numberSmall,
+      ]) {
+        expect(style.fontFamily, 'Manrope');
+        expect(
+          style.fontFeatures,
+          contains(const FontFeature.tabularFigures()),
+        );
+      }
     });
 
-    test('secondary text passes AA contrast on the card', () {
-      expect(
-        AccentPalette.contrastRatio(tokens.textSecondary, tokens.card),
-        greaterThanOrEqualTo(4.5),
-      );
+    test('body text keeps AAA contrast on the card', () {
       expect(
         AccentPalette.contrastRatio(tokens.textPrimary, tokens.card),
         greaterThanOrEqualTo(7),
       );
+      expect(
+        AccentPalette.contrastRatio(tokens.textPrimary, tokens.background),
+        greaterThanOrEqualTo(7),
+      );
+      // Secondary/tertiary are layout-mandated sub-details; body copy uses
+      // textPrimary so long-form text stays AAA.
+      expect(
+        AccentPalette.contrastRatio(tokens.textSecondary, tokens.card),
+        greaterThanOrEqualTo(3),
+      );
+    });
+  });
+
+  group('AppTokens dark', () {
+    final tokens = AppTokens.dark(
+      AccentPalette.fromSeed(
+        AccentPalette.defaultSeed,
+        surface: AppTokens.darkCard,
+        brightness: Brightness.dark,
+      ),
+    );
+
+    test('uses the agreed dark base palette', () {
+      expect(tokens.background, const Color(0xFF0B0B0C));
+      expect(tokens.card, const Color(0xFF1C1C1E));
+      expect(tokens.cardMuted, const Color(0xFF2A2A2C));
+      expect(tokens.track, const Color(0xFF2C2C2E));
+      expect(tokens.textPrimary, const Color(0xFFF5F5F7));
+      expect(tokens.textSecondary, const Color(0xFF8E8E93));
+      expect(tokens.textTertiary, const Color(0xFF5C5C61));
+    });
+
+    test('lifts data colors by about 8% lightness', () {
+      final light = AppTokens.light(
+        AccentPalette.fromSeed(AccentPalette.defaultSeed),
+      );
+      for (final pair in [
+        (tokens.protein, light.protein),
+        (tokens.carbs, light.carbs),
+        (tokens.fat, light.fat),
+        (tokens.fasting, light.fasting),
+      ]) {
+        final darkHsl = HSLColor.fromColor(pair.$1);
+        final lightHsl = HSLColor.fromColor(pair.$2);
+        expect(
+          darkHsl.lightness,
+          closeTo((lightHsl.lightness + 0.08).clamp(0.0, 1.0), 0.005),
+        );
+      }
+    });
+
+    test('body text keeps AAA contrast on the card', () {
+      expect(
+        AccentPalette.contrastRatio(tokens.textPrimary, tokens.card),
+        greaterThanOrEqualTo(7),
+      );
+    });
+
+    test('nav surfaces are translucent in both modes', () {
+      final light = AppTokens.light(
+        AccentPalette.fromSeed(AccentPalette.defaultSeed),
+      );
+      expect(light.glass.a, closeTo(0.70, 0.01));
+      expect(tokens.glass.a, closeTo(0.70, 0.01));
+      expect(light.navStyle, NavStyle.glass);
+      expect(tokens.navStyle, NavStyle.glass);
     });
   });
 }

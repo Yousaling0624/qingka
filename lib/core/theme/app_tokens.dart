@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 
 import 'accent_palette.dart';
 
+/// Material used by the floating navigation. `glass` keeps the live backdrop
+/// blur; `solid` is the low-cost fallback used when the user disables blur.
+enum NavStyle { glass, solid }
+
 /// Semantic design tokens for 轻卡.
 ///
 /// This file is the only place in the UI allowed to contain literal colors,
@@ -14,6 +18,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
     required this.background,
     required this.card,
     required this.cardMuted,
+    required this.track,
     required this.textPrimary,
     required this.textSecondary,
     required this.textTertiary,
@@ -26,6 +31,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
     required this.carbs,
     required this.fat,
     required this.sodium,
+    required this.fasting,
     required this.warning,
     required this.warningStrong,
     required this.warningSoft,
@@ -33,6 +39,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
     required this.glassBorder,
     required this.switchOff,
     required this.navUnselected,
+    this.navStyle = NavStyle.glass,
     required this.text,
     required this.space,
     required this.radii,
@@ -44,6 +51,9 @@ class AppTokens extends ThemeExtension<AppTokens> {
   final Color background;
   final Color card;
   final Color cardMuted;
+
+  /// Fixed neutral track for rings, bars and progress rails.
+  final Color track;
   final Color textPrimary;
   final Color textSecondary;
   final Color textTertiary;
@@ -58,6 +68,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
   final Color carbs;
   final Color fat;
   final Color sodium;
+  final Color fasting;
 
   final Color warning;
   final Color warningStrong;
@@ -67,6 +78,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
   final Color glassBorder;
   final Color switchOff;
   final Color navUnselected;
+  final NavStyle navStyle;
 
   final AppTextStyles text;
   final AppSpace space;
@@ -74,40 +86,55 @@ class AppTokens extends ThemeExtension<AppTokens> {
   final AppShadows shadows;
 
   static const Color lightCard = Color(0xFFFFFFFF);
-  static const Color darkCard = Color(0xFF151F1C);
+  static const Color darkCard = Color(0xFF1C1C1E);
+
+  /// Lifts a data color by [amount] in HSL lightness. Used to keep data
+  /// colors legible on the dark card (~8% brighter).
+  static Color brighten(Color color, double amount) {
+    final hsl = HSLColor.fromColor(color);
+    return hsl
+        .withLightness((hsl.lightness + amount).clamp(0.0, 1.0))
+        .toColor();
+  }
 
   factory AppTokens.light(AccentPalette palette) {
     const card = lightCard;
     const warning = Color(0xFFE8845C);
     final warningStrong = AccentPalette.ensureContrast(warning, card, 4.5);
+    const primary = Color(0xFF111214);
+    const secondary = Color(0xFF8A8F98);
+    const tertiary = Color(0xFFB5B9C0);
     return AppTokens(
       brightness: Brightness.light,
-      background: const Color(0xFFF4F7F6),
+      background: const Color(0xFFF0F1F3),
       card: card,
-      cardMuted: const Color(0xFFF2F6F5),
-      textPrimary: const Color(0xFF16211F),
-      textSecondary: const Color(0xFF5B6B67),
-      // Decorative only. Body copy uses textSecondary to keep >= 4.5:1.
-      textTertiary: const Color(0xFF93A19D),
-      divider: const Color(0xFFE6ECEA),
+      cardMuted: const Color(0xFFF2F3F5),
+      track: const Color(0xFFEDEDEF),
+      textPrimary: primary,
+      textSecondary: secondary,
+      // Decorative only. Body copy uses textPrimary so long text stays AA.
+      textTertiary: tertiary,
+      divider: const Color(0xFFE6E7E9),
       accent: palette.accent,
       accentStrong: palette.accentStrong,
       accentSoft: palette.accentSoft,
       onAccent: palette.onAccent,
       protein: const Color(0xFF5B8DEF),
-      carbs: const Color(0xFFEDB44C),
+      carbs: const Color(0xFFF2B84B),
       fat: const Color(0xFFA78BDA),
-      sodium: const Color(0xFF9AA6A2),
+      sodium: const Color(0xFF9AA0A8),
+      fasting: const Color(0xFFF08A3C),
       warning: warning,
       warningStrong: warningStrong,
-      warningSoft: Color.alphaBlend(warning.withValues(alpha: 0.12), card),
-      glass: Colors.white.withValues(alpha: 0.72),
-      glassBorder: Colors.black.withValues(alpha: 0.06),
-      switchOff: const Color(0xFFD5DEDB),
-      navUnselected: const Color(0xFF5B6B67),
+      warningSoft: Color.alphaBlend(warning.withValues(alpha: 0.15), card),
+      glass: Colors.white.withValues(alpha: 0.70),
+      glassBorder: Colors.white.withValues(alpha: 0.60),
+      switchOff: const Color(0xFFD9DBDF),
+      navUnselected: secondary,
       text: AppTextStyles.light(
-        primary: const Color(0xFF16211F),
-        secondary: const Color(0xFF5B6B67),
+        primary: primary,
+        secondary: secondary,
+        tertiary: tertiary,
         accentStrong: palette.accentStrong,
       ),
       space: const AppSpace(),
@@ -118,35 +145,49 @@ class AppTokens extends ThemeExtension<AppTokens> {
 
   factory AppTokens.dark(AccentPalette palette) {
     const card = darkCard;
-    const warning = Color(0xFFF09A72);
-    final warningStrong = AccentPalette.ensureContrast(warning, card, 4.5);
+    const warning = Color(0xFFE8845C);
+    final warningBright = brighten(warning, 0.08);
+    final warningStrong = AccentPalette.ensureContrast(
+      warningBright,
+      card,
+      4.5,
+    );
+    const primary = Color(0xFFF5F5F7);
+    const secondary = Color(0xFF8E8E93);
+    const tertiary = Color(0xFF5C5C61);
     return AppTokens(
       brightness: Brightness.dark,
-      background: const Color(0xFF0E1513),
+      background: const Color(0xFF0B0B0C),
       card: card,
-      cardMuted: const Color(0xFF1B2723),
-      textPrimary: const Color(0xFFF1F7F4),
-      textSecondary: const Color(0xFFA9B8B3),
-      textTertiary: const Color(0xFF7E8D88),
-      divider: const Color(0xFF2A3732),
-      accent: palette.accent,
+      cardMuted: const Color(0xFF2A2A2C),
+      track: const Color(0xFF2C2C2E),
+      textPrimary: primary,
+      textSecondary: secondary,
+      textTertiary: tertiary,
+      divider: const Color(0xFF2C2C2E),
+      accent: brighten(palette.accent, 0.08),
       accentStrong: palette.accentStrong,
       accentSoft: palette.accentSoft,
       onAccent: palette.onAccent,
-      protein: const Color(0xFF7FA8F5),
-      carbs: const Color(0xFFF0C56A),
-      fat: const Color(0xFFBBA6E6),
-      sodium: const Color(0xFFADB8B4),
-      warning: warning,
+      protein: brighten(const Color(0xFF5B8DEF), 0.08),
+      carbs: brighten(const Color(0xFFF2B84B), 0.08),
+      fat: brighten(const Color(0xFFA78BDA), 0.08),
+      sodium: brighten(const Color(0xFF9AA0A8), 0.08),
+      fasting: brighten(const Color(0xFFF08A3C), 0.08),
+      warning: warningBright,
       warningStrong: warningStrong,
-      warningSoft: Color.alphaBlend(warning.withValues(alpha: 0.16), card),
-      glass: card.withValues(alpha: 0.84),
+      warningSoft: Color.alphaBlend(
+        warningBright.withValues(alpha: 0.16),
+        card,
+      ),
+      glass: const Color(0xFF2A2A2C).withValues(alpha: 0.70),
       glassBorder: Colors.white.withValues(alpha: 0.10),
-      switchOff: const Color(0xFF3A4743),
-      navUnselected: const Color(0xFFA9B8B3),
+      switchOff: const Color(0xFF3A3A3C),
+      navUnselected: secondary,
       text: AppTextStyles.dark(
-        primary: const Color(0xFFF1F7F4),
-        secondary: const Color(0xFFA9B8B3),
+        primary: primary,
+        secondary: secondary,
+        tertiary: tertiary,
         accentStrong: palette.accentStrong,
       ),
       space: const AppSpace(),
@@ -165,9 +206,12 @@ class AppTokens extends ThemeExtension<AppTokens> {
     );
   }
 
-  /// ClipRRect-free track color for gauges and macro bars.
-  Color trackOf(Color color) =>
-      Color.alphaBlend(color.withValues(alpha: 0.12), card);
+  /// Neutral rail behind rings, gauges and macro bars.
+  Color trackOf(Color color) => track;
+
+  /// Tinted rail used inside data-coloured pills and tags.
+  Color tintOf(Color color, [double alpha = 0.15]) =>
+      Color.alphaBlend(color.withValues(alpha: alpha), card);
 
   bool get isDark => brightness == Brightness.dark;
 
@@ -177,6 +221,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
     Color? background,
     Color? card,
     Color? cardMuted,
+    Color? track,
     Color? textPrimary,
     Color? textSecondary,
     Color? textTertiary,
@@ -189,6 +234,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
     Color? carbs,
     Color? fat,
     Color? sodium,
+    Color? fasting,
     Color? warning,
     Color? warningStrong,
     Color? warningSoft,
@@ -196,6 +242,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
     Color? glassBorder,
     Color? switchOff,
     Color? navUnselected,
+    NavStyle? navStyle,
     AppTextStyles? text,
     AppSpace? space,
     AppRadius? radii,
@@ -206,6 +253,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
       background: background ?? this.background,
       card: card ?? this.card,
       cardMuted: cardMuted ?? this.cardMuted,
+      track: track ?? this.track,
       textPrimary: textPrimary ?? this.textPrimary,
       textSecondary: textSecondary ?? this.textSecondary,
       textTertiary: textTertiary ?? this.textTertiary,
@@ -218,6 +266,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
       carbs: carbs ?? this.carbs,
       fat: fat ?? this.fat,
       sodium: sodium ?? this.sodium,
+      fasting: fasting ?? this.fasting,
       warning: warning ?? this.warning,
       warningStrong: warningStrong ?? this.warningStrong,
       warningSoft: warningSoft ?? this.warningSoft,
@@ -225,6 +274,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
       glassBorder: glassBorder ?? this.glassBorder,
       switchOff: switchOff ?? this.switchOff,
       navUnselected: navUnselected ?? this.navUnselected,
+      navStyle: navStyle ?? this.navStyle,
       text: text ?? this.text,
       space: space ?? this.space,
       radii: radii ?? this.radii,
@@ -240,6 +290,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
       background: Color.lerp(background, other.background, t)!,
       card: Color.lerp(card, other.card, t)!,
       cardMuted: Color.lerp(cardMuted, other.cardMuted, t)!,
+      track: Color.lerp(track, other.track, t)!,
       textPrimary: Color.lerp(textPrimary, other.textPrimary, t)!,
       textSecondary: Color.lerp(textSecondary, other.textSecondary, t)!,
       textTertiary: Color.lerp(textTertiary, other.textTertiary, t)!,
@@ -252,6 +303,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
       carbs: Color.lerp(carbs, other.carbs, t)!,
       fat: Color.lerp(fat, other.fat, t)!,
       sodium: Color.lerp(sodium, other.sodium, t)!,
+      fasting: Color.lerp(fasting, other.fasting, t)!,
       warning: Color.lerp(warning, other.warning, t)!,
       warningStrong: Color.lerp(warningStrong, other.warningStrong, t)!,
       warningSoft: Color.lerp(warningSoft, other.warningSoft, t)!,
@@ -259,6 +311,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
       glassBorder: Color.lerp(glassBorder, other.glassBorder, t)!,
       switchOff: Color.lerp(switchOff, other.switchOff, t)!,
       navUnselected: Color.lerp(navUnselected, other.navUnselected, t)!,
+      navStyle: t < 0.5 ? navStyle : other.navStyle,
       text: AppTextStyles.lerp(text, other.text, t),
       space: t < 0.5 ? space : other.space,
       radii: t < 0.5 ? radii : other.radii,
@@ -292,6 +345,7 @@ class AppTextStyles {
     required this.numberLarge,
     required this.number,
     required this.numberSmall,
+    required this.unit,
     required this.button,
     required this.nav,
   });
@@ -310,29 +364,34 @@ class AppTextStyles {
   final TextStyle numberLarge;
   final TextStyle number;
   final TextStyle numberSmall;
+  final TextStyle unit;
   final TextStyle button;
   final TextStyle nav;
 
   static const _tabular = [FontFeature.tabularFigures()];
+  static const _numericFamily = 'Manrope';
 
   factory AppTextStyles.light({
     required Color primary,
     required Color secondary,
+    required Color tertiary,
     required Color accentStrong,
   }) {
     return AppTextStyles(
       display: TextStyle(
-        fontSize: 40,
-        height: 1.1,
-        fontWeight: FontWeight.w600,
+        fontSize: 44,
+        height: 1.05,
+        fontWeight: FontWeight.w700,
         letterSpacing: -0.8,
+        fontFamily: _numericFamily,
+        fontFeatures: _tabular,
         color: primary,
       ),
       pageTitle: TextStyle(
-        fontSize: 28,
-        height: 1.15,
-        fontWeight: FontWeight.w600,
-        letterSpacing: -0.6,
+        fontSize: 34,
+        height: 1.12,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.7,
         color: primary,
       ),
       section: TextStyle(
@@ -343,10 +402,10 @@ class AppTextStyles {
         color: primary,
       ),
       cardTitle: TextStyle(
-        fontSize: 16,
+        fontSize: 15,
         height: 1.3,
-        fontWeight: FontWeight.w600,
-        color: primary,
+        fontWeight: FontWeight.w500,
+        color: secondary,
       ),
       subtitle: TextStyle(
         fontSize: 13,
@@ -367,13 +426,13 @@ class AppTextStyles {
         color: primary,
       ),
       caption: TextStyle(
-        fontSize: 12,
-        height: 1.45,
+        fontSize: 13,
+        height: 1.4,
         fontWeight: FontWeight.w400,
-        color: secondary,
+        color: tertiary,
       ),
       captionStrong: TextStyle(
-        fontSize: 12,
+        fontSize: 13,
         height: 1.3,
         fontWeight: FontWeight.w600,
         color: secondary,
@@ -385,33 +444,45 @@ class AppTextStyles {
         color: accentStrong,
       ),
       numberHero: TextStyle(
-        fontSize: 34,
-        height: 1.1,
-        fontWeight: FontWeight.w600,
-        letterSpacing: -0.8,
+        fontSize: 40,
+        height: 1.05,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.5,
+        fontFamily: _numericFamily,
         fontFeatures: _tabular,
         color: primary,
       ),
       numberLarge: TextStyle(
-        fontSize: 24,
-        height: 1.2,
-        fontWeight: FontWeight.w600,
+        fontSize: 36,
+        height: 1.1,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.5,
+        fontFamily: _numericFamily,
         fontFeatures: _tabular,
         color: primary,
       ),
       number: TextStyle(
-        fontSize: 16,
-        height: 1.3,
-        fontWeight: FontWeight.w600,
+        fontSize: 20,
+        height: 1.2,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.2,
+        fontFamily: _numericFamily,
         fontFeatures: _tabular,
         color: primary,
       ),
       numberSmall: TextStyle(
-        fontSize: 13,
+        fontSize: 16,
         height: 1.3,
         fontWeight: FontWeight.w600,
+        fontFamily: _numericFamily,
         fontFeatures: _tabular,
         color: primary,
+      ),
+      unit: TextStyle(
+        fontSize: 15,
+        height: 1.2,
+        fontWeight: FontWeight.w500,
+        color: secondary,
       ),
       button: TextStyle(
         fontSize: 15,
@@ -431,10 +502,12 @@ class AppTextStyles {
   factory AppTextStyles.dark({
     required Color primary,
     required Color secondary,
+    required Color tertiary,
     required Color accentStrong,
   }) => AppTextStyles.light(
     primary: primary,
     secondary: secondary,
+    tertiary: tertiary,
     accentStrong: accentStrong,
   );
 
@@ -454,6 +527,7 @@ class AppTextStyles {
       numberLarge: TextStyle.lerp(a.numberLarge, b.numberLarge, t)!,
       number: TextStyle.lerp(a.number, b.number, t)!,
       numberSmall: TextStyle.lerp(a.numberSmall, b.numberSmall, t)!,
+      unit: TextStyle.lerp(a.unit, b.unit, t)!,
       button: TextStyle.lerp(a.button, b.button, t)!,
       nav: TextStyle.lerp(a.nav, b.nav, t)!,
     );
@@ -474,21 +548,23 @@ class AppSpace {
   double get xl => AppSpacing.s20;
   double get xxl => AppSpacing.s24;
   double get page => AppSpacing.s16;
-  double get card => AppSpacing.s16;
+  double get card => AppSpacing.s20;
   double get gap => AppSpacing.s12;
-  double get hairline => 1;
+  double get hairline => 0.5;
 }
 
 @immutable
 class AppRadius {
   const AppRadius();
 
-  double get card => AppRadii.r20;
-  double get small => AppRadii.r12;
-  double get button => AppRadii.r16;
+  double get card => AppRadii.r24;
+  double get small => AppRadii.r14;
+  double get button => AppRadii.r14;
   double get sheet => AppRadii.r28;
   double get pill => AppRadii.r999;
   double get dot => AppRadii.r4;
+  double get nav => AppRadii.r32;
+  double get iconTile => AppRadii.r10;
 }
 
 @immutable
@@ -506,78 +582,32 @@ class AppShadows {
   final List<BoxShadow> camera;
 
   factory AppShadows.light(Color accentStrong) {
-    return AppShadows(
-      card: const [
+    return const AppShadows(
+      card: [],
+      soft: [],
+      nav: [
         BoxShadow(
-          color: Color(0x0F142824),
-          blurRadius: 16,
-          offset: Offset(0, 4),
-        ),
-        BoxShadow(
-          color: Color(0x0A142824),
-          blurRadius: 2,
-          offset: Offset(0, 1),
+          color: Color(0x14000000),
+          blurRadius: 20,
+          offset: Offset(0, 6),
         ),
       ],
-      soft: const [
-        BoxShadow(
-          color: Color(0x08142824),
-          blurRadius: 8,
-          offset: Offset(0, 2),
-        ),
-      ],
-      nav: const [
-        BoxShadow(
-          color: Color(0x14142824),
-          blurRadius: 24,
-          offset: Offset(0, 8),
-        ),
-      ],
-      camera: [
-        BoxShadow(
-          color: accentStrong.withValues(alpha: 0.22),
-          blurRadius: 12,
-          offset: const Offset(0, 4),
-        ),
-      ],
+      camera: [],
     );
   }
 
   factory AppShadows.dark(Color accentStrong) {
-    return AppShadows(
-      card: const [
+    return const AppShadows(
+      card: [],
+      soft: [],
+      nav: [
         BoxShadow(
-          color: Color(0x73000000),
-          blurRadius: 18,
+          color: Color(0x14000000),
+          blurRadius: 20,
           offset: Offset(0, 6),
         ),
-        BoxShadow(
-          color: Color(0x40000000),
-          blurRadius: 3,
-          offset: Offset(0, 1),
-        ),
       ],
-      soft: const [
-        BoxShadow(
-          color: Color(0x4D000000),
-          blurRadius: 8,
-          offset: Offset(0, 2),
-        ),
-      ],
-      nav: const [
-        BoxShadow(
-          color: Color(0x8C000000),
-          blurRadius: 24,
-          offset: Offset(0, 8),
-        ),
-      ],
-      camera: [
-        BoxShadow(
-          color: accentStrong.withValues(alpha: 0.32),
-          blurRadius: 14,
-          offset: const Offset(0, 4),
-        ),
-      ],
+      camera: [],
     );
   }
 
@@ -609,13 +639,13 @@ class AppShadows {
 
 /// Component metrics shared by shell and pages.
 abstract final class AppMetrics {
-  /// Total visual height of the floating navigation, including the camera
-  /// protrusion and the 8dp gap above the system inset.
-  static const double bottomNavHeight = 78;
-  static const double bottomNavBarHeight = 60;
-  static const double bottomNavCameraSize = 56;
-  static const double bottomNavProtrusion = 6;
-  static const double pageBottomGap = 16;
+  /// Visual height of the floating capsule. The camera sits inside it.
+  static const double bottomNavHeight = 64;
+  static const double bottomNavBarHeight = 64;
+  static const double bottomNavCameraSize = 48;
+  static const double bottomNavProtrusion = 0;
+  static const double bottomNavBottomGap = 8;
+  static const double pageBottomGap = 24;
 }
 
 /// Public colors kept for legacy screens and platform glue.
@@ -623,36 +653,36 @@ abstract final class AppMetrics {
 /// New code should prefer `context.tokens`. These constants mirror the light
 /// token set so untouched screens remain readable after the light-mode switch.
 abstract final class AppColors {
-  static const bg = Color(0xFFF4F7F6);
+  static const bg = Color(0xFFF0F1F3);
   static const bg2 = bg;
   static const bg3 = bg;
   static const surface = Color(0xFFFFFFFF);
   static const sheet = Color(0xFFFFFFFF);
-  static const snack = Color(0xFF16211F);
+  static const snack = Color(0xFF111214);
   static const snackLight = Color(0xFFFFFFFF);
 
-  static const mint = Color(0xFF2B9A9A);
-  static const mintDeep = Color(0xFF1E6A6A);
+  static const mint = Color(0xFF5B8DEF);
+  static const mintDeep = Color(0xFF2F5FE0);
   static const onMint = Color(0xFFFFFFFF);
 
   static const orange = Color(0xFFE8845C);
-  static const orangeStrong = Color(0xFFC74D1C);
+  static const orangeStrong = Color(0xFFC94F40);
   static const onOrange = Color(0xFFFFFFFF);
-  static const red = Color(0xFFC74D1C);
+  static const red = Color(0xFFC94F40);
 
   static const focus = Color(0xFF5B8DEF);
   static const blue = Color(0xFF5B8DEF);
-  static const pink = Color(0xFFE8845C);
-  static const yellow = Color(0xFFEDB44C);
+  static const pink = Color(0xFFF08A3C);
+  static const yellow = Color(0xFFF2B84B);
   static const purple = Color(0xFFA78BDA);
   static const sky = Color(0xFF5B8DEF);
 
-  static const text = Color(0xFF16211F);
-  static const muted = Color(0xFF5B6B67);
-  static const faint = Color(0xFF93A19D);
-  static const stroke = Color(0xFFE6ECEA);
-  static const fill = Color(0xFFF2F6F5);
-  static const switchOff = Color(0xFFD5DEDB);
+  static const text = Color(0xFF111214);
+  static const muted = Color(0xFF8A8F98);
+  static const faint = Color(0xFFB5B9C0);
+  static const stroke = Color(0xFFE6E7E9);
+  static const fill = Color(0xFFF2F3F5);
+  static const switchOff = Color(0xFFD9DBDF);
 
   // Light aliases used by screens written before the light theme existed.
   static const lightBg = bg;
