@@ -666,6 +666,11 @@ abstract final class AppMetrics {
   /// Height of the small centred title shown once the large title scrolls away.
   static const double collapsedBarHeight = 44;
 
+  /// Compact top bar used by pushed detail pages: back target plus centred
+  /// title. It is deliberately shorter than a root page's large title.
+  static const double detailBarHeight = 52;
+  static const double detailBackSize = 44;
+
   /// 28dp rounded-square data icon used in bento cards and settings rows.
   static const double iconTileSize = 28;
   static const double iconGlyphSize = 15;
