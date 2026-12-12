@@ -57,6 +57,23 @@ void main() {
     expect(secondary, 1);
   });
 
+  testWidgets('PillButton can show a spinner while keeping its label', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        const PillButton(
+          label: '保存',
+          style: PillButtonStyle.primary,
+          loading: true,
+        ),
+      ),
+    );
+
+    expect(find.text('保存'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+  });
+
   testWidgets('segmented control reports the new value', (tester) async {
     var value = 7;
     await tester.pumpWidget(

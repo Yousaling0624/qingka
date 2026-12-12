@@ -606,6 +606,7 @@ class PillButton extends StatelessWidget {
     this.icon,
     this.expand = false,
     this.height,
+    this.loading = false,
   });
 
   final String label;
@@ -615,11 +616,15 @@ class PillButton extends StatelessWidget {
   final bool expand;
   final double? height;
 
+  /// Replaces the leading icon with an 18dp spinner while an async action runs.
+  /// The label stays visible so the button keeps its width.
+  final bool loading;
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final primary = style == PillButtonStyle.primary;
-    final enabled = onPressed != null;
+    final enabled = onPressed != null || loading;
     final foreground = primary ? t.onAccent : t.textPrimary;
     final background = primary ? t.accentStrong : t.cardMuted;
     final radius = primary ? t.radii.button : t.radii.pill;
@@ -643,10 +648,18 @@ class PillButton extends StatelessWidget {
             mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              if (icon != null) ...[
+              if (loading)
+                SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: foreground,
+                  ),
+                )
+              else if (icon != null)
                 Icon(icon, size: 18, color: foreground),
-                SizedBox(width: t.space.xs),
-              ],
+              if (loading || icon != null) SizedBox(width: t.space.xs),
               if (expand)
                 Flexible(
                   child: Text(
