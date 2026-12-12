@@ -57,7 +57,7 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
         context,
         unavailable
             ? '没有读到健康数据，请检查 Health Connect 授权和手表同步'
-            : '已同步 ${summary.source} · 活动 ${summary.activeCalories.round()} kcal',
+            : '已同步健康数据 · 活动 ${summary.activeCalories.round()} kcal',
         error: unavailable,
       );
     } catch (e) {
