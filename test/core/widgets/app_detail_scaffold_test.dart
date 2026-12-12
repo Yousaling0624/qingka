@@ -1,0 +1,59 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:qingka/core/theme/app_theme.dart';
+import 'package:qingka/core/widgets/app_detail_scaffold.dart';
+
+void main() {
+  testWidgets('detail scaffold shows the compact title and bottom action', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: AppDetailScaffold(
+          title: '每日目标',
+          subtitle: '热量与宏量',
+          bottomBar: FilledButton(onPressed: () {}, child: const Text('保存')),
+          children: const [Text('body')],
+        ),
+      ),
+    );
+
+    expect(find.byKey(const Key('detail-title')), findsOneWidget);
+    expect(find.text('每日目标'), findsOneWidget);
+    expect(find.text('热量与宏量'), findsOneWidget);
+    expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
+    expect(find.text('保存'), findsOneWidget);
+    expect(find.text('body'), findsOneWidget);
+  });
+
+  testWidgets('detail scaffold back affordance pops the route', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const AppDetailScaffold(title: '个人资料'),
+                  ),
+                ),
+                child: const Text('打开'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    expect(find.text('个人资料'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('打开'), findsOneWidget);
+  });
+}
