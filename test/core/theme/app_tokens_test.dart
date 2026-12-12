@@ -81,13 +81,16 @@ void main() {
   });
 
   group('AppTokens dark', () {
-    final tokens = AppTokens.dark(
-      AccentPalette.fromSeed(
-        AccentPalette.defaultSeed,
-        surface: AppTokens.darkCard,
-        brightness: Brightness.dark,
-      ),
+    final palette = AccentPalette.fromSeed(
+      AccentPalette.defaultSeed,
+      surface: AppTokens.darkCard,
+      brightness: Brightness.dark,
     );
+    final tokens = AppTokens.dark(palette);
+
+    test('uses the already-lifted dark accent without lifting it twice', () {
+      expect(tokens.accent, palette.accent);
+    });
 
     test('uses the agreed dark base palette', () {
       expect(tokens.background, const Color(0xFF0B0B0C));
