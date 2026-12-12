@@ -51,11 +51,18 @@ void main() {
             ),
           ),
           sevenDayAverageProvider.overrideWith((ref) async => 300),
+          healthDemoProvider.overrideWithValue(true),
           nowProvider.overrideWith((ref) => Stream.value(now)),
           fastingPlanProvider.overrideWithValue(plan),
           fastingStatusProvider.overrideWithValue(plan.status(now)),
           recommendationsProvider.overrideWith(
             (ref) async => const <MealRecommendation>[],
+          ),
+          weightLogsProvider.overrideWith(
+            (ref) => Stream.value(const <WeightLog>[]),
+          ),
+          daySummariesProvider.overrideWith(
+            (ref) async => const <DaySummary>[],
           ),
         ],
         child: MaterialApp(
@@ -66,25 +73,129 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Ring card and macro card.
-    expect(find.text('今日热量'), findsOneWidget);
+    // Energy card with its four macro rings and remaining budget.
+    expect(find.text('今日能量'), findsOneWidget);
     expect(find.text('还可吃'), findsOneWidget);
-    expect(find.text('营养目标'), findsOneWidget);
+    expect(find.text('热量'), findsOneWidget);
     expect(find.text('蛋白质'), findsOneWidget);
     expect(find.text('碳水'), findsOneWidget);
     expect(find.text('脂肪'), findsOneWidget);
 
-    // Demo health is shown exactly once on the page.
-    expect(find.text('演示数据 · 健康消耗为模拟值'), findsOneWidget);
+    // Demo health is a single quiet line instead of a banner.
+    expect(find.text('演示健康数据 · 可在「我的」中关闭'), findsOneWidget);
 
-    // Empty guidance replaces four empty meal rows.
-    expect(find.text('拍一张，开始今天的记录'), findsOneWidget);
-    expect(find.text('先记一点，才好推荐'), findsOneWidget);
-    expect(find.text('拍照记录'), findsOneWidget);
-    expect(find.text('手动添加'), findsNothing);
+    // Bento half cards summarise fasting, weight, today and the 7-day window.
+    expect(find.text('轻断食'), findsOneWidget);
+    expect(find.text('体重'), findsOneWidget);
+    expect(find.text('今日记录'), findsOneWidget);
+    expect(find.text('近 7 天缺口'), findsOneWidget);
 
-    // The next-meal section keeps its swap action.
+    // The next-meal section keeps its swap action and empty guidance.
     expect(find.text('下一餐 · 午餐'), findsOneWidget);
     expect(find.text('换一换'), findsOneWidget);
+    expect(find.text('先记一点，才好推荐'), findsOneWidget);
+
+    // AI capture entry is present without adding a service.
+    expect(find.text('AI 拍照识别'), findsOneWidget);
+  });
+
+  testWidgets('home renders the next-meal carousel with nested food tiles', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 3600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final now = DateTime(2026, 1, 15, 12, 30);
+    const plan = FastingPlan(
+      enabled: true,
+      startHour: 12,
+      endHour: 20,
+      protocol: '16:8',
+    );
+    final recommendation = MealRecommendation(
+      title: '鸡胸肉饭',
+      reason: '蛋白质充足，脂肪温和，适合训练后的一餐。',
+      items: [
+        RecommendedItem(
+          food: makeFood(name: '鸡胸肉'),
+          grams: 120,
+          calories: 198,
+          proteinG: 37,
+          fatG: 4.3,
+          carbsG: 0,
+          sodiumMg: 60,
+        ),
+        RecommendedItem(
+          food: makeFood(id: 'food-2', name: '糙米饭'),
+          grams: 150,
+          calories: 170,
+          proteinG: 4,
+          fatG: 1.2,
+          carbsG: 35,
+          sodiumMg: 3,
+        ),
+      ],
+      calories: 368,
+      proteinG: 41,
+      fatG: 5.5,
+      carbsG: 35,
+      sodiumMg: 63,
+      tag: '高蛋白',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          todayEntriesProvider.overrideWith(
+            (ref) => Stream.value([makeMealEntry()]),
+          ),
+          macroTargetsProvider.overrideWith(
+            (ref) => const MacroTargets(
+              calories: 1800,
+              proteinG: 120,
+              fatG: 60,
+              carbsG: 195,
+              sodiumMg: 2000,
+            ),
+          ),
+          todayHealthProvider.overrideWith(
+            (ref) async => const HealthSummary(
+              activeCalories: 300,
+              steps: 5000,
+              source: '演示数据',
+            ),
+          ),
+          sevenDayAverageProvider.overrideWith((ref) async => 300),
+          healthDemoProvider.overrideWithValue(true),
+          nowProvider.overrideWith((ref) => Stream.value(now)),
+          fastingPlanProvider.overrideWithValue(plan),
+          fastingStatusProvider.overrideWithValue(plan.status(now)),
+          recommendationsProvider.overrideWith(
+            (ref) async => [recommendation, recommendation],
+          ),
+          weightLogsProvider.overrideWith(
+            (ref) => Stream.value([makeWeightLog(weightKg: 74.2)]),
+          ),
+          daySummariesProvider.overrideWith(
+            (ref) async => const <DaySummary>[],
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(body: HomeScreen(onOpenLog: () {})),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('鸡胸肉'), findsWidgets);
+    expect(find.text('糙米饭'), findsWidgets);
+    expect(find.text('记入午餐'), findsWidgets);
+    expect(find.text('其他'), findsWidgets);
+    expect(find.text('1/2'), findsOneWidget);
+    expect(find.text('高蛋白'), findsWidgets);
   });
 }
