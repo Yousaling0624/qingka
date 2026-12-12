@@ -154,6 +154,7 @@ class _NavItem extends StatelessWidget {
         button: true,
         selected: selected,
         label: label,
+        excludeSemantics: true,
         child: PressableScale(
           onTap: onTap,
           scale: 0.94,
