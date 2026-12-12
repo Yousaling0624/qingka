@@ -1,114 +1,151 @@
 part of '../trends_screen.dart';
 
-class _RangeSwitcher extends StatelessWidget {
-  const _RangeSwitcher({
-    required this.ranges,
-    required this.selected,
-    required this.onSelect,
+class _AverageRow extends StatelessWidget {
+  const _AverageRow({
+    required this.averageIntake,
+    required this.averageDeficit,
+    required this.rangeDays,
   });
 
-  final List<int> ranges;
-  final int selected;
-  final ValueChanged<int> onSelect;
+  final double? averageIntake;
+  final double? averageDeficit;
+  final int rangeDays;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return Container(
-      height: 40,
-      padding: EdgeInsets.all(t.space.xxxs),
-      decoration: BoxDecoration(
-        color: t.cardMuted,
-        borderRadius: BorderRadius.circular(t.radii.pill),
-      ),
+    final deficit = averageDeficit;
+    final deficitColor = deficit == null
+        ? t.textSecondary
+        : deficit >= 0
+        ? t.accentStrong
+        : t.warningStrong;
+    final deficitHint = deficit == null
+        ? '记录后显示'
+        : deficit >= 0
+        ? '减脂区间'
+        : '超出目标';
+
+    return SizedBox(
+      height: AppMetrics.halfCardHeight,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final range in ranges)
-            Expanded(
-              child: PressableScale(
-                onTap: () => onSelect(range),
-                scale: 0.96,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  curve: Curves.easeOut,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: range == selected ? t.card : Colors.transparent,
-                    borderRadius: BorderRadius.circular(t.radii.pill),
-                    boxShadow: range == selected ? t.shadows.soft : null,
-                  ),
-                  child: Text(
-                    '$range 天',
-                    style: t.text.captionStrong.copyWith(
-                      color: range == selected
-                          ? t.accentStrong
-                          : t.textSecondary,
-                      fontWeight: range == selected
-                          ? FontWeight.w600
-                          : FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ),
+          Expanded(
+            child: _AverageHalfCard(
+              icon: Icons.restaurant_rounded,
+              accent: t.carbs,
+              label: '平均摄入',
+              value: averageIntake,
+              unit: 'kcal',
+              hint: averageIntake == null ? '记录后显示' : '近 $rangeDays 天',
             ),
+          ),
+          SizedBox(width: t.space.gap),
+          Expanded(
+            child: _AverageHalfCard(
+              icon: Icons.trending_down_rounded,
+              accent: deficitColor,
+              label: '平均缺口',
+              value: deficit,
+              unit: 'kcal',
+              hint: deficitHint,
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
-class _StatDivider extends StatelessWidget {
-  const _StatDivider({required this.color});
+class _AverageHalfCard extends StatelessWidget {
+  const _AverageHalfCard({
+    required this.icon,
+    required this.accent,
+    required this.label,
+    required this.value,
+    required this.unit,
+    required this.hint,
+  });
 
+  final IconData icon;
+  final Color accent;
+  final String label;
+  final double? value;
+  final String unit;
+  final String hint;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final amount = value;
+    return HalfCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _CardGlyph(icon: icon, color: accent),
+          const Spacer(),
+          StatBlock(
+            label: label,
+            value: amount == null ? '—' : '${amount.round()}',
+            unit: amount == null ? null : unit,
+            color: amount == null ? t.textSecondary : accent,
+            valueStyle: t.text.number,
+          ),
+          SizedBox(height: t.space.xxs),
+          Text(
+            hint,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.text.caption,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CardGlyph extends StatelessWidget {
+  const _CardGlyph({required this.icon, required this.color});
+
+  final IconData icon;
   final Color color;
 
   @override
   Widget build(BuildContext context) {
-    return Container(width: 1, height: 28, color: color);
+    final t = context.tokens;
+    return Container(
+      width: AppMetrics.iconTileSize,
+      height: AppMetrics.iconTileSize,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: t.tintOf(color),
+        borderRadius: BorderRadius.circular(t.radii.iconTile),
+      ),
+      child: Icon(icon, size: AppMetrics.iconGlyphSize, color: color),
+    );
   }
 }
 
-class _WeightDialog extends StatefulWidget {
-  const _WeightDialog({required this.initial});
+class _LegendDot extends StatelessWidget {
+  const _LegendDot({required this.color, required this.label});
 
-  final double initial;
-
-  @override
-  State<_WeightDialog> createState() => _WeightDialogState();
-}
-
-class _WeightDialogState extends State<_WeightDialog> {
-  late final TextEditingController _controller = TextEditingController(
-    text: widget.initial.toStringAsFixed(1),
-  );
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
+  final Color color;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('记录体重'),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        decoration: const InputDecoration(labelText: '体重', suffixText: 'kg'),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
+    final t = context.tokens;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: t.space.xs,
+          height: t.space.xs,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: color),
         ),
-        FilledButton(
-          onPressed: () =>
-              Navigator.pop(context, double.tryParse(_controller.text.trim())),
-          child: const Text('保存'),
-        ),
+        SizedBox(width: t.space.xs),
+        Text(label, style: t.text.caption),
       ],
     );
   }
