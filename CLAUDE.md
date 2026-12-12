@@ -112,7 +112,7 @@ C:\dev-toolchain\flutter\bin\flutter.bat build apk --debug
 6. **测试跟随结构**：单元测试放 `test/` 对应目录；关键页面补 widget 测试，使用 Provider overrides，不依赖真实数据库或插件。
 7. **依赖克制**：不引入未使用的依赖；新增依赖需说明用途，Dependabot 每周检查。
 8. **提交纪律**：一个阶段一个提交，格式化单独提交；提交信息使用 `docs:` / `chore:` / `test:` / `ci:` / `style:` 等前缀。
-9. **自动推送与 CI**：每次完成质量门禁后，自动提交并推送当前分支；需要发布时同步推送 `main`，触发 GitHub Actions，并确认 `latest` Release 更新。不要等待额外的推送指令。
+9. **自动推送与 CI**：代码改动通过质量门禁后，自动提交、推送当前分支与 `main`，触发 GitHub Actions 并确认 `latest` Release 更新；仅文档/规则变更不单独触发发布构建，留到下一次代码推送一起发。
 
 ## AI 识别 API Key
 
