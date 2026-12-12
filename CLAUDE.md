@@ -62,6 +62,7 @@ dart run build_runner build --delete-conflicting-outputs
 - 路由集中在 `lib/core/router.dart`，新增页面通过 `GoRoute` 注册。
 - 颜色使用 `AppColors` / `ColorScheme`，主题在 `lib/core/theme/app_theme.dart`。
 - Bento 卡片与通用控件优先复用 `lib/core/widgets/bento.dart`；浮动底栏与实色弹层使用 `lib/core/theme/glass.dart`。
+- 根页面使用 `AppPageScaffold` 的大标题滚动框架；二级页使用 `AppDetailScaffold` 的 52dp 紧凑标题栏与可选固定底部操作。
 - 页面通用间距使用 `lib/core/widgets/common.dart` 中的 `pagePadding` 和公共组件。
 
 ## 常用命令
@@ -125,7 +126,7 @@ C:\dev-toolchain\flutter\bin\flutter.bat build apk --debug
 - 颜色/字号/间距/圆角已统一走 `AppColors` / `AppFontSizes` / `AppSpacing` / `AppRadii`；组件自身的显式尺寸（如卡片宽高）仍保留字面量。
 - `home_screen.dart`、`photo_flow_screen.dart`、`onboarding_screen.dart`、`trends_screen.dart` 等文件较大，UI 与持久化耦合。
 - 没有 repository / use-case 层，部分 widget 直接调用 `AppDatabase`。
-- 设置二级页仍复用旧表单布局，尚未全部迁到 Bento 组件。
+- 设置二级页已统一使用 `AppDetailScaffold` + Bento 组件；`add_food_screen.dart` 等长列表用 `SliverList` 懒加载，但搜索与分类过滤仍留在页面内。
 - 备份导入先清库再开事务，存在失败丢数据风险。
 - 本地无 `android/key.properties` 时 release 构建仍回退 debug 签名；CI 只发布 release 签名的包。
 
