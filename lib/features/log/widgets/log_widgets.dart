@@ -1,5 +1,235 @@
 part of '../log_screen.dart';
 
+/// Horizontal week pager. Each page is one Monday-first calendar week; tapping
+/// a day selects it, while swiping only moves the visible week.
+class _WeekPager extends StatefulWidget {
+  const _WeekPager({required this.selectedDay, required this.onSelect});
+
+  final DateTime selectedDay;
+  final ValueChanged<DateTime> onSelect;
+
+  @override
+  State<_WeekPager> createState() => _WeekPagerState();
+}
+
+class _WeekPagerState extends State<_WeekPager> {
+  /// Monday before the earliest selectable day (2020-01-01).
+  static final DateTime _anchor = DateTime(2019, 12, 30);
+  static const int _weekCount = 1040;
+
+  late final PageController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = PageController(initialPage: _pageFor(widget.selectedDay));
+  }
+
+  @override
+  void didUpdateWidget(covariant _WeekPager oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (isSameDay(oldWidget.selectedDay, widget.selectedDay)) return;
+    final page = _pageFor(widget.selectedDay);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_controller.hasClients) return;
+      if (_controller.page?.round() == page) return;
+      _controller.animateToPage(
+        page,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  int _pageFor(DateTime day) {
+    final base = startOfDay(day);
+    final monday = base.subtract(Duration(days: base.weekday - 1));
+    final index = monday.difference(_anchor).inDays ~/ 7;
+    if (index < 0) return 0;
+    if (index >= _weekCount) return _weekCount - 1;
+    return index;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final today = startOfDay(DateTime.now());
+    return SizedBox(
+      height: 78,
+      child: PageView.builder(
+        controller: _controller,
+        itemCount: _weekCount,
+        itemBuilder: (context, index) {
+          final monday = _anchor.add(Duration(days: index * 7));
+          return Row(
+            children: [
+              for (var offset = 0; offset < 7; offset++)
+                _DayCell(
+                  date: monday.add(Duration(days: offset)),
+                  selectedDay: widget.selectedDay,
+                  today: today,
+                  onSelect: widget.onSelect,
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _DayCell extends StatelessWidget {
+  const _DayCell({
+    required this.date,
+    required this.selectedDay,
+    required this.today,
+    required this.onSelect,
+  });
+
+  final DateTime date;
+  final DateTime selectedDay;
+  final DateTime today;
+  final ValueChanged<DateTime> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final selected = isSameDay(date, selectedDay);
+    final isToday = isSameDay(date, today);
+    final numberColor = selected
+        ? t.onAccent
+        : isToday
+        ? t.accentStrong
+        : t.textSecondary;
+
+    return Expanded(
+      child: PressableScale(
+        onTap: () => onSelect(date),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              _weekday(date),
+              style: t.text.caption.copyWith(
+                color: selected ? t.accentStrong : t.textSecondary,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+              ),
+            ),
+            SizedBox(height: t.space.xxs),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Container(
+                width: 44,
+                height: 44,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: selected ? t.accentStrong : null,
+                  shape: BoxShape.circle,
+                ),
+                child: Text(
+                  '${date.day}',
+                  style: t.text.number.copyWith(
+                    color: numberColor,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(height: t.space.xxs),
+            Container(
+              width: 4,
+              height: 4,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: isToday ? t.accentStrong : null,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _weekday(DateTime date) =>
+      const ['一', '二', '三', '四', '五', '六', '日'][date.weekday - 1];
+}
+
+class _SummaryCard extends StatelessWidget {
+  const _SummaryCard({
+    required this.intake,
+    required this.targetCalories,
+    required this.remaining,
+    required this.progress,
+    required this.accent,
+  });
+
+  final double intake;
+  final int? targetCalories;
+  final double remaining;
+  final double progress;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final hasTarget = targetCalories != null;
+    final over = remaining < 0;
+
+    return BentoCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: StatBlock(
+                  label: '摄入',
+                  value: '${intake.round()}',
+                  unit: 'kcal',
+                  align: CrossAxisAlignment.center,
+                  valueStyle: t.text.number,
+                ),
+              ),
+              _StatDivider(color: t.divider),
+              Expanded(
+                child: StatBlock(
+                  label: '目标',
+                  value: hasTarget ? '$targetCalories' : '暂无',
+                  unit: hasTarget ? 'kcal' : null,
+                  align: CrossAxisAlignment.center,
+                  valueStyle: t.text.number,
+                ),
+              ),
+              _StatDivider(color: t.divider),
+              Expanded(
+                child: StatBlock(
+                  label: over ? '超出' : '剩余',
+                  value: hasTarget ? '${remaining.abs().round()}' : '暂无',
+                  unit: hasTarget ? 'kcal' : null,
+                  color: !hasTarget
+                      ? t.textSecondary
+                      : over
+                      ? t.warningStrong
+                      : t.accentStrong,
+                  align: CrossAxisAlignment.center,
+                  valueStyle: t.text.number,
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: t.space.lg),
+          ProgressBar(value: progress, color: accent, height: t.space.sm),
+        ],
+      ),
+    );
+  }
+}
+
 class _StatDivider extends StatelessWidget {
   const _StatDivider({required this.color});
 
@@ -7,7 +237,7 @@ class _StatDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(width: 1, height: 28, color: color);
+    return Container(width: 1, height: 32, color: color);
   }
 }
 
@@ -17,6 +247,7 @@ class _MealCard extends StatelessWidget {
     required this.entries,
     required this.onAdd,
     required this.onEdit,
+    required this.onLongPress,
     required this.onDelete,
   });
 
@@ -24,70 +255,88 @@ class _MealCard extends StatelessWidget {
   final List<MealEntry> entries;
   final VoidCallback onAdd;
   final ValueChanged<MealEntry> onEdit;
+  final ValueChanged<MealEntry> onLongPress;
   final ValueChanged<MealEntry> onDelete;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final total = entries.fold<double>(0, (sum, entry) => sum + entry.calories);
-    return AppCard(
+    final hasEntries = entries.isNotEmpty;
+
+    return BentoCard(
       padding: EdgeInsets.fromLTRB(
         t.space.card,
         t.space.md,
         t.space.card,
-        entries.isEmpty ? t.space.md : t.space.sm,
+        hasEntries ? t.space.sm : t.space.md,
       ),
       child: Column(
         children: [
           Row(
             children: [
               Container(
-                width: 38,
-                height: 38,
+                width: 32,
+                height: 32,
                 decoration: BoxDecoration(
                   color: t.accentSoft,
-                  shape: BoxShape.circle,
+                  borderRadius: BorderRadius.circular(t.radii.iconTile),
                 ),
                 child: Icon(
                   _mealIcon(mealType),
-                  size: 19,
+                  size: 18,
                   color: t.accentStrong,
                 ),
               ),
-              SizedBox(width: t.space.md),
+              SizedBox(width: t.space.sm),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(mealTypeLabel(mealType), style: t.text.bodyStrong),
-                    SizedBox(height: t.space.xxxs),
-                    Text(
-                      entries.isEmpty
-                          ? '还没记录'
-                          : '${entries.length} 项 · ${total.round()} kcal',
-                      style: t.text.caption,
-                    ),
-                  ],
+                child: Text(
+                  mealTypeLabel(mealType),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.text.section,
                 ),
               ),
-              SizedBox(width: t.space.sm),
+              if (hasEntries) ...[
+                Text(
+                  '${total.round()} kcal',
+                  style: t.text.numberSmall.copyWith(color: t.textSecondary),
+                ),
+                SizedBox(width: t.space.xs),
+              ],
               AppIconButton(
                 icon: Icons.add_rounded,
                 tooltip: '添加${mealTypeLabel(mealType)}',
                 filled: true,
-                size: 36,
-                iconSize: 20,
+                size: 32,
+                iconSize: 18,
                 onTap: onAdd,
               ),
             ],
           ),
-          if (entries.isNotEmpty) ...[
+          if (!hasEntries) ...[
+            SizedBox(height: t.space.sm),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '还没记录',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.text.caption,
+                  ),
+                ),
+                PillButton(label: '＋记录', onPressed: onAdd),
+              ],
+            ),
+          ] else ...[
             SizedBox(height: t.space.sm),
             for (var i = 0; i < entries.length; i++) ...[
               if (i > 0) SizedBox(height: t.space.sm),
               _EntryRow(
                 entry: entries[i],
                 onEdit: () => onEdit(entries[i]),
+                onLongPress: () => onLongPress(entries[i]),
                 onDelete: () => onDelete(entries[i]),
               ),
             ],
@@ -109,11 +358,13 @@ class _EntryRow extends StatelessWidget {
   const _EntryRow({
     required this.entry,
     required this.onEdit,
+    required this.onLongPress,
     required this.onDelete,
   });
 
   final MealEntry entry;
   final VoidCallback onEdit;
+  final VoidCallback onLongPress;
   final VoidCallback onDelete;
 
   @override
@@ -136,51 +387,67 @@ class _EntryRow extends StatelessWidget {
         ),
       ),
       onDismissed: (_) => onDelete(),
-      child: PressableScale(
-        onTap: onEdit,
-        child: Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: t.space.md,
-            vertical: t.space.sm + 2,
-          ),
-          decoration: BoxDecoration(
-            color: t.cardMuted,
-            borderRadius: BorderRadius.circular(t.radii.small),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      entry.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.text.bodyStrong,
-                    ),
-                    SizedBox(height: t.space.xxxs),
-                    Text(
-                      '${formatGrams(entry.grams)} · '
-                      '蛋白 ${entry.proteinG.round()}g · '
-                      '脂肪 ${entry.fatG.round()}g · '
-                      '碳水 ${entry.carbsG.round()}g',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.text.caption,
-                    ),
-                  ],
-                ),
-              ),
-              SizedBox(width: t.space.sm),
-              Text(
-                '${entry.calories.round()} kcal',
-                style: t.text.numberSmall.copyWith(color: t.textSecondary),
-              ),
-            ],
-          ),
+      child: NestedTile(
+        title: entry.name,
+        subtitle:
+            '${formatGrams(entry.grams)} · '
+            '蛋白 ${entry.proteinG.round()}g · '
+            '脂肪 ${entry.fatG.round()}g · '
+            '碳水 ${entry.carbsG.round()}g',
+        trailing: Text(
+          '${entry.calories.round()} kcal',
+          style: t.text.numberSmall.copyWith(color: t.textSecondary),
         ),
+        onTap: onEdit,
+        onLongPress: onLongPress,
       ),
+    );
+  }
+}
+
+class _EntryActionsSheet extends StatelessWidget {
+  const _EntryActionsSheet({required this.entry});
+
+  final MealEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          entry.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: t.text.section,
+        ),
+        SizedBox(height: t.space.xxs),
+        Text(
+          '${mealTypeLabel(entry.mealType)} · ${formatTime(entry.eatenAt)} · '
+          '${entry.calories.round()} kcal',
+          style: t.text.caption,
+        ),
+        SizedBox(height: t.space.lg),
+        NestedTile(
+          title: '编辑',
+          subtitle: '修改份量与营养',
+          leading: Icon(Icons.edit_outlined, size: 20, color: t.textSecondary),
+          onTap: () => Navigator.of(context).pop(_EntryAction.edit),
+        ),
+        SizedBox(height: t.space.sm),
+        NestedTile(
+          title: '删除',
+          subtitle: '从这一天移除这条记录',
+          leading: Icon(
+            Icons.delete_outline_rounded,
+            size: 20,
+            color: t.warningStrong,
+          ),
+          onTap: () => Navigator.of(context).pop(_EntryAction.delete),
+        ),
+      ],
     );
   }
 }
