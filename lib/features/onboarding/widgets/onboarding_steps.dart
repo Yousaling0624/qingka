@@ -313,7 +313,7 @@ extension on _OnboardingScreenState {
                       Text('拍照识别先用演示结果', style: t.text.bodyStrong),
                       SizedBox(height: t.space.xxs),
                       Text(
-                        '在「我的 → AI 识别」里填入 API Key 后，会用 Qwen3-VL-Plus 识别真实照片。识别结果可以逐项修正。',
+                        '在「我的 → AI 功能」里填入 Base URL、模型和 API Key 后，可用支持图片输入的视觉模型识别真实照片。识别结果可以逐项修正。',
                         style: t.text.caption,
                       ),
                     ],

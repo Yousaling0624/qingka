@@ -29,6 +29,7 @@ class RecommendationCard extends ConsumerStatefulWidget {
 class _RecommendationCardState extends ConsumerState<RecommendationCard> {
   final PageController _controller = PageController(viewportFraction: 0.94);
   int _page = 0;
+  bool _fallbackNoticeShown = false;
 
   @override
   void dispose() {
@@ -42,7 +43,17 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
     final recsAsync = ref.watch(recommendationsProvider);
     final now = ref.watch(nowProvider).value ?? DateTime.now();
     final meal = mealTypeForTime(now);
-    final recs = recsAsync.value ?? const <MealRecommendation>[];
+    final result = recsAsync.value ?? RecommendationResult.empty;
+    final recs = result.recommendations;
+    final loading = recsAsync.isLoading;
+
+    if (result.aiError != null && !_fallbackNoticeShown) {
+      _fallbackNoticeShown = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        showAppSnack(context, 'AI 推荐暂时不可用，已切换为本地推荐');
+      });
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -59,16 +70,18 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
               label: '换一换',
               icon: Icons.refresh_rounded,
               height: 32,
-              onPressed: () {
-                ref.read(recommendationSeedProvider.notifier).shuffle();
-                if (_controller.hasClients) _controller.jumpToPage(0);
-                setState(() => _page = 0);
-              },
+              onPressed: loading
+                  ? null
+                  : () {
+                      ref.read(recommendationSeedProvider.notifier).shuffle();
+                      if (_controller.hasClients) _controller.jumpToPage(0);
+                      setState(() => _page = 0);
+                    },
             ),
           ],
         ),
         SizedBox(height: t.space.sm),
-        if (recsAsync.isLoading)
+        if (loading && !recsAsync.hasValue)
           BentoCard(
             height: 200,
             child: Center(
@@ -82,7 +95,7 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
               ),
             ),
           )
-        else if (recsAsync.hasError)
+        else if (recsAsync.hasError && !recsAsync.hasValue)
           BentoCard(
             child: Text(
               '推荐加载失败：${recsAsync.error}',
@@ -251,14 +264,42 @@ class _RecommendationTile extends StatelessWidget {
         children: [
           Row(
             children: [
-              Flexible(
-                child: AppTag(
-                  label: recommendation.tag,
-                  foreground: t.accentStrong,
-                  background: t.accentSoft,
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      flex: 1,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: AppTag(
+                          label: recommendation.tag,
+                          foreground: t.accentStrong,
+                          background: t.accentSoft,
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: t.space.xxs),
+                    Flexible(
+                      flex: 2,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: AppTag(
+                          label: recommendation.fromAi ? 'AI 推荐' : '本地推荐',
+                          foreground: recommendation.fromAi
+                              ? t.featureAi
+                              : t.textSecondary,
+                          background: recommendation.fromAi
+                              ? t.tintOf(t.featureAi, 0.12)
+                              : t.cardMuted,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const Spacer(),
+              SizedBox(width: t.space.xs),
               Text(
                 '${recommendation.calories.round()} kcal',
                 style: t.text.numberSmall,

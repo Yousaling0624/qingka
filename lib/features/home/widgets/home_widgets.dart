@@ -1,12 +1,5 @@
 part of '../home_screen.dart';
 
-String _greeting(DateTime now) {
-  if (now.hour < 11) return '早上好';
-  if (now.hour < 14) return '中午好';
-  if (now.hour < 18) return '下午好';
-  return '晚上好';
-}
-
 String _clock(Duration duration) {
   final safe = duration.isNegative ? Duration.zero : duration;
   final minutes = safe.inMinutes.remainder(60).toString().padLeft(2, '0');

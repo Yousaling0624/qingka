@@ -19,73 +19,191 @@ class HealthSettingsScreen extends ConsumerStatefulWidget {
       _HealthSettingsScreenState();
 }
 
-class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
-  bool _syncing = false;
+class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
+    with WidgetsBindingObserver {
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    // Permissions may have changed in the Health Connect app while this page
+    // was in the background.
+    ref.invalidate(healthStatusProvider);
+    ref.invalidate(todayHealthProvider);
+  }
+
+  void _invalidateHealthProviders() {
+    ref.invalidate(settingsProvider);
+    ref.invalidate(todayHealthProvider);
+    ref.invalidate(healthStatusProvider);
+    ref.invalidate(sevenDayAverageProvider);
+  }
 
   Future<void> _setDemo(bool value) async {
     await ref
         .read(databaseProvider)
         .setSetting(SettingsKeys.demoHealth, value.toString());
-    ref.invalidate(settingsProvider);
-    ref.invalidate(todayHealthProvider);
-    ref.invalidate(sevenDayAverageProvider);
+    if (!mounted) return;
+    _invalidateHealthProviders();
   }
 
-  Future<void> _sync() async {
-    if (_syncing) return;
-    final wasDemo = ref.read(healthDemoProvider);
-    setState(() => _syncing = true);
+  Future<void> _handlePrimaryAction(HealthSummary real) async {
+    if (_busy) return;
+    final service = ref.read(healthServiceProvider);
+    final needsAuthorization =
+        real.access == HealthAccessState.unauthorized ||
+        real.access == HealthAccessState.needsInstallOrUpdate;
+    setState(() => _busy = true);
     try {
-      // Tapping 去授权 must ask Health Connect even when demo mode is on.
-      final summary = await ref
-          .read(healthServiceProvider)
-          .fetchToday(demo: false);
-      final unavailable =
-          summary.source.contains('未授权') ||
-          summary.source.contains('演示') ||
-          summary.source.contains('估算') ||
-          summary.source.toLowerCase().contains('demo');
-      if (wasDemo && !unavailable) {
+      // Tapping 去授权 is the only place that may request permissions; 同步 and
+      // 重试 only read the status granted by the system.
+      final summary = needsAuthorization
+          ? await service.authorize()
+          : await service.fetchToday(demo: false);
+      if (!mounted) return;
+
+      if (summary.authorized) {
         await ref
             .read(databaseProvider)
             .setSetting(SettingsKeys.demoHealth, 'false');
+        if (!mounted) return;
+        _invalidateHealthProviders();
+        // Let the settings stream emit the new demo flag before the home
+        // provider rebuilds, otherwise it would fetch demo numbers again.
+        await ref.read(settingsProvider.future);
+        await ref.read(todayHealthProvider.future);
+        if (!mounted) return;
+        showAppSnack(
+          context,
+          summary.hasData
+              ? '已连接 Health Connect · 活动 ${summary.activeCalories.round()} kcal'
+              : '已连接 Health Connect，今日暂无数据',
+        );
+      } else {
+        ref.invalidate(healthStatusProvider);
+        ref.invalidate(todayHealthProvider);
+        if (!mounted) return;
+        showAppSnack(context, summary.message ?? '未完成授权，可重试', error: true);
       }
-      ref.invalidate(settingsProvider);
-      ref.invalidate(todayHealthProvider);
-      ref.invalidate(sevenDayAverageProvider);
-      if (!mounted) return;
-      showAppSnack(
-        context,
-        unavailable
-            ? '没有读到健康数据，请检查 Health Connect 授权和手表同步'
-            : '已同步健康数据 · 活动 ${summary.activeCalories.round()} kcal',
-        error: unavailable,
-      );
     } catch (e) {
+      debugPrint('Health settings action failed: $e');
       if (!mounted) return;
-      showAppSnack(context, '同步失败：$e', error: true);
+      ref.invalidate(healthStatusProvider);
+      ref.invalidate(todayHealthProvider);
+      showAppSnack(context, '操作失败，请稍后重试', error: true);
     } finally {
-      if (mounted) setState(() => _syncing = false);
+      if (mounted) setState(() => _busy = false);
     }
   }
 
-  String _sourceLabel(HealthSummary health, bool demo) {
+  String _statusLabel({required bool demo, required HealthSummary? summary}) {
     if (demo) return '演示数据';
-    if (health.source.contains('未授权')) return '未授权';
-    if (health.source.contains('演示') ||
-        health.source.contains('估算') ||
-        health.source.toLowerCase().contains('demo')) {
-      return '未连接';
-    }
-    if (health.stale) return '缓存';
-    return '已连接';
+    if (summary == null) return '读取中';
+    if (summary.partiallyGranted) return '已连接 · 部分权限';
+    return switch (summary.access) {
+      HealthAccessState.unavailable => '不可用',
+      HealthAccessState.needsInstallOrUpdate => '需要安装/更新',
+      HealthAccessState.unauthorized => '未授权',
+      HealthAccessState.authorized => '已连接',
+      HealthAccessState.authorizedNoData => '已连接 · 今日无数据',
+      HealthAccessState.failed => '读取失败',
+      HealthAccessState.demo => '演示数据',
+    };
   }
 
-  Color _statusColor(String label, AppTokens t) => switch (label) {
-    '已连接' => t.accent,
-    '未授权' => t.warningStrong,
-    _ => t.textSecondary,
-  };
+  Color _statusColor(String label, AppTokens t) {
+    if (label == '演示数据' ||
+        label == '已连接' ||
+        label == '已连接 · 今日无数据' ||
+        label == '已连接 · 部分权限') {
+      return t.accent;
+    }
+    if (label == '未授权' || label == '读取失败' || label == '需要安装/更新') {
+      return t.warningStrong;
+    }
+    return t.textSecondary;
+  }
+
+  String? _actionLabel(HealthSummary? real) {
+    if (_busy) return '授权中…';
+    if (real == null) return null;
+    switch (real.access) {
+      case HealthAccessState.unavailable:
+        return null;
+      case HealthAccessState.needsInstallOrUpdate:
+        return '安装/更新 Health Connect';
+      case HealthAccessState.unauthorized:
+        return '去授权';
+      case HealthAccessState.authorized:
+      case HealthAccessState.authorizedNoData:
+        return '同步';
+      case HealthAccessState.failed:
+        return '重试';
+      case HealthAccessState.demo:
+        return '同步';
+    }
+  }
+
+  Widget? _notice({
+    required bool demo,
+    required HealthSummary? summary,
+    required AppTokens t,
+  }) {
+    if (demo) {
+      return const InlineNotice(
+        message: '当前显示演示数据，不会读取 Health Connect。关闭演示并完成授权后显示真实步数与活动热量。',
+        icon: Icons.science_outlined,
+      );
+    }
+    if (summary == null) return null;
+    if (summary.partiallyGranted) {
+      return InlineNotice(
+        message: summary.message ?? '已连接，但缺少部分读取权限，可在 Health Connect 中补全授权。',
+        icon: Icons.lock_outline_rounded,
+        color: t.warningStrong,
+      );
+    }
+    return switch (summary.access) {
+      HealthAccessState.unavailable => InlineNotice(
+        message:
+            summary.message ?? '当前设备、工作资料或隐私空间不支持 Health Connect，无法读取步数与活动热量。',
+        icon: Icons.block_rounded,
+        color: t.warningStrong,
+      ),
+      HealthAccessState.needsInstallOrUpdate => InlineNotice(
+        message: summary.message ?? '需要安装或更新 Health Connect 后才能读取步数与活动热量。',
+        icon: Icons.download_rounded,
+        color: t.warningStrong,
+      ),
+      HealthAccessState.unauthorized => InlineNotice(
+        message: '尚未授权健康数据，授权后可读取步数与活动热量，可点「去授权」重试。',
+        icon: Icons.lock_outline_rounded,
+        color: t.warningStrong,
+      ),
+      HealthAccessState.authorizedNoData => const InlineNotice(
+        message: '已连接 Health Connect，今天还没有步数或活动热量数据。',
+        icon: Icons.watch_later_outlined,
+      ),
+      HealthAccessState.failed => InlineNotice(
+        message: summary.message ?? '读取健康数据失败，请稍后重试。',
+        icon: Icons.error_outline_rounded,
+        color: t.warningStrong,
+      ),
+      HealthAccessState.authorized || HealthAccessState.demo => null,
+    };
+  }
 
   void _showHelp() {
     final t = context.tokens;
@@ -103,7 +221,9 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
             text: '在手机安装或打开 Health Connect，并在手表 App 里开启与 Health Connect 的同步。',
           ),
           SizedBox(height: t.space.md),
-          const _HelpPoint(text: '首次使用会请求读取权限；未授权或暂时读不到数据时，会显示演示数据，并在首页标明来源。'),
+          const _HelpPoint(
+            text: '未授权时步数与活动热量会显示 —；如需先体验，可开启「使用演示数据」，它不会读取真实健康数据。',
+          ),
         ],
       ),
     );
@@ -114,15 +234,19 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
     final t = context.tokens;
     final settings = ref.watch(settingsProvider).value ?? const {};
     final demo = settings[SettingsKeys.demoHealth] != 'false';
-    final healthAsync = ref.watch(todayHealthProvider);
-    final health = healthAsync.value;
+    final demoHealthAsync = ref.watch(todayHealthProvider);
+    final realHealthAsync = ref.watch(healthStatusProvider);
+    final realHealth = realHealthAsync.value;
+    final displayAsync = demo ? demoHealthAsync : realHealthAsync;
+    final display = displayAsync.value;
+    final notice = _notice(demo: demo, summary: display, t: t);
 
     return AppDetailScaffold(
       title: '健康数据',
       onBack: () => context.pop(),
       children: [
         AppCard(
-          child: healthAsync.when(
+          child: displayAsync.when(
             loading: () => Padding(
               padding: EdgeInsets.symmetric(vertical: t.space.xl),
               child: Center(
@@ -133,19 +257,18 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
               ),
             ),
             error: (error, _) => Text(
-              '读取失败：$error',
+              '读取健康数据失败，请稍后重试',
               style: t.text.caption.copyWith(color: t.warningStrong),
             ),
-            data: (summary) => _statusCard(summary, demo, t),
+            data: (summary) => _statusCard(
+              summary: summary,
+              statusLabel: _statusLabel(demo: demo, summary: realHealth),
+              realHealth: realHealth,
+              t: t,
+            ),
           ),
         ),
-        if (health != null && !demo && !health.hasData) ...[
-          SizedBox(height: t.space.md),
-          const InlineNotice(
-            message: '没有读到健康数据，请确认 Health Connect 授权和手表同步',
-            icon: Icons.info_outline_rounded,
-          ),
-        ],
+        if (notice != null) ...[SizedBox(height: t.space.md), notice],
         SizedBox(height: t.space.lg),
         SettingsGroup(
           children: [
@@ -177,9 +300,21 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
     );
   }
 
-  Widget _statusCard(HealthSummary health, bool demo, AppTokens t) {
-    final label = _sourceLabel(health, demo);
-    final connected = label == '已连接';
+  Widget _statusCard({
+    required HealthSummary summary,
+    required String statusLabel,
+    required HealthSummary? realHealth,
+    required AppTokens t,
+  }) {
+    final actionLabel = _actionLabel(realHealth);
+    final placeholder =
+        !summary.isDemo && !summary.authorized && !summary.hasData;
+    VoidCallback? onAction;
+    if (realHealth != null && !_busy) {
+      final real = realHealth;
+      onAction = () => _handlePrimaryAction(real);
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -200,44 +335,53 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
                         width: t.space.xs,
                         height: t.space.xs,
                         decoration: BoxDecoration(
-                          color: _statusColor(label, t),
+                          color: _statusColor(statusLabel, t),
                           shape: BoxShape.circle,
                         ),
                       ),
                       SizedBox(width: t.space.xs),
-                      Text(label, style: t.text.caption),
+                      Flexible(
+                        child: Text(
+                          statusLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.text.caption,
+                        ),
+                      ),
                     ],
                   ),
                 ],
               ),
             ),
-            SizedBox(width: t.space.sm),
-            PillButton(
-              label: connected ? '同步' : '去授权',
-              style: PillButtonStyle.primary,
-              height: AppMetrics.secondaryButtonHeight,
-              loading: _syncing,
-              onPressed: _syncing ? null : _sync,
-            ),
           ],
         ),
+        if (actionLabel != null) ...[
+          SizedBox(height: t.space.md),
+          PillButton(
+            label: actionLabel,
+            style: PillButtonStyle.primary,
+            expand: true,
+            loading: _busy,
+            onPressed: onAction,
+          ),
+        ],
         SizedBox(height: t.space.lg),
         Row(
           children: [
             Expanded(
               child: StatColumn(
                 label: '活动热量',
-                value: '${health.activeCalories.round()}',
-                unit: 'kcal',
-                color: t.featureHealth,
+                value: placeholder ? '—' : '${summary.activeCalories.round()}',
+                unit: placeholder ? null : 'kcal',
+                color: placeholder ? t.textSecondary : t.featureHealth,
                 alignment: CrossAxisAlignment.start,
               ),
             ),
             Expanded(
               child: StatColumn(
                 label: '步数',
-                value: _formatSteps(health.steps),
-                unit: '步',
+                value: placeholder ? '—' : _formatSteps(summary.steps),
+                unit: placeholder ? null : '步',
                 alignment: CrossAxisAlignment.start,
               ),
             ),
@@ -247,9 +391,9 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen> {
         Container(height: t.space.hairline, color: t.divider),
         SizedBox(height: t.space.md),
         Text(
-          health.updatedAt == null
+          summary.updatedAt == null
               ? '还没有同步'
-              : '更新于 ${formatDateTime(health.updatedAt!)}',
+              : '更新于 ${formatDateTime(summary.updatedAt!)}',
           style: t.text.caption,
         ),
       ],

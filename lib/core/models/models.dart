@@ -7,6 +7,10 @@ class SettingsKeys {
   static const aiDailyLimit = 'ai.dailyLimit';
   static const aiRequestsDate = 'ai.requestsDate';
   static const aiRequestsCount = 'ai.requestsCount';
+  static const aiCopyDate = 'ai.copy.date';
+  static const aiCopyAttemptDate = 'ai.copy.attemptDate';
+  static const aiCopyGreeting = 'ai.copy.greeting';
+  static const aiCopyTip = 'ai.copy.tip';
   static const fastingEnabled = 'fasting.enabled';
   static const fastingStartHour = 'fasting.startHour';
   static const fastingEndHour = 'fasting.endHour';
@@ -36,6 +40,33 @@ class DaySummary {
   final double activeCalories;
 }
 
+/// How far the Health Connect connection has progressed.
+///
+/// Kept separate from [HealthSummary.hasData] so the UI can distinguish
+/// "permission denied" from "connected but no data today" and "read failed".
+enum HealthAccessState {
+  /// Android < 9, work profile, private space or no Health Connect provider.
+  unavailable,
+
+  /// Android 13 or lower where Health Connect is not installed / outdated.
+  needsInstallOrUpdate,
+
+  /// Health Connect is available but the read permissions were not granted.
+  unauthorized,
+
+  /// Permissions granted and today's data was read successfully.
+  authorized,
+
+  /// Permissions granted but Health Connect has no samples for today yet.
+  authorizedNoData,
+
+  /// Reading or authorization failed with a readable reason in [message].
+  failed,
+
+  /// Demo mode, numbers are generated locally.
+  demo,
+}
+
 class HealthSummary {
   const HealthSummary({
     required this.activeCalories,
@@ -43,6 +74,11 @@ class HealthSummary {
     required this.source,
     this.updatedAt,
     this.stale = false,
+    this.access = HealthAccessState.authorized,
+    this.message,
+    this.stepsGranted = true,
+    this.activeCaloriesGranted = true,
+    this.canInstall = false,
   });
 
   final double activeCalories;
@@ -50,8 +86,44 @@ class HealthSummary {
   final String source;
   final DateTime? updatedAt;
   final bool stale;
+  final HealthAccessState access;
+
+  /// Readable reason shown as an inline notice, never a raw exception dump.
+  final String? message;
+  final bool stepsGranted;
+  final bool activeCaloriesGranted;
+  final bool canInstall;
 
   bool get hasData => activeCalories > 0 || steps > 0;
+
+  bool get authorized =>
+      access == HealthAccessState.authorized ||
+      access == HealthAccessState.authorizedNoData;
+
+  bool get isDemo => access == HealthAccessState.demo;
+
+  bool get partiallyGranted =>
+      authorized && (!stepsGranted || !activeCaloriesGranted);
+
+  /// Placeholder used before the first read so the UI never falls back to
+  /// synthesized demo numbers when permission has not been granted.
+  static HealthSummary empty({
+    HealthAccessState access = HealthAccessState.unauthorized,
+    String? message,
+  }) => HealthSummary(
+    activeCalories: 0,
+    steps: 0,
+    source: switch (access) {
+      HealthAccessState.unavailable => '不可用',
+      HealthAccessState.needsInstallOrUpdate => '需要安装',
+      HealthAccessState.unauthorized => '未授权',
+      HealthAccessState.failed => '读取失败',
+      HealthAccessState.demo => '演示数据',
+      _ => 'Health Connect',
+    },
+    access: access,
+    message: message,
+  );
 }
 
 class AiConfig {
@@ -74,9 +146,11 @@ class AiConfig {
 
   bool get hasKey => apiKey.trim().isNotEmpty;
 
+  bool get isChatReady => isReady && hasKey;
+
   static const defaults = AiConfig(
-    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    model: 'qwen3-vl-plus',
+    baseUrl: 'https://api.deepseek.com/v1',
+    model: 'deepseek-chat',
     apiKey: '',
     enabled: true,
     dailyLimit: 20,
@@ -95,6 +169,34 @@ class AiConfig {
     enabled: enabled ?? this.enabled,
     dailyLimit: dailyLimit ?? this.dailyLimit,
   );
+}
+
+/// Presets offered on the AI settings page. The stored config still has a
+/// single Base URL / Key / model; the preset is derived from the URL so old
+/// Qwen configs show up as [AiPreset.custom] and keep working.
+enum AiPreset { deepSeek, openAi, custom }
+
+extension AiPresetInfo on AiPreset {
+  String get label => switch (this) {
+    AiPreset.deepSeek => 'DeepSeek',
+    AiPreset.openAi => 'OpenAI',
+    AiPreset.custom => '自定义',
+  };
+
+  String? get baseUrl => switch (this) {
+    AiPreset.deepSeek => 'https://api.deepseek.com/v1',
+    AiPreset.openAi => 'https://api.openai.com/v1',
+    AiPreset.custom => null,
+  };
+}
+
+AiPreset aiPresetForBaseUrl(String baseUrl) {
+  final uri = Uri.tryParse(baseUrl.trim());
+  return switch (uri?.host.toLowerCase()) {
+    'api.deepseek.com' => AiPreset.deepSeek,
+    'api.openai.com' => AiPreset.openAi,
+    _ => AiPreset.custom,
+  };
 }
 
 class AiFoodItem {
@@ -242,6 +344,7 @@ class MealRecommendation {
     required this.carbsG,
     required this.sodiumMg,
     required this.tag,
+    this.fromAi = false,
   });
 
   final String title;
@@ -253,6 +356,37 @@ class MealRecommendation {
   final double carbsG;
   final double sodiumMg;
   final String tag;
+  final bool fromAi;
+}
+
+/// Result of the next-meal pipeline: either three AI plans or the local
+/// engine fallback, plus a one-shot error for the UI when AI failed.
+class RecommendationResult {
+  const RecommendationResult({
+    this.recommendations = const [],
+    this.fromAi = false,
+    this.aiError,
+  });
+
+  final List<MealRecommendation> recommendations;
+  final bool fromAi;
+  final String? aiError;
+
+  static const empty = RecommendationResult();
+}
+
+/// Home daily copy: a greeting used as the large title and a short tip shown
+/// as the second subtitle line. [fromAi] controls the little sparkle icon.
+class DailyCopy {
+  const DailyCopy({
+    required this.greeting,
+    required this.tip,
+    this.fromAi = false,
+  });
+
+  final String greeting;
+  final String tip;
+  final bool fromAi;
 }
 
 class FastingPlan {

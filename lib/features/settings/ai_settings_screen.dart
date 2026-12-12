@@ -13,6 +13,13 @@ import '../../core/widgets/common.dart';
 
 enum _TestStatus { idle, testing, success, failure }
 
+bool _isHttpsUrl(String value) {
+  final uri = Uri.tryParse(value.trim());
+  return uri != null &&
+      uri.scheme.toLowerCase() == 'https' &&
+      uri.host.isNotEmpty;
+}
+
 class AiSettingsScreen extends ConsumerStatefulWidget {
   const AiSettingsScreen({super.key});
 
@@ -21,17 +28,13 @@ class AiSettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
-  static const _presetBaseUrl =
-      'https://dashscope.aliyuncs.com/compatible-mode/v1';
-  static const _presets = ['qwen3-vl-plus', 'qwen3-vl-flash'];
-  static const _customPreset = '__custom__';
-
   final _baseUrl = TextEditingController();
   final _model = TextEditingController();
   final _apiKey = TextEditingController();
   bool _loaded = false;
   bool _enabled = true;
   int _dailyLimit = AiConfig.defaults.dailyLimit;
+  AiPreset _preset = AiPreset.custom;
   bool _saving = false;
   bool _testing = false;
   _TestStatus _testStatus = _TestStatus.idle;
@@ -52,6 +55,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     _apiKey.text = config.apiKey;
     _dailyLimit = config.dailyLimit.clamp(1, 200).toInt();
     _enabled = config.enabled;
+    _preset = aiPresetForBaseUrl(config.baseUrl);
     _loaded = true;
   }
 
@@ -63,25 +67,11 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     dailyLimit: _dailyLimit,
   );
 
-  bool _isHttpsUrl(String value) {
-    final uri = Uri.tryParse(value);
-    return uri != null &&
-        uri.scheme.toLowerCase() == 'https' &&
-        uri.host.isNotEmpty;
-  }
-
-  String get _selectedPreset => _presets.contains(_model.text.trim())
-      ? _model.text.trim()
-      : _customPreset;
-
-  String _presetLabel(String value) =>
-      value == 'qwen3-vl-plus' ? 'Qwen3-VL-Plus' : 'Flash';
-
   String get _statusLabel => switch (_testStatus) {
     _TestStatus.idle => '未测试',
     _TestStatus.testing => '测试中…',
     _TestStatus.success => '连接成功',
-    _TestStatus.failure => '失败：$_testError',
+    _TestStatus.failure => '失败',
   };
 
   Color _statusColor(AppTokens t) => switch (_testStatus) {
@@ -91,8 +81,15 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
   };
 
   void _markConfigChanged() {
-    if (_testStatus == _TestStatus.idle) return;
     setState(() {
+      _testStatus = _TestStatus.idle;
+      _testError = '';
+    });
+  }
+
+  void _handleBaseUrlChanged(String value) {
+    setState(() {
+      _preset = aiPresetForBaseUrl(value);
       _testStatus = _TestStatus.idle;
       _testError = '';
     });
@@ -104,24 +101,40 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     setState(() => _dailyLimit = next);
   }
 
+  void _failTest(String message) {
+    setState(() {
+      _testStatus = _TestStatus.failure;
+      _testError = message;
+    });
+    showAppSnack(context, message, error: true);
+  }
+
   Future<void> _test() async {
     if (_testing) return;
-    final config = _currentConfig();
-    if (config.baseUrl.isNotEmpty && !_isHttpsUrl(config.baseUrl)) {
-      setState(() {
-        _testStatus = _TestStatus.failure;
-        _testError = 'Base URL 必须使用 https://';
-      });
-      showAppSnack(context, 'Base URL 必须使用 https://', error: true);
+    final baseUrl = normalizeAiBaseUrl(_baseUrl.text);
+    final model = _model.text.trim();
+    if (baseUrl.isEmpty || model.isEmpty) {
+      _failTest('请填写 Base URL 和模型名');
       return;
     }
+    if (!_isHttpsUrl(baseUrl)) {
+      _failTest('Base URL 必须使用 https://');
+      return;
+    }
+    if (_apiKey.text.trim().isEmpty) {
+      _failTest('请先填写 API Key');
+      return;
+    }
+
     setState(() {
       _testing = true;
       _testStatus = _TestStatus.testing;
       _testError = '';
     });
     try {
-      await ref.read(aiServiceProvider).testConnection(_currentConfig());
+      await ref
+          .read(aiServiceProvider)
+          .testConnection(_currentConfig().copyWith(baseUrl: baseUrl));
       if (!mounted) return;
       setState(() => _testStatus = _TestStatus.success);
       showAppSnack(context, '连接成功，配置可用');
@@ -146,12 +159,13 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
 
   Future<void> _save() async {
     if (_saving) return;
-    final config = _currentConfig();
-    if (config.enabled && (config.baseUrl.isEmpty || config.model.isEmpty)) {
+    final baseUrl = normalizeAiBaseUrl(_baseUrl.text);
+    final config = _currentConfig().copyWith(baseUrl: baseUrl);
+    if (config.enabled && (baseUrl.isEmpty || config.model.isEmpty)) {
       showAppSnack(context, '请填写 Base URL 和模型名', error: true);
       return;
     }
-    if (config.baseUrl.isNotEmpty && !_isHttpsUrl(config.baseUrl)) {
+    if (baseUrl.isNotEmpty && !_isHttpsUrl(baseUrl)) {
       showAppSnack(context, 'Base URL 必须使用 https://', error: true);
       return;
     }
@@ -159,13 +173,20 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
       showAppSnack(context, '每日次数请在 1–200 之间', error: true);
       return;
     }
+
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await ref
-          .read(aiServiceProvider)
-          .saveConfig(config, ref.read(databaseProvider));
+      final db = ref.read(databaseProvider);
+      await ref.read(aiServiceProvider).saveConfig(config, db);
+      await db.setSetting(SettingsKeys.aiCopyDate, '');
+      await db.setSetting(SettingsKeys.aiCopyAttemptDate, '');
+      await db.setSetting(SettingsKeys.aiCopyGreeting, '');
+      await db.setSetting(SettingsKeys.aiCopyTip, '');
       ref.invalidate(aiConfigProvider);
+      ref.invalidate(dailyCopyProvider);
+      ref.invalidate(recommendationsProvider);
+      ref.invalidate(settingsProvider);
       if (!mounted) return;
       Navigator.of(context).pop();
       messenger.showSnackBar(const SnackBar(content: Text('AI 配置已保存')));
@@ -176,10 +197,36 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     }
   }
 
-  void _applyPreset(String model) {
+  void _applyPreset(AiPreset preset) {
     setState(() {
-      _baseUrl.text = _presetBaseUrl;
-      _model.text = model;
+      _preset = preset;
+      if (preset != AiPreset.custom) {
+        _baseUrl.text = preset.baseUrl!;
+      }
+      _testStatus = _TestStatus.idle;
+      _testError = '';
+    });
+  }
+
+  Future<void> _openModelSheet() async {
+    final service = ref.read(aiServiceProvider);
+    final picked = await showAppSheet<String>(
+      context,
+      _ModelPickerSheet(
+        initialModel: _model.text.trim(),
+        baseUrl: _baseUrl.text.trim(),
+        apiKey: _apiKey.text.trim(),
+        onFetch: () {
+          final config = _currentConfig();
+          return service.fetchModels(
+            config.copyWith(baseUrl: normalizeAiBaseUrl(config.baseUrl)),
+          );
+        },
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _model.text = picked;
       _testStatus = _TestStatus.idle;
       _testError = '';
     });
@@ -194,7 +241,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     }
     if (configAsync.isLoading && !_loaded) {
       return AppDetailScaffold(
-        title: 'AI 识别',
+        title: 'AI 功能',
         onBack: () => context.pop(),
         children: [
           Padding(
@@ -211,7 +258,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     }
     if (configAsync.hasError && !_loaded) {
       return AppDetailScaffold(
-        title: 'AI 识别',
+        title: 'AI 功能',
         onBack: () => context.pop(),
         children: [
           AppCard(
@@ -239,11 +286,19 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     }
 
     return AppDetailScaffold(
-      title: 'AI 识别',
+      title: 'AI 功能',
       onBack: () => context.pop(),
       bottomBar: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (_testStatus == _TestStatus.failure) ...[
+            InlineNotice(
+              message: _testError,
+              icon: Icons.error_outline_rounded,
+              color: t.warningStrong,
+            ),
+            SizedBox(height: t.space.sm),
+          ],
           Row(
             children: [
               Expanded(
@@ -286,8 +341,8 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
             SettingsTile(
               icon: Icons.auto_awesome_rounded,
               iconColor: t.featureAi,
-              title: '启用拍照识别',
-              subtitle: '未配置 Key 时使用演示结果',
+              title: '启用 AI 功能',
+              subtitle: '用于拍照识别、下一餐推荐和每日文案',
               trailing: FeatureSwitch(
                 value: _enabled,
                 color: t.featureAi,
@@ -301,11 +356,11 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
           ],
         ),
         SizedBox(height: t.space.lg),
-        const AppSectionTitle(title: '模型'),
-        AppSegmentedControl<String>(
-          values: _presets,
-          selected: _selectedPreset,
-          labelOf: _presetLabel,
+        const AppSectionTitle(title: '服务商', subtitle: '兼容 OpenAI 协议的对话模型'),
+        AppSegmentedControl<AiPreset>(
+          values: AiPreset.values,
+          selected: _preset,
+          labelOf: (preset) => preset.label,
           onChanged: _applyPreset,
         ),
         SizedBox(height: t.space.lg),
@@ -317,16 +372,15 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
               _InlineEditRow(
                 label: 'Base URL',
                 controller: _baseUrl,
-                hintText: _presetBaseUrl,
+                hintText: 'https://api.deepseek.com/v1',
                 keyboardType: TextInputType.url,
-                onChanged: (_) => _markConfigChanged(),
+                onChanged: _handleBaseUrlChanged,
               ),
               _rowDivider(t),
-              _InlineEditRow(
-                label: '模型名',
-                controller: _model,
-                hintText: 'qwen3-vl-plus',
-                onChanged: (_) => _markConfigChanged(),
+              SettingsValueRow(
+                label: '模型',
+                value: _model.text.trim().isEmpty ? '未选择' : _model.text.trim(),
+                onTap: _openModelSheet,
               ),
               _rowDivider(t),
               _InlineEditRow(
@@ -371,7 +425,12 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
         ),
         SizedBox(height: t.space.md),
         const InlineNotice(
-          message: '仅保存在本机，不会写入备份',
+          message: '每日上限由所有 AI 对话请求共用；拉取模型不计入，失败请求不扣次数。',
+          icon: Icons.info_outline_rounded,
+        ),
+        SizedBox(height: t.space.sm),
+        const InlineNotice(
+          message: 'API Key 仅保存在本机安全存储，不会写入备份。',
           icon: Icons.lock_outline_rounded,
         ),
       ],
@@ -384,6 +443,218 @@ Widget _rowDivider(AppTokens t) => Container(
   margin: EdgeInsets.symmetric(horizontal: t.space.lg),
   color: t.divider,
 );
+
+/// Searchable model picker. The list comes from `/models`; a manual field is
+/// kept as the fallback for gateways that do not implement the endpoint.
+class _ModelPickerSheet extends StatefulWidget {
+  const _ModelPickerSheet({
+    required this.initialModel,
+    required this.baseUrl,
+    required this.apiKey,
+    required this.onFetch,
+  });
+
+  final String initialModel;
+  final String baseUrl;
+  final String apiKey;
+  final Future<List<String>> Function() onFetch;
+
+  @override
+  State<_ModelPickerSheet> createState() => _ModelPickerSheetState();
+}
+
+class _ModelPickerSheetState extends State<_ModelPickerSheet> {
+  final _search = TextEditingController();
+  late final _manual = TextEditingController(text: widget.initialModel);
+  List<String> _models = const [];
+  bool _loading = false;
+  bool _fetched = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    _manual.dispose();
+    super.dispose();
+  }
+
+  bool get _canFetch =>
+      _isHttpsUrl(widget.baseUrl) && widget.apiKey.trim().isNotEmpty;
+
+  List<String> get _visibleModels {
+    final query = _search.text.trim().toLowerCase();
+    if (query.isEmpty) return _models;
+    return _models
+        .where((model) => model.toLowerCase().contains(query))
+        .toList(growable: false);
+  }
+
+  Future<void> _fetch() async {
+    if (_loading || !_canFetch) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final models = AiService.filterChatModels(await widget.onFetch());
+      if (!mounted) return;
+      setState(() {
+        _models = models;
+        _fetched = true;
+        _loading = false;
+      });
+    } on AiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _models = const [];
+        _fetched = true;
+        _loading = false;
+        _error = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _models = const [];
+        _fetched = true;
+        _loading = false;
+        _error = '拉取模型失败：$e';
+      });
+    }
+  }
+
+  void _select(String model) => Navigator.of(context).pop(model);
+
+  void _useManual() {
+    final value = _manual.text.trim();
+    if (value.isEmpty) return;
+    Navigator.of(context).pop(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final visible = _visibleModels;
+    final hasModels = _models.isNotEmpty;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('选择模型', style: t.text.section),
+        SizedBox(height: t.space.xxs),
+        Text('从服务商的 /models 接口拉取，或手动填写模型名。', style: t.text.caption),
+        SizedBox(height: t.space.md),
+        TextField(
+          controller: _search,
+          textInputAction: TextInputAction.search,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            hintText: '搜索模型',
+            prefixIcon: const Icon(Icons.search_rounded, size: AppSpacing.s20),
+            suffixIcon: _search.text.isEmpty
+                ? null
+                : IconButton(
+                    onPressed: () {
+                      _search.clear();
+                      setState(() {});
+                    },
+                    icon: const Icon(Icons.close_rounded, size: AppSpacing.s18),
+                  ),
+          ),
+        ),
+        SizedBox(height: t.space.sm),
+        PillButton(
+          label: _fetched ? '重新拉取' : '拉取模型',
+          icon: Icons.cloud_download_outlined,
+          style: PillButtonStyle.secondary,
+          expand: true,
+          loading: _loading,
+          onPressed: _loading || !_canFetch ? null : _fetch,
+        ),
+        if (!_canFetch) ...[
+          SizedBox(height: t.space.sm),
+          const InlineNotice(
+            message: '请先填写 https Base URL 和 API Key，再拉取模型。',
+            icon: Icons.info_outline_rounded,
+          ),
+        ],
+        if (_error != null) ...[
+          SizedBox(height: t.space.sm),
+          InlineNotice(
+            message: _error!,
+            icon: Icons.error_outline_rounded,
+            color: t.warningStrong,
+          ),
+        ],
+        if (_loading)
+          Padding(
+            padding: EdgeInsets.symmetric(vertical: t.space.lg),
+            child: Center(
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: t.accentStrong,
+              ),
+            ),
+          )
+        else if (_fetched && _error == null && !hasModels) ...[
+          SizedBox(height: t.space.sm),
+          const InlineNotice(
+            message: '没有可用的对话模型，可尝试重新拉取或手动输入。',
+            icon: Icons.info_outline_rounded,
+          ),
+        ] else if (_fetched && _error == null && visible.isEmpty) ...[
+          SizedBox(height: t.space.sm),
+          const InlineNotice(
+            message: '没有匹配的模型，换个关键词试试。',
+            icon: Icons.search_off_rounded,
+          ),
+        ],
+        if (visible.isNotEmpty) ...[
+          SizedBox(height: t.space.sm),
+          for (final model in visible)
+            Padding(
+              padding: EdgeInsets.only(bottom: t.space.sm),
+              child: NestedTile(
+                title: model,
+                trailing: model == widget.initialModel
+                    ? Icon(
+                        Icons.check_rounded,
+                        size: AppSpacing.s18,
+                        color: t.accentStrong,
+                      )
+                    : null,
+                onTap: () => _select(model),
+              ),
+            ),
+        ],
+        SizedBox(height: t.space.lg),
+        Text('手动输入', style: t.text.bodyStrong),
+        SizedBox(height: t.space.sm),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _manual,
+                autocorrect: false,
+                enableSuggestions: false,
+                textInputAction: TextInputAction.done,
+                onChanged: (_) => setState(() {}),
+                onSubmitted: (_) => _useManual(),
+                decoration: const InputDecoration(hintText: '手动输入模型名'),
+              ),
+            ),
+            SizedBox(width: t.space.sm),
+            PillButton(
+              label: '确认',
+              style: PillButtonStyle.primary,
+              onPressed: _manual.text.trim().isEmpty ? null : _useManual,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
 
 /// Label/value row that turns into an inline text field on tap. The field
 /// edits the page controller directly, so the parent always holds the latest
