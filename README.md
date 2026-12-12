@@ -84,11 +84,11 @@ C:\dev-toolchain\sdk\platform-tools\adb.exe -s emulator-5554 shell am start -n c
 
 推送到 GitHub 后，`.github/workflows/build-apk.yml` 会自动执行：
 
-- 任意分支 / PR：`dart format` 检查 + `flutter analyze` + `flutter test --coverage` 通过后构建 release APK，上传 artifact（保留 14 天）；PR 在正式构建通过后还会额外上传一个 debug APK（保留 7 天）。
-- `main`：配置 release 签名后自动创建 / 更新 `latest` pre-release，手机可直接下载最新 APK。
+- 任意分支 / PR：`dart format` 检查 + `flutter analyze` + `flutter test --coverage` 通过后构建按 ABI 分包的 release APK（armeabi-v7a / arm64-v8a / x86_64），上传 artifact（保留 14 天）；PR 在正式构建通过后还会额外上传一个 debug APK（保留 7 天）。
+- `main`：配置 release 签名后自动创建 / 更新 `latest` pre-release，手机可直接下载最新三个架构的 APK。
 - `v*` tag：配置 release 签名后创建正式 Release，例如 `v1.0.0`。
 
-CI 固定 Flutter 3.47.9 + Temurin 25 LTS（JDK 25），并自动移除 `android/gradle.properties` 里的本机 Gradle 代理配置。Gradle daemon 运行在 JDK 25；Android 字节码 target 保持 Java 17，保持 Android 兼容性。`versionCode` 使用 workflow run number，`versionName` 取自 `pubspec.yaml`。
+CI 固定 Flutter 3.47.9 + Temurin 25 LTS（JDK 25），并自动移除 `android/gradle.properties` 里的本机 Gradle 代理配置。Gradle daemon 运行在 JDK 25；Android 字节码 target 保持 Java 17，保持 Android 兼容性。`versionCode` 以 workflow run number 为基数（Flutter 按 ABI 追加偏移），`versionName` 取自 `pubspec.yaml`。
 
 签名 Secrets、keystore 生成、手机安装和排查说明见 [docs/GITHUB_ACTIONS.md](docs/GITHUB_ACTIONS.md)。
 
