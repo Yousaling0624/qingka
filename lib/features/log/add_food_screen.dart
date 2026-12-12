@@ -102,7 +102,6 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
         SliverList(
           delegate: SliverChildListDelegate([
             AppCard(
-              padding: EdgeInsets.all(t.space.md),
               child: TextField(
                 controller: _search,
                 textInputAction: TextInputAction.search,
@@ -164,7 +163,6 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
           error: (error, _) => <Widget>[
             SliverToBoxAdapter(
               child: AppCard(
-                padding: EdgeInsets.all(t.space.md),
                 child: Row(
                   children: [
                     Icon(Icons.error_outline_rounded, color: t.warningStrong),
@@ -186,10 +184,9 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                 : foods.where((food) => food.category == _category).toList();
             if (filtered.isEmpty) {
               return <Widget>[
-                SliverToBoxAdapter(
+                const SliverToBoxAdapter(
                   child: AppCard(
-                    padding: EdgeInsets.all(t.space.md),
-                    child: const EmptyState(
+                    child: EmptyState(
                       icon: Icons.search_off_rounded,
                       title: '没有找到',
                       message: '换个关键词，或创建一个自定义食物。',
@@ -259,7 +256,7 @@ class _FoodRow extends StatelessWidget {
             minHeight: AppMetrics.settingRowHeight,
           ),
           padding: EdgeInsets.symmetric(
-            horizontal: t.space.md,
+            horizontal: t.space.card,
             vertical: t.space.sm,
           ),
           color: t.card,

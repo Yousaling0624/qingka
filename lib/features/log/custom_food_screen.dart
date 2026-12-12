@@ -142,7 +142,6 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
       children: [
         const AppSectionTitle(title: '食物信息'),
         AppCard(
-          padding: EdgeInsets.all(t.space.md),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -179,7 +178,6 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
         SizedBox(height: t.space.gap),
         const AppSectionTitle(title: '每 100g 营养'),
         AppCard(
-          padding: EdgeInsets.all(t.space.md),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -206,7 +204,6 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
         SizedBox(height: t.space.gap),
         const AppSectionTitle(title: '默认份量'),
         AppCard(
-          padding: EdgeInsets.all(t.space.md),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
