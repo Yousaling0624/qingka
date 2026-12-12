@@ -117,9 +117,15 @@ class FastingCard extends StatelessWidget {
                   style: t.text.caption,
                 ),
               ),
-              Text(
-                formatDuration(remaining),
-                style: t.text.numberLarge.copyWith(color: accent),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.bottomRight,
+                  child: Text(
+                    formatDuration(remaining),
+                    style: t.text.numberLarge.copyWith(color: accent),
+                  ),
+                ),
               ),
             ],
           ),

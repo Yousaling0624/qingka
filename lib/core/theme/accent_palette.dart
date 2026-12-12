@@ -18,15 +18,15 @@ class AccentPreset {
   final String label;
   final Color seed;
 
-  static const teal = AccentPreset(
-    id: 'teal',
-    label: '水鸭青',
-    seed: Color(0xFF2B9A9A),
-  );
   static const fog = AccentPreset(
     id: 'fog',
     label: '雾蓝',
     seed: Color(0xFF5B8DEF),
+  );
+  static const teal = AccentPreset(
+    id: 'teal',
+    label: '水鸭青',
+    seed: Color(0xFF2B9A9A),
   );
   static const coral = AccentPreset(
     id: 'coral',
@@ -49,9 +49,9 @@ class AccentPreset {
     seed: Color(0xFF4FA66B),
   );
 
-  static const values = [teal, fog, coral, amber, wisteria, pine];
+  static const values = [fog, coral, amber, teal, wisteria, pine];
 
-  static const fallback = teal;
+  static const fallback = fog;
 
   static AccentPreset byId(String? id) {
     for (final preset in values) {
@@ -89,7 +89,7 @@ class AccentPalette {
   final Color surface;
   final Brightness brightness;
 
-  static const Color defaultSeed = Color(0xFF2B9A9A);
+  static const Color defaultSeed = Color(0xFF5B8DEF);
 
   factory AccentPalette.fromSeed(
     Color seed, {
@@ -134,9 +134,15 @@ class AccentPalette {
         ? Colors.black
         : Colors.white;
 
+    // Data colours are lifted ~8% in dark mode. accentStrong is derived from
+    // the raw seed above so filled buttons keep their contrast.
+    final accent = brightness == Brightness.dark
+        ? hsl.withLightness((hsl.lightness + 0.08).clamp(0.0, 1.0)).toColor()
+        : opaqueSeed;
+
     return AccentPalette._(
       seed: opaqueSeed,
-      accent: opaqueSeed,
+      accent: accent,
       accentStrong: strong,
       accentSoft: soft,
       onAccent: onAccent,

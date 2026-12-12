@@ -119,7 +119,11 @@ class AppTheme {
         actionsIconTheme: IconThemeData(color: t.textPrimary, size: 22),
       ),
       iconTheme: IconThemeData(color: t.textPrimary, size: 22),
-      dividerTheme: DividerThemeData(color: t.divider, thickness: 1, space: 1),
+      dividerTheme: DividerThemeData(
+        color: t.divider,
+        thickness: 0.5,
+        space: 0.5,
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: t.cardMuted,
@@ -158,7 +162,7 @@ class AppTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(0, 48),
-          foregroundColor: t.accentStrong,
+          foregroundColor: t.textPrimary,
           side: BorderSide(color: t.divider),
           textStyle: t.text.button,
           shape: RoundedRectangleBorder(
@@ -168,8 +172,8 @@ class AppTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: t.accentStrong,
-          textStyle: t.text.link,
+          foregroundColor: t.textPrimary,
+          textStyle: t.text.link.copyWith(color: t.textPrimary),
           minimumSize: const Size(0, 36),
           padding: EdgeInsets.symmetric(horizontal: t.space.sm),
           shape: RoundedRectangleBorder(
@@ -197,11 +201,11 @@ class AppTheme {
         style: ButtonStyle(
           minimumSize: const WidgetStatePropertyAll(Size(0, 40)),
           backgroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.selected)) return t.accentSoft;
+            if (states.contains(WidgetState.selected)) return t.card;
             return Colors.transparent;
           }),
           foregroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.selected)) return t.accentStrong;
+            if (states.contains(WidgetState.selected)) return t.textPrimary;
             return t.textSecondary;
           }),
           side: WidgetStatePropertyAll(BorderSide(color: t.divider)),
