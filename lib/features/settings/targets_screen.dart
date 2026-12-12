@@ -6,9 +6,10 @@ import 'package:go_router/go_router.dart';
 import '../../core/db/app_database.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
-import '../../core/theme/glass.dart';
 import '../../core/utils/nutrition.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_detail_scaffold.dart';
+import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
 
 class TargetsScreen extends ConsumerStatefulWidget {
@@ -161,144 +162,87 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return AppBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: SafeArea(
+    return AppDetailScaffold(
+      title: '每日目标',
+      onBack: () => context.pop(),
+      bottomBar: PillButton(
+        label: '保存为目标',
+        style: PillButtonStyle.primary,
+        icon: Icons.check_rounded,
+        expand: true,
+        loading: _saving,
+        onPressed: _saving ? null : _save,
+      ),
+      children: [
+        const AppSectionTitle(title: '热量与宏量'),
+        AppCard(
+          padding: EdgeInsets.all(t.space.card),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  t.space.lg,
-                  t.space.sm,
-                  t.space.lg,
-                  t.space.xxs,
-                ),
-                child: Row(
-                  children: [
-                    AppIconButton(
-                      icon: Icons.arrow_back_rounded,
-                      tooltip: '返回',
-                      onTap: () => context.pop(),
-                    ),
-                    SizedBox(width: t.space.md),
-                    Expanded(
-                      child: Text(
-                        '每日目标',
-                        style: t.text.pageTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
+              _field(
+                _calories,
+                '热量',
+                'kcal',
+                keyboardType: TextInputType.number,
               ),
+              SizedBox(height: t.space.md),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: _field(_protein, '蛋白质', 'g')),
+                  SizedBox(width: t.space.md),
+                  Expanded(child: _field(_fat, '脂肪', 'g')),
+                ],
+              ),
+              SizedBox(height: t.space.md),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: _field(_carbs, '碳水', 'g')),
+                  SizedBox(width: t.space.md),
+                  Expanded(
+                    child: _field(
+                      _sodium,
+                      '钠',
+                      'mg',
+                      keyboardType: TextInputType.number,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        SizedBox(height: t.space.gap),
+        PillButton(
+          label: _calculating ? '计算中…' : '按资料和活动量自动计算',
+          icon: Icons.auto_awesome_rounded,
+          expand: true,
+          onPressed: _calculating ? null : _autoCalculate,
+        ),
+        SizedBox(height: t.space.gap),
+        Container(
+          padding: EdgeInsets.all(t.space.md),
+          decoration: BoxDecoration(
+            color: t.cardMuted,
+            borderRadius: BorderRadius.circular(t.radii.small),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.shield_outlined, size: 18, color: t.accentStrong),
+              SizedBox(width: t.space.sm),
               Expanded(
-                child: ListView(
-                  padding: EdgeInsets.fromLTRB(
-                    t.space.page,
-                    t.space.md,
-                    t.space.page,
-                    t.space.xxl,
-                  ),
-                  children: [
-                    const SectionHeader(title: '热量与宏量'),
-                    AppCard(
-                      child: Column(
-                        children: [
-                          _field(
-                            _calories,
-                            '热量',
-                            'kcal',
-                            keyboardType: TextInputType.number,
-                          ),
-                          SizedBox(height: t.space.md),
-                          Row(
-                            children: [
-                              Expanded(child: _field(_protein, '蛋白质', 'g')),
-                              SizedBox(width: t.space.md),
-                              Expanded(child: _field(_fat, '脂肪', 'g')),
-                            ],
-                          ),
-                          SizedBox(height: t.space.md),
-                          Row(
-                            children: [
-                              Expanded(child: _field(_carbs, '碳水', 'g')),
-                              SizedBox(width: t.space.md),
-                              Expanded(
-                                child: _field(
-                                  _sodium,
-                                  '钠',
-                                  'mg',
-                                  keyboardType: TextInputType.number,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(height: t.space.gap),
-                    OutlinedButton.icon(
-                      onPressed: _calculating ? null : _autoCalculate,
-                      icon: _calculating
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.auto_awesome_rounded, size: 18),
-                      label: const Text('按资料和活动量自动计算'),
-                    ),
-                    SizedBox(height: t.space.lg),
-                    AppCard(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(
-                            Icons.shield_outlined,
-                            size: 18,
-                            color: t.accentStrong,
-                          ),
-                          SizedBox(width: t.space.sm),
-                          Expanded(
-                            child: Text(
-                              '自动计算使用 Mifflin-St Jeor 基础代谢 + 近 7 天活动热量，并按每周减重速度算缺口。目标不会低于基础代谢或 1200/1500 kcal 的安全下限。',
-                              style: t.text.caption.copyWith(height: 1.6),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  t.space.page,
-                  t.space.sm,
-                  t.space.page,
-                  t.space.md,
-                ),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: _saving ? null : _save,
-                    icon: _saving
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.check_rounded, size: 19),
-                    label: Text(_saving ? '保存中…' : '保存为目标'),
-                  ),
+                child: Text(
+                  '自动计算使用 Mifflin-St Jeor 基础代谢 + 近 7 天活动热量，并按每周减重速度算缺口。目标不会低于基础代谢或 1200/1500 kcal 的安全下限。',
+                  style: t.text.caption.copyWith(color: t.textSecondary),
                 ),
               ),
             ],
           ),
         ),
-      ),
+      ],
     );
   }
 
@@ -308,11 +252,20 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
     String suffix, {
     TextInputType? keyboardType,
   }) {
-    return TextField(
-      controller: controller,
-      keyboardType:
-          keyboardType ?? const TextInputType.numberWithOptions(decimal: true),
-      decoration: InputDecoration(labelText: label, suffixText: suffix),
+    final t = context.tokens;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: t.text.caption),
+        SizedBox(height: t.space.xs),
+        TextField(
+          controller: controller,
+          keyboardType:
+              keyboardType ??
+              const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(suffixText: suffix),
+        ),
+      ],
     );
   }
 }

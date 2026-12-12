@@ -8,6 +8,8 @@ import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_detail_scaffold.dart';
+import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
@@ -112,197 +114,152 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return AppBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: SafeArea(
+    return AppDetailScaffold(
+      title: '个人资料',
+      onBack: () => context.pop(),
+      bottomBar: PillButton(
+        label: '保存',
+        style: PillButtonStyle.primary,
+        icon: Icons.check_rounded,
+        expand: true,
+        loading: _saving,
+        onPressed: _saving ? null : _save,
+      ),
+      children: [
+        const AppSectionTitle(title: '基本信息'),
+        AppCard(
+          padding: EdgeInsets.all(t.space.card),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  t.space.lg,
-                  t.space.sm,
-                  t.space.lg,
-                  t.space.xxs,
-                ),
-                child: Row(
-                  children: [
-                    AppIconButton(
-                      icon: Icons.arrow_back_rounded,
-                      tooltip: '返回',
-                      onTap: () => context.pop(),
+              Text('性别', style: t.text.caption),
+              SizedBox(height: t.space.xs),
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(
+                      value: 'male',
+                      label: Text('男生'),
+                      icon: Icon(Icons.male_rounded),
                     ),
-                    SizedBox(width: t.space.md),
-                    Expanded(
-                      child: Text(
-                        '个人资料',
-                        style: t.text.pageTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    SizedBox(width: t.space.sm),
-                    FilledButton(
-                      onPressed: _saving ? null : _save,
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(0, 40),
-                        padding: EdgeInsets.symmetric(horizontal: t.space.lg),
-                      ),
-                      child: _saving
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Text('保存'),
+                    ButtonSegment(
+                      value: 'female',
+                      label: Text('女生'),
+                      icon: Icon(Icons.female_rounded),
                     ),
                   ],
+                  selected: {_sex},
+                  showSelectedIcon: false,
+                  expandedInsets: EdgeInsets.zero,
+                  onSelectionChanged: (value) =>
+                      setState(() => _sex = value.first),
                 ),
               ),
-              Expanded(
-                child: ListView(
-                  padding: EdgeInsets.fromLTRB(
-                    t.space.page,
-                    t.space.md,
-                    t.space.page,
-                    t.space.xxl,
+              SizedBox(height: t.space.md),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: _field(
+                      _age,
+                      '年龄',
+                      '岁',
+                      keyboardType: TextInputType.number,
+                    ),
                   ),
-                  children: [
-                    const SectionHeader(title: '基本信息'),
-                    AppCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('性别', style: t.text.caption),
-                          SizedBox(height: t.space.sm),
-                          SizedBox(
-                            width: double.infinity,
-                            child: SegmentedButton<String>(
-                              segments: const [
-                                ButtonSegment(
-                                  value: 'male',
-                                  label: Text('男生'),
-                                  icon: Icon(Icons.male_rounded, size: 18),
-                                ),
-                                ButtonSegment(
-                                  value: 'female',
-                                  label: Text('女生'),
-                                  icon: Icon(Icons.female_rounded, size: 18),
-                                ),
-                              ],
-                              selected: {_sex},
-                              showSelectedIcon: false,
-                              expandedInsets: EdgeInsets.zero,
-                              onSelectionChanged: (value) =>
-                                  setState(() => _sex = value.first),
-                            ),
-                          ),
-                          SizedBox(height: t.space.lg),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _field(
-                                  _age,
-                                  '年龄',
-                                  '岁',
-                                  keyboardType: TextInputType.number,
-                                ),
-                              ),
-                              SizedBox(width: t.space.md),
-                              Expanded(child: _field(_height, '身高', 'cm')),
-                            ],
-                          ),
-                          SizedBox(height: t.space.md),
-                          Row(
-                            children: [
-                              Expanded(child: _field(_weight, '当前体重', 'kg')),
-                              SizedBox(width: t.space.md),
-                              Expanded(child: _field(_goal, '目标体重', 'kg')),
-                            ],
-                          ),
-                        ],
-                      ),
+                  SizedBox(width: t.space.md),
+                  Expanded(child: _field(_height, '身高', 'cm')),
+                ],
+              ),
+              SizedBox(height: t.space.md),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: _field(_weight, '当前体重', 'kg')),
+                  SizedBox(width: t.space.md),
+                  Expanded(child: _field(_goal, '目标体重', 'kg')),
+                ],
+              ),
+            ],
+          ),
+        ),
+        SizedBox(height: t.space.gap),
+        const AppSectionTitle(title: '活动与速度'),
+        AppCard(
+          padding: EdgeInsets.all(t.space.card),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('日常活动量', style: t.text.cardTitle),
+              SizedBox(height: t.space.md),
+              Wrap(
+                spacing: t.space.sm,
+                runSpacing: t.space.sm,
+                children: [
+                  for (final option in const [
+                    ('sedentary', '久坐'),
+                    ('light', '轻度'),
+                    ('moderate', '中度'),
+                    ('active', '活跃'),
+                  ])
+                    GlassPill(
+                      label: option.$2,
+                      selected: _activity == option.$1,
+                      onTap: () => setState(() => _activity = option.$1),
                     ),
-                    SizedBox(height: t.space.lg),
-                    const SectionHeader(title: '活动与速度'),
-                    AppCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('日常活动量', style: t.text.cardTitle),
-                          SizedBox(height: t.space.md),
-                          Wrap(
-                            spacing: t.space.sm,
-                            runSpacing: t.space.sm,
-                            children: [
-                              for (final option in const [
-                                ('sedentary', '久坐'),
-                                ('light', '轻度'),
-                                ('moderate', '中度'),
-                                ('active', '活跃'),
-                              ])
-                                GlassPill(
-                                  label: option.$2,
-                                  selected: _activity == option.$1,
-                                  onTap: () =>
-                                      setState(() => _activity = option.$1),
-                                ),
-                            ],
-                          ),
-                          SizedBox(height: t.space.lg),
-                          Divider(height: 1, color: t.divider),
-                          SizedBox(height: t.space.lg),
-                          Row(
-                            children: [
-                              Text('减重速度', style: t.text.bodyStrong),
-                              const Spacer(),
-                              Text(
-                                '${_weeklyRate.toStringAsFixed(2)} kg / 周',
-                                style: t.text.numberSmall.copyWith(
-                                  color: t.accentStrong,
-                                ),
-                              ),
-                            ],
-                          ),
-                          Slider(
-                            value: _weeklyRate,
-                            min: -1.0,
-                            max: -0.25,
-                            divisions: 3,
-                            label: '${_weeklyRate.toStringAsFixed(2)} kg/周',
-                            onChanged: (value) =>
-                                setState(() => _weeklyRate = value),
-                          ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(height: t.space.lg),
-                    AppCard(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(
-                            Icons.info_outline_rounded,
-                            size: 18,
-                            color: t.textSecondary,
-                          ),
-                          SizedBox(width: t.space.sm),
-                          Expanded(
-                            child: Text(
-                              '修改资料后，每日热量和宏量目标不会自动变化。到「每日目标」里点一次自动计算即可。',
-                              style: t.text.caption.copyWith(height: 1.6),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                ],
+              ),
+              SizedBox(height: t.space.md),
+              Divider(height: 1, color: t.divider),
+              SizedBox(height: t.space.md),
+              Row(
+                children: [
+                  Text('减重速度', style: t.text.bodyStrong),
+                  const Spacer(),
+                  Text(
+                    '${_weeklyRate.toStringAsFixed(2)} kg / 周',
+                    style: t.text.numberSmall.copyWith(color: t.accentStrong),
+                  ),
+                ],
+              ),
+              Slider(
+                value: _weeklyRate,
+                min: -1.0,
+                max: -0.25,
+                divisions: 3,
+                label: '${_weeklyRate.toStringAsFixed(2)} kg/周',
+                onChanged: (value) => setState(() => _weeklyRate = value),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(height: t.space.gap),
+        Container(
+          padding: EdgeInsets.all(t.space.md),
+          decoration: BoxDecoration(
+            color: t.cardMuted,
+            borderRadius: BorderRadius.circular(t.radii.small),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.info_outline_rounded,
+                size: 18,
+                color: t.textSecondary,
+              ),
+              SizedBox(width: t.space.sm),
+              Expanded(
+                child: Text(
+                  '修改资料后，每日热量和宏量目标不会自动变化。到「每日目标」里点一次自动计算即可。',
+                  style: t.text.caption.copyWith(color: t.textSecondary),
                 ),
               ),
             ],
           ),
         ),
-      ),
+      ],
     );
   }
 
@@ -312,11 +269,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     String suffix, {
     TextInputType? keyboardType,
   }) {
-    return TextField(
-      controller: controller,
-      keyboardType:
-          keyboardType ?? const TextInputType.numberWithOptions(decimal: true),
-      decoration: InputDecoration(labelText: label, suffixText: suffix),
+    final t = context.tokens;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: t.text.caption),
+        SizedBox(height: t.space.xs),
+        TextField(
+          controller: controller,
+          keyboardType:
+              keyboardType ??
+              const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(suffixText: suffix),
+        ),
+      ],
     );
   }
 }

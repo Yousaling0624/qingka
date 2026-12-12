@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
+import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_tokens.dart';
-import '../../core/theme/glass.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_detail_scaffold.dart';
 import '../../core/widgets/app_tag.dart';
+import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
 
 class FastingSettingsScreen extends ConsumerStatefulWidget {
@@ -86,210 +87,184 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
     final status = preview.status(now);
     final valid = _end > _start;
 
-    return AppBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: SafeArea(
+    return AppDetailScaffold(
+      title: '轻断食',
+      bottomBar: PillButton(
+        label: _saving ? '保存中…' : '保存设置',
+        style: PillButtonStyle.primary,
+        icon: _saving ? null : Icons.check_rounded,
+        expand: true,
+        loading: _saving,
+        onPressed: _saving ? null : _save,
+      ),
+      children: [
+        SettingsGroup(
+          children: [
+            SettingsTile(
+              icon: Icons.timelapse_rounded,
+              title: '启用轻断食',
+              subtitle: '关闭后按三餐模式记录，不再提示断食窗口',
+              trailing: Switch(
+                value: _enabled,
+                onChanged: (value) => setState(() => _enabled = value),
+              ),
+            ),
+          ],
+        ),
+        SizedBox(height: t.space.lg),
+        const AppSectionTitle(title: '选择方案'),
+        Wrap(
+          spacing: t.space.sm,
+          runSpacing: t.space.sm,
+          children: [
+            for (final protocol in const ['16:8', '18:6', '14:10', '20:4'])
+              _ProtocolTile(
+                label: protocol,
+                selected: _protocol == protocol,
+                onTap: () => _applyPreset(protocol),
+              ),
+          ],
+        ),
+        SizedBox(height: t.space.lg),
+        const AppSectionTitle(title: '进食窗口'),
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: _HourDropdown(
+                      label: '开始',
+                      value: _start,
+                      onChanged: (value) => setState(() => _start = value),
+                    ),
+                  ),
+                  SizedBox(width: t.space.md),
+                  Expanded(
+                    child: _HourDropdown(
+                      label: '结束',
+                      value: _end,
+                      onChanged: (value) => setState(() => _end = value),
+                    ),
+                  ),
+                ],
+              ),
+              if (!valid) ...[
+                SizedBox(height: t.space.sm),
+                Text(
+                  '结束时间要晚于开始时间',
+                  style: t.text.caption.copyWith(color: t.warningStrong),
+                ),
+              ],
+            ],
+          ),
+        ),
+        SizedBox(height: t.space.lg),
+        AppCard(
           child: Column(
             children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  t.space.lg,
-                  t.space.sm,
-                  t.space.lg,
-                  t.space.xxs,
-                ),
-                child: Row(
-                  children: [
-                    AppIconButton(
-                      icon: Icons.arrow_back_rounded,
-                      tooltip: '返回',
-                      onTap: () => context.pop(),
-                    ),
-                    SizedBox(width: t.space.md),
-                    Expanded(
-                      child: Text(
-                        '轻断食',
-                        style: t.text.pageTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: ListView(
-                  padding: EdgeInsets.fromLTRB(
-                    t.space.page,
-                    t.space.md,
-                    t.space.page,
-                    t.space.xxl,
+              Row(
+                children: [
+                  Text('现在', style: t.text.bodyStrong),
+                  const Spacer(),
+                  AppTag(
+                    label: _enabled ? status.label : '三餐模式',
+                    foreground: !_enabled
+                        ? t.textSecondary
+                        : status.isEatingWindow
+                        ? t.accentStrong
+                        : t.warningStrong,
+                    background: !_enabled
+                        ? t.cardMuted
+                        : status.isEatingWindow
+                        ? t.accentSoft
+                        : t.warningSoft,
+                    dot: true,
                   ),
-                  children: [
-                    SettingsGroup(
-                      children: [
-                        SettingsTile(
-                          icon: Icons.timelapse_rounded,
-                          title: '启用轻断食',
-                          subtitle: '关闭后按三餐模式记录，不再提示断食窗口',
-                          trailing: Switch(
-                            value: _enabled,
-                            onChanged: (value) =>
-                                setState(() => _enabled = value),
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: t.space.lg),
-                    const SectionHeader(title: '选择方案'),
-                    Wrap(
-                      spacing: t.space.sm,
-                      runSpacing: t.space.sm,
-                      children: [
-                        for (final protocol in const [
-                          '16:8',
-                          '18:6',
-                          '14:10',
-                          '20:4',
-                        ])
-                          GlassPill(
-                            label: protocol,
-                            selected: _protocol == protocol,
-                            onTap: () => _applyPreset(protocol),
-                          ),
-                      ],
-                    ),
-                    SizedBox(height: t.space.lg),
-                    const SectionHeader(title: '进食窗口'),
-                    AppCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _HourDropdown(
-                                  label: '开始',
-                                  value: _start,
-                                  onChanged: (value) =>
-                                      setState(() => _start = value),
-                                ),
-                              ),
-                              SizedBox(width: t.space.md),
-                              Expanded(
-                                child: _HourDropdown(
-                                  label: '结束',
-                                  value: _end,
-                                  onChanged: (value) =>
-                                      setState(() => _end = value),
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (!valid) ...[
-                            SizedBox(height: t.space.sm),
-                            Text(
-                              '结束时间要晚于开始时间',
-                              style: t.text.caption.copyWith(
-                                color: t.warningStrong,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    SizedBox(height: t.space.lg),
-                    AppCard(
-                      child: Column(
-                        children: [
-                          Row(
-                            children: [
-                              Text('现在', style: t.text.bodyStrong),
-                              const Spacer(),
-                              AppTag(
-                                label: _enabled ? status.label : '三餐模式',
-                                foreground: !_enabled
-                                    ? t.textSecondary
-                                    : status.isEatingWindow
-                                    ? t.accentStrong
-                                    : t.warningStrong,
-                                background: !_enabled
-                                    ? t.cardMuted
-                                    : status.isEatingWindow
-                                    ? t.accentSoft
-                                    : t.warningSoft,
-                                dot: true,
-                              ),
-                            ],
-                          ),
-                          SizedBox(height: t.space.md),
-                          Text(
-                            _enabled
-                                ? (status.isEatingWindow
-                                      ? '进食窗口剩余 ${formatDuration(status.remaining(now))}'
-                                      : '距离下次进食 ${formatDuration(status.remaining(now))}')
-                                : '随时可以记录，推荐仍然会参考今天的剩余额度。',
-                            textAlign: TextAlign.center,
-                            style: t.text.body,
-                          ),
-                          SizedBox(height: t.space.md),
-                          Text(
-                            '${formatHour(_start)}–${formatHour(_end)} 进食 · ${24 - (_end - _start)} 小时断食',
-                            style: t.text.numberSmall.copyWith(
-                              color: t.accentStrong,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(height: t.space.lg),
-                    const SectionHeader(title: '小提示'),
-                    AppCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '16:8 表示每天 16 小时断食、8 小时进食。建议先从 14:10 或 16:8 开始；断食期间可以喝水、无糖茶或黑咖啡。',
-                            style: t.text.caption.copyWith(height: 1.6),
-                          ),
-                          SizedBox(height: t.space.sm),
-                          Text(
-                            '孕期、哺乳期、低血糖、胃病或进食障碍人群不建议自行尝试。出现头晕、心慌等不适请停止。',
-                            style: t.text.caption.copyWith(
-                              color: t.warningStrong,
-                              height: 1.6,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+                ],
               ),
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  t.space.page,
-                  t.space.sm,
-                  t.space.page,
-                  t.space.md,
-                ),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: _saving ? null : _save,
-                    icon: _saving
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.check_rounded, size: 19),
-                    label: Text(_saving ? '保存中…' : '保存设置'),
-                  ),
+              SizedBox(height: t.space.md),
+              Text(
+                _enabled
+                    ? (status.isEatingWindow
+                          ? '进食窗口剩余 ${formatDuration(status.remaining(now))}'
+                          : '距离下次进食 ${formatDuration(status.remaining(now))}')
+                    : '随时可以记录，推荐仍然会参考今天的剩余额度。',
+                textAlign: TextAlign.center,
+                style: t.text.body,
+              ),
+              SizedBox(height: t.space.md),
+              Text(
+                '${formatHour(_start)}–${formatHour(_end)} 进食 · ${24 - (_end - _start)} 小时断食',
+                style: t.text.numberSmall.copyWith(color: t.accentStrong),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(height: t.space.lg),
+        const AppSectionTitle(title: '小提示'),
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '16:8 表示每天 16 小时断食、8 小时进食。建议先从 14:10 或 16:8 开始；断食期间可以喝水、无糖茶或黑咖啡。',
+                style: t.text.caption.copyWith(height: 1.6),
+              ),
+              SizedBox(height: t.space.sm),
+              Text(
+                '孕期、哺乳期、低血糖、胃病或进食障碍人群不建议自行尝试。出现头晕、心慌等不适请停止。',
+                style: t.text.caption.copyWith(
+                  color: t.warningStrong,
+                  height: 1.6,
                 ),
               ),
             ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Compact protocol preset. Selected tiles use the soft accent fill; the
+/// remaining choices sit on the muted neutral surface without borders.
+class _ProtocolTile extends StatelessWidget {
+  const _ProtocolTile({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final foreground = selected ? t.accentStrong : t.textSecondary;
+    final background = selected ? t.accentSoft : t.cardMuted;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: PressableScale(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: AppMotion.duration(context, AppMotion.chip),
+          curve: AppMotion.easeOut,
+          padding: EdgeInsets.symmetric(
+            horizontal: t.space.lg,
+            vertical: t.space.sm + t.space.xxxs,
+          ),
+          decoration: BoxDecoration(
+            color: background,
+            borderRadius: BorderRadius.circular(t.radii.small),
+          ),
+          child: Text(
+            label,
+            style: t.text.bodyStrong.copyWith(color: foreground),
           ),
         ),
       ),
@@ -321,7 +296,6 @@ class _HourDropdown extends StatelessWidget {
           decoration: BoxDecoration(
             color: t.cardMuted,
             borderRadius: BorderRadius.circular(t.radii.small),
-            border: Border.all(color: t.divider),
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<int>(
@@ -329,7 +303,7 @@ class _HourDropdown extends StatelessWidget {
               isExpanded: true,
               dropdownColor: t.card,
               borderRadius: BorderRadius.circular(t.radii.small),
-              style: t.text.body,
+              style: t.text.body.copyWith(color: t.accentStrong),
               icon: Icon(
                 Icons.expand_more_rounded,
                 size: 18,
