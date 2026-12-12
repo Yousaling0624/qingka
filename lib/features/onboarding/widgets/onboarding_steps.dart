@@ -45,59 +45,44 @@ extension on _OnboardingScreenState {
                 Row(
                   children: [
                     Expanded(
-                      child: TextField(
+                      child: _LabeledNumberField(
+                        label: '年龄',
                         controller: _ageController,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: '年龄',
-                          suffixText: '岁',
-                        ),
+                        unit: '岁',
                         onChanged: (_) => rebuild(() {}),
                       ),
                     ),
                     SizedBox(width: t.space.md),
                     Expanded(
-                      child: TextField(
+                      child: _LabeledNumberField(
+                        label: '身高',
                         controller: _heightController,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: const InputDecoration(
-                          labelText: '身高',
-                          suffixText: 'cm',
-                        ),
+                        unit: 'cm',
+                        decimal: true,
                         onChanged: (_) => rebuild(() {}),
                       ),
                     ),
                   ],
                 ),
-                SizedBox(height: t.space.md),
+                SizedBox(height: t.space.lg),
                 Row(
                   children: [
                     Expanded(
-                      child: TextField(
+                      child: _LabeledNumberField(
+                        label: '当前体重',
                         controller: _weightController,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: const InputDecoration(
-                          labelText: '当前体重',
-                          suffixText: 'kg',
-                        ),
+                        unit: 'kg',
+                        decimal: true,
                         onChanged: (_) => rebuild(() {}),
                       ),
                     ),
                     SizedBox(width: t.space.md),
                     Expanded(
-                      child: TextField(
+                      child: _LabeledNumberField(
+                        label: '目标体重',
                         controller: _goalController,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: const InputDecoration(
-                          labelText: '目标体重',
-                          suffixText: 'kg',
-                        ),
+                        unit: 'kg',
+                        decimal: true,
                         onChanged: (_) => rebuild(() {}),
                       ),
                     ),
@@ -112,15 +97,16 @@ extension on _OnboardingScreenState {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  width: 36,
-                  height: 36,
+                  width: AppMetrics.iconTileSize,
+                  height: AppMetrics.iconTileSize,
+                  alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: t.accentSoft,
-                    shape: BoxShape.circle,
+                    borderRadius: BorderRadius.circular(t.radii.iconTile),
                   ),
                   child: Icon(
                     Icons.auto_awesome_rounded,
-                    size: 18,
+                    size: AppMetrics.iconGlyphSize,
                     color: t.accentStrong,
                   ),
                 ),
@@ -185,6 +171,8 @@ extension on _OnboardingScreenState {
                   min: -1.0,
                   max: -0.25,
                   divisions: 3,
+                  activeColor: t.accentStrong,
+                  inactiveColor: t.track,
                   label: '${_weeklyRate.toStringAsFixed(2)} kg/周',
                   onChanged: (value) => rebuild(() => _weeklyRate = value),
                 ),
@@ -199,13 +187,30 @@ extension on _OnboardingScreenState {
           AppCard(
             child: Column(
               children: [
-                Text('预计每日热量目标', style: t.text.caption),
-                SizedBox(height: t.space.xxs),
-                Text(
-                  '${preview.calories}',
-                  style: t.text.numberHero.copyWith(color: t.accentStrong),
+                Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: t.space.lg,
+                    vertical: t.space.lg,
+                  ),
+                  decoration: BoxDecoration(
+                    color: t.cardMuted,
+                    borderRadius: BorderRadius.circular(t.radii.small),
+                  ),
+                  child: Column(
+                    children: [
+                      Text('预计每日热量目标', style: t.text.caption),
+                      SizedBox(height: t.space.xxs),
+                      Text(
+                        '${preview.calories}',
+                        style: t.text.numberHero.copyWith(
+                          color: t.accentStrong,
+                        ),
+                      ),
+                      Text('kcal / 天', style: t.text.caption),
+                    ],
+                  ),
                 ),
-                Text('kcal / 天', style: t.text.caption),
                 SizedBox(height: t.space.lg),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -270,7 +275,7 @@ extension on _OnboardingScreenState {
                   value: _fasting,
                   onChanged: (value) => rebuild(() => _fasting = value),
                 ),
-                Divider(height: t.space.xxl, color: t.divider),
+                SizedBox(height: t.space.lg),
                 _SwitchRow(
                   icon: Icons.watch_rounded,
                   title: '先用演示健康数据',
@@ -287,15 +292,16 @@ extension on _OnboardingScreenState {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  width: 36,
-                  height: 36,
+                  width: AppMetrics.iconTileSize,
+                  height: AppMetrics.iconTileSize,
+                  alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: t.warningSoft,
-                    shape: BoxShape.circle,
+                    borderRadius: BorderRadius.circular(t.radii.iconTile),
                   ),
                   child: Icon(
                     Icons.camera_alt_rounded,
-                    size: 19,
+                    size: AppMetrics.iconGlyphSize,
                     color: t.warningStrong,
                   ),
                 ),
