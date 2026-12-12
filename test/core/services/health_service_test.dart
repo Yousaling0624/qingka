@@ -1,0 +1,143 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:health/health.dart';
+import 'package:qingka/core/models/models.dart';
+import 'package:qingka/core/services/health_service.dart';
+
+HealthSummary _summary({
+  required HealthAccessState access,
+  bool stepsGranted = true,
+  bool activeCaloriesGranted = true,
+  double activeCalories = 120,
+  int steps = 3400,
+}) {
+  return HealthSummary(
+    activeCalories: activeCalories,
+    steps: steps,
+    source: 'Health Connect',
+    access: access,
+    stepsGranted: stepsGranted,
+    activeCaloriesGranted: activeCaloriesGranted,
+  );
+}
+
+void main() {
+  group('resolveHealthAccess', () {
+    test('SDK unavailable maps to unavailable', () {
+      expect(
+        resolveHealthAccess(
+          sdkStatus: HealthConnectSdkStatus.sdkUnavailable,
+          stepsGranted: false,
+          activeCaloriesGranted: false,
+          hasData: false,
+        ),
+        HealthAccessState.unavailable,
+      );
+    });
+
+    test('provider update required maps to needsInstallOrUpdate', () {
+      expect(
+        resolveHealthAccess(
+          sdkStatus:
+              HealthConnectSdkStatus.sdkUnavailableProviderUpdateRequired,
+          stepsGranted: true,
+          activeCaloriesGranted: true,
+          hasData: true,
+        ),
+        HealthAccessState.needsInstallOrUpdate,
+      );
+    });
+
+    test('no granted permission maps to unauthorized', () {
+      expect(
+        resolveHealthAccess(
+          sdkStatus: HealthConnectSdkStatus.sdkAvailable,
+          stepsGranted: false,
+          activeCaloriesGranted: false,
+          hasData: false,
+        ),
+        HealthAccessState.unauthorized,
+      );
+    });
+
+    test('partial permission with data maps to authorized', () {
+      expect(
+        resolveHealthAccess(
+          sdkStatus: HealthConnectSdkStatus.sdkAvailable,
+          stepsGranted: true,
+          activeCaloriesGranted: false,
+          hasData: true,
+        ),
+        HealthAccessState.authorized,
+      );
+    });
+
+    test('permission granted without data maps to authorizedNoData', () {
+      expect(
+        resolveHealthAccess(
+          sdkStatus: HealthConnectSdkStatus.sdkAvailable,
+          stepsGranted: true,
+          activeCaloriesGranted: false,
+          hasData: false,
+        ),
+        HealthAccessState.authorizedNoData,
+      );
+    });
+
+    test('both permissions with data maps to authorized', () {
+      expect(
+        resolveHealthAccess(
+          sdkStatus: HealthConnectSdkStatus.sdkAvailable,
+          stepsGranted: true,
+          activeCaloriesGranted: true,
+          hasData: true,
+        ),
+        HealthAccessState.authorized,
+      );
+    });
+  });
+
+  group('HealthSummary derived flags', () {
+    test('authorized connection exposes numbers and is not demo', () {
+      final summary = _summary(access: HealthAccessState.authorized);
+      expect(summary.authorized, isTrue);
+      expect(summary.partiallyGranted, isFalse);
+      expect(summary.isDemo, isFalse);
+    });
+
+    test('authorizedNoData still counts as authorized', () {
+      final summary = _summary(
+        access: HealthAccessState.authorizedNoData,
+        activeCalories: 0,
+        steps: 0,
+      );
+      expect(summary.authorized, isTrue);
+      expect(summary.hasData, isFalse);
+    });
+
+    test('missing one type permission marks the summary as partial', () {
+      final summary = _summary(
+        access: HealthAccessState.authorized,
+        stepsGranted: true,
+        activeCaloriesGranted: false,
+      );
+      expect(summary.partiallyGranted, isTrue);
+    });
+
+    test('demo access is demo only and never authorized', () {
+      final summary = _summary(
+        access: HealthAccessState.demo,
+        activeCalories: 350,
+        steps: 6288,
+      );
+      expect(summary.isDemo, isTrue);
+      expect(summary.authorized, isFalse);
+      expect(summary.hasData, isTrue);
+    });
+
+    test('failed access is neither authorized nor demo', () {
+      final summary = _summary(access: HealthAccessState.failed);
+      expect(summary.authorized, isFalse);
+      expect(summary.isDemo, isFalse);
+    });
+  });
+}

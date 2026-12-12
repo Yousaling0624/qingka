@@ -174,7 +174,7 @@ extension on _PhotoFlowScreenState {
             SizedBox(width: t.space.sm),
             Expanded(
               child: Text(
-                '没有配置 API Key 时，识别会返回固定的演示结果。到「我的 → AI 识别」里配置后即可识别真实照片。',
+                '没有配置 API Key 时，识别会返回固定的演示结果。到「我的 → AI 功能」里配置后即可识别真实照片。',
                 style: t.text.body.copyWith(color: t.textSecondary),
               ),
             ),

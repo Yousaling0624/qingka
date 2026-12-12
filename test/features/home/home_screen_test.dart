@@ -56,7 +56,7 @@ void main() {
           fastingPlanProvider.overrideWithValue(plan),
           fastingStatusProvider.overrideWithValue(plan.status(now)),
           recommendationsProvider.overrideWith(
-            (ref) async => const <MealRecommendation>[],
+            (ref) async => const RecommendationResult(),
           ),
           weightLogsProvider.overrideWith(
             (ref) => Stream.value(const <WeightLog>[]),
@@ -64,6 +64,7 @@ void main() {
           daySummariesProvider.overrideWith(
             (ref) async => const <DaySummary>[],
           ),
+          dailyCopyProvider.overrideWith(_FallbackCopyNotifier.new),
         ],
         child: MaterialApp(
           theme: AppTheme.light(),
@@ -72,6 +73,14 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+
+    // Fallback copy is visible immediately and never blocks the page.
+    final title = tester.widget<Text>(
+      find.byKey(const Key('page-large-title')),
+    );
+    expect(title.data, '下午好');
+    expect(find.text('按自己的节奏记录，今天也在稳步前进。'), findsOneWidget);
+    expect(find.byIcon(Icons.auto_awesome_rounded), findsNothing);
 
     // Energy card with its four macro rings and remaining budget.
     expect(find.text('今日能量'), findsOneWidget);
@@ -145,6 +154,7 @@ void main() {
       carbsG: 35,
       sodiumMg: 63,
       tag: '高蛋白',
+      fromAi: true,
     );
 
     await tester.pumpWidget(
@@ -176,7 +186,10 @@ void main() {
           fastingPlanProvider.overrideWithValue(plan),
           fastingStatusProvider.overrideWithValue(plan.status(now)),
           recommendationsProvider.overrideWith(
-            (ref) async => [recommendation, recommendation],
+            (ref) async => RecommendationResult(
+              recommendations: [recommendation, recommendation],
+              fromAi: true,
+            ),
           ),
           weightLogsProvider.overrideWith(
             (ref) => Stream.value([makeWeightLog(weightKg: 74.2)]),
@@ -184,6 +197,7 @@ void main() {
           daySummariesProvider.overrideWith(
             (ref) async => const <DaySummary>[],
           ),
+          dailyCopyProvider.overrideWith(_AiCopyNotifier.new),
         ],
         child: MaterialApp(
           theme: AppTheme.light(),
@@ -199,5 +213,27 @@ void main() {
     expect(find.text('其他'), findsWidgets);
     expect(find.text('1/2'), findsNothing);
     expect(find.text('高蛋白'), findsWidgets);
+    expect(find.text('AI 推荐'), findsWidgets);
+    final title = tester.widget<Text>(
+      find.byKey(const Key('page-large-title')),
+    );
+    expect(title.data, '晚上好，今天也稳稳的');
+    expect(find.text('蛋白质还差 38g，晚餐加一份鸡胸或豆腐。'), findsOneWidget);
+    expect(find.byIcon(Icons.auto_awesome_rounded), findsOneWidget);
   });
+}
+
+class _FallbackCopyNotifier extends DailyCopyNotifier {
+  @override
+  DailyCopy build() =>
+      const DailyCopy(greeting: '下午好', tip: '按自己的节奏记录，今天也在稳步前进。');
+}
+
+class _AiCopyNotifier extends DailyCopyNotifier {
+  @override
+  DailyCopy build() => const DailyCopy(
+    greeting: '晚上好，今天也稳稳的',
+    tip: '蛋白质还差 38g，晚餐加一份鸡胸或豆腐。',
+    fromAi: true,
+  );
 }

@@ -101,7 +101,7 @@ class SettingsScreen extends ConsumerWidget {
             SettingsTile(
               icon: Icons.auto_awesome_rounded,
               iconColor: t.featureAi,
-              title: 'AI 识别',
+              title: 'AI 功能',
               subtitle: aiConfig.hasKey
                   ? '已配置 · ${aiConfig.model}'
                   : '演示模式 · 未配置 API Key',
@@ -224,7 +224,7 @@ class SettingsScreen extends ConsumerWidget {
             Text(
               '食物库：自建中餐菜品与 USDA / 台湾食药署等公开许可来源整理。\n'
               '健康数据：Health Connect（步数、活动热量）。\n'
-              'AI 识别：可配置任意 OpenAI 兼容的视觉模型。',
+              'AI 功能：可配置 DeepSeek / OpenAI 兼容端点，用于拍照识别、下一餐推荐和每日文案。',
               style: t.text.caption.copyWith(height: 1.6),
             ),
           ],
