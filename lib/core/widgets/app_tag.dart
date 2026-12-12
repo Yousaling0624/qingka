@@ -50,12 +50,7 @@ class AppTag extends StatelessWidget {
           ],
           Text(
             label,
-            style: TextStyle(
-              fontSize: 12,
-              height: 1.2,
-              fontWeight: FontWeight.w600,
-              color: fg,
-            ),
+            style: t.text.nav.copyWith(color: fg, fontWeight: FontWeight.w600),
           ),
         ],
       ),
