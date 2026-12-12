@@ -445,7 +445,14 @@ class AiService {
     final status = e.response?.statusCode;
     if (status != 400 && status != 422) return false;
     final data = e.response?.data;
-    final body = data == null ? '' : (data is String ? data : _stringify(data));
+    final String body;
+    if (data == null) {
+      body = '';
+    } else if (data is String) {
+      body = data;
+    } else {
+      body = _stringify(data);
+    }
     final haystack =
         '${e.message ?? ''} ${e.response?.statusMessage ?? ''} $body'
             .toLowerCase();
