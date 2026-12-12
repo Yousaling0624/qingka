@@ -95,8 +95,10 @@ void main() {
     expect(find.text('换一换'), findsOneWidget);
     expect(find.text('先记一点，才好推荐'), findsOneWidget);
 
-    // AI capture entry is present without adding a service.
-    expect(find.text('AI 拍照识别'), findsOneWidget);
+    // The duplicate AI entry card is gone; the camera action remains in the
+    // floating navigation. Basal metabolism uses plain Chinese.
+    expect(find.text('AI 拍照识别'), findsNothing);
+    expect(find.textContaining('基础代谢'), findsOneWidget);
   });
 
   testWidgets('home renders the next-meal carousel with nested food tiles', (
@@ -195,7 +197,7 @@ void main() {
     expect(find.text('糙米饭'), findsWidgets);
     expect(find.text('记入午餐'), findsWidgets);
     expect(find.text('其他'), findsWidgets);
-    expect(find.text('1/2'), findsOneWidget);
+    expect(find.text('1/2'), findsNothing);
     expect(find.text('高蛋白'), findsWidgets);
   });
 }

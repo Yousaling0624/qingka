@@ -6,7 +6,6 @@ import 'package:qingka/core/models/models.dart';
 import 'package:qingka/core/providers.dart';
 import 'package:qingka/core/theme/app_theme.dart';
 import 'package:qingka/core/utils/dates.dart';
-import 'package:qingka/core/widgets/bento.dart';
 import 'package:qingka/features/trends/trends_screen.dart';
 
 import '../../support/fixtures.dart';
@@ -123,9 +122,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.widgetWithText(EmptyHint, '还没有体重记录'), findsOneWidget);
-    expect(find.widgetWithText(PillButton, '记录体重'), findsOneWidget);
+    expect(find.text('还没有体重记录'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, '记录体重'), findsOneWidget);
     expect(find.text('每日热量缺口'), findsOneWidget);
+    expect(find.text('记录饮食后这里会出现柱子'), findsOneWidget);
     expect(find.text('—'), findsNWidgets(2));
   });
 }
