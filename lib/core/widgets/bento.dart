@@ -82,6 +82,68 @@ class HalfCard extends StatelessWidget {
   }
 }
 
+/// Fade-and-rise entrance used once per page mount. Items stagger by 50ms;
+/// reduced-motion users get the final layout immediately.
+class StaggeredEntrance extends StatefulWidget {
+  const StaggeredEntrance({
+    super.key,
+    required this.index,
+    required this.child,
+    this.offset = 12,
+  });
+
+  final int index;
+  final Widget child;
+  final double offset;
+
+  @override
+  State<StaggeredEntrance> createState() => _StaggeredEntranceState();
+}
+
+class _StaggeredEntranceState extends State<StaggeredEntrance>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: AppMotion.staggerItem + AppMotion.staggerInterval * widget.index,
+  );
+  late final Animation<double> _animation;
+
+  @override
+  void initState() {
+    super.initState();
+    final total = _controller.duration!.inMilliseconds;
+    final delay = AppMotion.staggerInterval.inMilliseconds * widget.index;
+    final start = total == 0 ? 0.0 : delay / total;
+    _animation = CurvedAnimation(
+      parent: _controller,
+      curve: Interval(start, 1, curve: AppMotion.easeOutCubic),
+    );
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (AppMotion.reduce(context)) return widget.child;
+    return AnimatedBuilder(
+      animation: _animation,
+      builder: (context, child) => Opacity(
+        opacity: _animation.value,
+        child: Transform.translate(
+          offset: Offset(0, widget.offset * (1 - _animation.value)),
+          child: child,
+        ),
+      ),
+      child: widget.child,
+    );
+  }
+}
+
 /// Label + large number + unit. Numbers are tabular and can roll in with
 /// [AnimatedNumber] when the caller wants the value transition.
 class StatBlock extends StatelessWidget {
