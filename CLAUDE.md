@@ -4,7 +4,7 @@
 
 ## 项目简介
 
-轻卡（QingKa）是一个本地优先的 Android 饮食记录 / 减重 App：记录每日热量、蛋白质、脂肪、碳水、钠，展示热量缺口、下一餐推荐、轻断食窗口和趋势。界面为中文单语言、深色液态玻璃风格。
+轻卡（QingKa）是一个本地优先的 Android 饮食记录 / 减重 App：记录每日热量、蛋白质、脂肪、碳水、钠，展示热量缺口、下一餐推荐、轻断食窗口和趋势。界面为中文单语言、深浅双主题的中性 Bento 健康 App 风格。
 
 - 包名：`com.yousa.qingka`
 - 技术栈：Flutter 3.47.9 / Dart 3.13.7、JDK 25 LTS、Riverpod 3、Drift + SQLite、go_router、fl_chart、Health Connect
@@ -20,7 +20,7 @@ lib/
 │   ├── db/                    # Drift 表定义、AppDatabase、生成的 app_database.g.dart
 │   ├── models/                # 领域模型、SettingsKeys、断食计划/状态、AI 结果模型
 │   ├── services/              # AI 识别、备份、健康数据、下一餐推荐
-│   ├── theme/                 # AppColors、AppTheme、玻璃组件（glass.dart）
+│   ├── theme/                 # AppTokens、AppTheme、AppMotion、底栏玻璃/弹层（glass.dart）
 │   ├── utils/                 # 营养计算（nutrition.dart）、日期与格式化（dates.dart）
 │   ├── widgets/               # SectionHeader、ProgressBar、EmptyState、SettingsTile 等公共组件
 │   ├── providers.dart         # 所有 Riverpod Provider / Notifier 的集中注册
@@ -31,7 +31,7 @@ lib/
     ├── onboarding/            # 首次使用引导
     ├── settings/              # 资料、目标、AI、健康、断食、备份
     ├── shell/                 # RootGate、Splash、底部导航壳
-    └── trends/                # 14 天缺口与体重趋势
+    └── trends/                # 7/14/30 天缺口与体重趋势
 ```
 
 测试目录与 `lib/` 对应，例如 `test/core/utils/nutrition_test.dart`、`test/features/log/log_screen_test.dart`。
@@ -61,7 +61,7 @@ dart run build_runner build --delete-conflicting-outputs
 
 - 路由集中在 `lib/core/router.dart`，新增页面通过 `GoRoute` 注册。
 - 颜色使用 `AppColors` / `ColorScheme`，主题在 `lib/core/theme/app_theme.dart`。
-- 玻璃卡片、按钮、底部弹层优先复用 `lib/core/theme/glass.dart`。
+- Bento 卡片与通用控件优先复用 `lib/core/widgets/bento.dart`；浮动底栏与实色弹层使用 `lib/core/theme/glass.dart`。
 - 页面通用间距使用 `lib/core/widgets/common.dart` 中的 `pagePadding` 和公共组件。
 
 ## 常用命令
@@ -125,8 +125,8 @@ C:\dev-toolchain\flutter\bin\flutter.bat build apk --debug
 - 颜色/字号/间距/圆角已统一走 `AppColors` / `AppFontSizes` / `AppSpacing` / `AppRadii`；组件自身的显式尺寸（如卡片宽高）仍保留字面量。
 - `home_screen.dart`、`photo_flow_screen.dart`、`onboarding_screen.dart`、`trends_screen.dart` 等文件较大，UI 与持久化耦合。
 - 没有 repository / use-case 层，部分 widget 直接调用 `AppDatabase`。
+- 设置二级页仍复用旧表单布局，尚未全部迁到 Bento 组件。
 - 备份导入先清库再开事务，存在失败丢数据风险。
-- `AppTheme.light()` 当前不可达（`themeMode` 固定深色）。
 - 本地无 `android/key.properties` 时 release 构建仍回退 debug 签名；CI 只发布 release 签名的包。
 
 ## 参考
