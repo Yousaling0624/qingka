@@ -30,7 +30,7 @@ AI 功能使用 OpenAI 兼容的 `GET /models` 与 `POST /chat/completions`，�
 
 1. 打开 App，进入「我的 → AI 功能」。
 2. 选择预设：DeepSeek、OpenAI 或自定义。新安装默认 DeepSeek，Base URL `https://api.deepseek.com/v1`、模型 `deepseek-chat`、每日上限 20。旧 Qwen/DashScope 配置会显示为「自定义」并继续可用。
-3. 填写 Base URL 与 API Key。输入 `https://api.deepseek.com` 或 `https://api.deepseek.com/v1` 均可，保存时统一规范为单个 `/v1`。Base URL 必须使用 `https://`（App 已禁用明文流量）。
+3. 填写 Base URL 与 API Key。输入裸域名或带 `/v1` 均可，保存时统一规范为单个 `/v1`。支持 `https://` 与 `http://`；本机或局域网模型服务可直接使用 `http://127.0.0.1:端口/v1`，App 会提示 http 下 API Key 为明文传输。
 4. 点「拉取模型」通过 `/models` 获取列表并搜索选择；也可以手动输入模型名兜底。
 5. 点「测试连接」：先验证 `/models` 的地址与 Key，再用所选模型发一条极短对话验证模型可用，失败会标明发生在哪一步。
 6. 保存后再使用。每日上限为所有 AI 对话请求共用，`/models` 不计入，失败请求不扣次数。
