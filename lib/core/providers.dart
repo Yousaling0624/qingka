@@ -694,6 +694,13 @@ class TrendAdviceNotifier extends Notifier<TrendAdviceState> {
 
   Future<void> _generate(TrendSummary summary, String today) async {
     if (_generating || !ref.mounted) return;
+    if (!summary.hasEnoughData) {
+      _error = null;
+      state = TrendAdviceState(
+        advice: ref.read(trendAdviceServiceProvider).fallback(summary),
+      );
+      return;
+    }
     _generating = true;
     _error = null;
     state = TrendAdviceState(advice: state.advice, loading: true);
