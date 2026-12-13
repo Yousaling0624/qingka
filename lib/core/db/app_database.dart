@@ -5,6 +5,7 @@ import 'package:drift_flutter/drift_flutter.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:uuid/uuid.dart';
 
+import '../data/meal_combos.dart';
 import 'tables.dart';
 
 part 'app_database.g.dart';
@@ -38,33 +39,69 @@ class AppDatabase extends _$AppDatabase {
     },
   );
 
+  /// Seeds the base food library on a fresh database and adds any whole-meal
+  /// combos that are missing from an existing one.
+  ///
+  /// Existing installs must receive new combo rows without re-adding curated
+  /// foods the user deliberately deleted, so the JSON is only loaded when the
+  /// table is empty; combos are always merged in by name.
   Future<void> seedIfNeeded() async {
-    final count = await foods.count().getSingle();
-    if (count > 0) return;
-    final raw = await rootBundle.loadString('assets/seed_foods.json');
-    final list = jsonDecode(raw) as List<dynamic>;
+    final existing = await select(foods).get();
+    final existingNames = {for (final food in existing) food.name};
+    final rows = <FoodsCompanion>[];
     const uuid = Uuid();
-    await batch((batch) {
-      batch.insertAll(foods, [
-        for (final item in list)
+
+    if (existing.isEmpty) {
+      final raw = await rootBundle.loadString('assets/seed_foods.json');
+      final list = jsonDecode(raw) as List<dynamic>;
+      for (final item in list) {
+        final data = item as Map<String, dynamic>;
+        final name = data['name'] as String;
+        if (!existingNames.add(name)) continue;
+        rows.add(
           FoodsCompanion.insert(
             id: uuid.v4(),
-            name: (item as Map<String, dynamic>)['name'] as String,
-            pinyin: Value(item['pinyin'] as String? ?? ''),
-            category: item['category'] as String,
-            caloriesPer100g: (item['calories'] as num).toDouble(),
-            proteinPer100g: (item['protein'] as num).toDouble(),
-            fatPer100g: (item['fat'] as num).toDouble(),
-            carbsPer100g: (item['carbs'] as num).toDouble(),
-            sodiumPer100g: (item['sodium'] as num?)?.toDouble() ?? 0,
+            name: name,
+            pinyin: Value(data['pinyin'] as String? ?? ''),
+            category: data['category'] as String,
+            caloriesPer100g: (data['calories'] as num).toDouble(),
+            proteinPer100g: (data['protein'] as num).toDouble(),
+            fatPer100g: (data['fat'] as num).toDouble(),
+            carbsPer100g: (data['carbs'] as num).toDouble(),
+            sodiumPer100g: (data['sodium'] as num?)?.toDouble() ?? 0,
             defaultPortionGrams: Value(
-              (item['portionGrams'] as num?)?.toDouble() ?? 100,
+              (data['portionGrams'] as num?)?.toDouble() ?? 100,
             ),
-            portionLabel: Value(item['portionLabel'] as String? ?? '100g'),
-            source: Value(item['source'] as String? ?? 'curated'),
+            portionLabel: Value(data['portionLabel'] as String? ?? '100g'),
+            source: Value(data['source'] as String? ?? 'curated'),
           ),
-      ]);
-    });
+        );
+      }
+    }
+
+    for (final combo in mealCombos) {
+      if (!existingNames.add(combo.name)) continue;
+      rows.add(
+        FoodsCompanion.insert(
+          id: uuid.v4(),
+          name: combo.name,
+          pinyin: Value(combo.pinyin),
+          category: combo.category,
+          caloriesPer100g: combo.caloriesPer100g,
+          proteinPer100g: combo.proteinPer100g,
+          fatPer100g: combo.fatPer100g,
+          carbsPer100g: combo.carbsPer100g,
+          sodiumPer100g: combo.sodiumPer100g,
+          defaultPortionGrams: Value(combo.portionGrams),
+          portionLabel: Value(combo.portionLabel),
+          source: const Value('estimate'),
+          isCustom: const Value(false),
+        ),
+      );
+    }
+
+    if (rows.isEmpty) return;
+    await batch((batch) => batch.insertAll(foods, rows));
   }
 
   // ---------- profile ----------
@@ -116,11 +153,28 @@ class AppDatabase extends _$AppDatabase {
 
   // ---------- foods ----------
 
-  Stream<List<Food>> watchFoods({String query = ''}) {
+  Stream<List<Food>> watchFoods({
+    String query = '',
+    Iterable<String> alsoNames = const [],
+  }) {
     final q = query.trim();
+    final names = alsoNames
+        .map((name) => name.trim())
+        .where((name) => name.isNotEmpty)
+        .toSet()
+        .toList();
     final sel = select(foods);
-    if (q.isNotEmpty) {
-      sel.where((f) => f.name.like('%$q%') | f.pinyin.like('%$q%'));
+    if (q.isNotEmpty || names.isNotEmpty) {
+      sel.where((f) {
+        var predicate = f.name.equals(names.isEmpty ? q : names.first);
+        if (q.isNotEmpty) {
+          predicate = predicate | f.name.like('%$q%') | f.pinyin.like('%$q%');
+        }
+        for (final name in names.skip(1)) {
+          predicate = predicate | f.name.equals(name);
+        }
+        return predicate;
+      });
     }
     sel.orderBy([
       (f) => OrderingTerm.asc(f.category),

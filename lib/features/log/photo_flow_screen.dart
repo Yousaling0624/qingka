@@ -11,6 +11,7 @@ import '../../core/db/app_database.dart';
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
 import '../../core/services/ai_service.dart';
+import '../../core/services/meal_combo_service.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
 import '../../core/utils/dates.dart';
@@ -130,6 +131,10 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
           // Thumbnail cropping is cosmetic; never fail the recognition for it.
         }
       }
+      // Models still tend to split a rice bowl into protein + rice + sides.
+      // Fold those groups back into one whole-meal record; the card keeps the
+      // original items expandable and can split them again on demand.
+      items = const MealComboService().mergeRecognized(items);
       if (!mounted) return;
       setState(() {
         _result = result;
@@ -139,7 +144,7 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
       if (!result.mock) {
         // Recognized dishes become searchable/recordable next time. This is
         // best-effort and must not turn a successful recognition into an error.
-        await ref.read(foodLibraryServiceProvider).ensureFoods(result.items);
+        await ref.read(foodLibraryServiceProvider).ensureFoods(items);
         if (mounted) ref.invalidate(foodsProvider);
       }
     } on AiException catch (e) {
@@ -159,9 +164,10 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
 
   void _demo() {
     final result = ref.read(aiServiceProvider).mockResult();
+    final items = const MealComboService().mergeRecognized(result.items);
     setState(() {
       _result = result;
-      _items = List.of(result.items);
+      _items = List.of(items);
       _imagePath = null;
       _error = null;
     });
@@ -256,6 +262,18 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
     setState(() => _items[index] = edited);
   }
 
+  void _splitItem(int index) {
+    final item = _items[index];
+    if (item.components.isEmpty) return;
+    setState(() {
+      _items = [
+        ..._items.take(index),
+        ...item.components,
+        ..._items.skip(index + 1),
+      ];
+    });
+  }
+
   Future<void> _addManualItem() async {
     final item = await showAppSheet<AiFoodItem>(context, const _AddItemSheet());
     if (item != null) {
@@ -269,7 +287,7 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
     final showsResult = _result != null && !_loading && _error == null;
     return AppDetailScaffold(
       title: '拍照识别',
-      subtitle: 'AI 估算，结果可以逐项修正',
+      subtitle: 'AI 估算，整餐可合并、可展开明细',
       onBack: () => context.pop(),
       actions: [
         if (_result != null)

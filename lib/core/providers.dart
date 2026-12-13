@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/material.dart' show Color, ThemeMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'data/meal_combos.dart';
 import 'db/app_database.dart';
 import 'models/models.dart';
 import 'services/ai_recommendation_service.dart';
@@ -66,6 +67,18 @@ final photoCropServiceProvider = Provider<PhotoCropService>(
 final seedProvider = FutureProvider<void>((ref) async {
   final db = ref.watch(databaseProvider);
   await db.seedIfNeeded();
+
+  // Installs created before the plan-deficit field get it backfilled once
+  // from their existing weekly rate. An explicit saved 0 is left untouched.
+  final stored = await db.getSetting(SettingsKeys.fixedDeficit);
+  if (stored != null && stored.trim().isNotEmpty) return;
+  final profile = await db.getProfile();
+  if (profile == null) return;
+  final deficit = NutritionMath.dailyDeficitFromWeeklyRate(
+    profile.weeklyRateKg,
+  );
+  if (deficit <= 0) return;
+  await db.setSetting(SettingsKeys.fixedDeficit, deficit.round().toString());
 });
 
 final profileProvider = StreamProvider<Profile?>((ref) {
@@ -281,7 +294,10 @@ final foodSearchQueryProvider =
 final foodSearchResultsProvider = StreamProvider<List<Food>>((ref) {
   final db = ref.watch(databaseProvider);
   final query = ref.watch(foodSearchQueryProvider);
-  return db.watchFoods(query: query);
+  // Alias/keyword hits such as "猪排饭" or "番茄蛋饭" should surface the
+  // canonical whole-meal row, not only rows whose name contains the text.
+  final comboNames = MealComboLibrary.searchNames(query);
+  return db.watchFoods(query: query, alsoNames: comboNames);
 });
 
 final foodsProvider = FutureProvider<List<Food>>((ref) async {
