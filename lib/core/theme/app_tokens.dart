@@ -35,6 +35,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
     required this.warning,
     required this.warningStrong,
     required this.warningSoft,
+    required this.excess,
     required this.glass,
     required this.glassBorder,
     required this.switchOff,
@@ -74,6 +75,9 @@ class AppTokens extends ThemeExtension<AppTokens> {
   final Color warningStrong;
   final Color warningSoft;
 
+  /// Over-target intake. A true red, kept distinct from the orange [warning].
+  final Color excess;
+
   final Color glass;
   final Color glassBorder;
   final Color switchOff;
@@ -101,6 +105,11 @@ class AppTokens extends ThemeExtension<AppTokens> {
     const card = lightCard;
     const warning = Color(0xFFE8845C);
     final warningStrong = AccentPalette.ensureContrast(warning, card, 4.5);
+    final excess = AccentPalette.ensureContrast(
+      const Color(0xFFD92D20),
+      card,
+      4.5,
+    );
     const primary = Color(0xFF111214);
     // 5.45:1 on white and 4.83:1 on the page background. Supporting copy is
     // 13sp, so it must clear WCAG AA instead of looking decorative.
@@ -129,6 +138,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
       warning: warning,
       warningStrong: warningStrong,
       warningSoft: Color.alphaBlend(warning.withValues(alpha: 0.15), card),
+      excess: excess,
       glass: Colors.white.withValues(alpha: 0.70),
       glassBorder: Colors.white.withValues(alpha: 0.60),
       switchOff: const Color(0xFFD9DBDF),
@@ -151,6 +161,11 @@ class AppTokens extends ThemeExtension<AppTokens> {
     final warningBright = brighten(warning, 0.08);
     final warningStrong = AccentPalette.ensureContrast(
       warningBright,
+      card,
+      4.5,
+    );
+    final excess = AccentPalette.ensureContrast(
+      brighten(const Color(0xFFD92D20), 0.08),
       card,
       4.5,
     );
@@ -183,6 +198,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
         warningBright.withValues(alpha: 0.16),
         card,
       ),
+      excess: excess,
       glass: const Color(0xFF2A2A2C).withValues(alpha: 0.70),
       glassBorder: Colors.white.withValues(alpha: 0.10),
       switchOff: const Color(0xFF3A3A3C),
@@ -250,6 +266,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
     Color? warning,
     Color? warningStrong,
     Color? warningSoft,
+    Color? excess,
     Color? glass,
     Color? glassBorder,
     Color? switchOff,
@@ -282,6 +299,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
       warning: warning ?? this.warning,
       warningStrong: warningStrong ?? this.warningStrong,
       warningSoft: warningSoft ?? this.warningSoft,
+      excess: excess ?? this.excess,
       glass: glass ?? this.glass,
       glassBorder: glassBorder ?? this.glassBorder,
       switchOff: switchOff ?? this.switchOff,
@@ -319,6 +337,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
       warning: Color.lerp(warning, other.warning, t)!,
       warningStrong: Color.lerp(warningStrong, other.warningStrong, t)!,
       warningSoft: Color.lerp(warningSoft, other.warningSoft, t)!,
+      excess: Color.lerp(excess, other.excess, t)!,
       glass: Color.lerp(glass, other.glass, t)!,
       glassBorder: Color.lerp(glassBorder, other.glassBorder, t)!,
       switchOff: Color.lerp(switchOff, other.switchOff, t)!,
