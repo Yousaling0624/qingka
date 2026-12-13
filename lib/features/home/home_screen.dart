@@ -29,8 +29,7 @@ class HomeScreen extends ConsumerWidget {
     final profile = ref.watch(profileProvider).value;
     final targets = ref.watch(macroTargetsProvider);
     final totals = ref.watch(dayTotalsProvider);
-    final healthAsync = ref.watch(todayHealthProvider);
-    final averageAsync = ref.watch(sevenDayAverageProvider);
+    final budget = ref.watch(dailyEnergyBudgetProvider);
     final entries =
         ref.watch(todayEntriesProvider).value ?? const <MealEntry>[];
     final plan = ref.watch(fastingPlanProvider);
@@ -42,26 +41,16 @@ class HomeScreen extends ConsumerWidget {
         ref.watch(daySummariesProvider).value ?? const <DaySummary>[];
     final dailyCopy = ref.watch(dailyCopyProvider);
 
-    if (profile == null) {
+    if (profile == null || budget == null) {
       return const Center(child: CircularProgressIndicator(strokeWidth: 2.4));
     }
 
-    final fallbackActive = (averageAsync.value ?? 0) > 0
-        ? averageAsync.value!
-        : NutritionMath.estimatedActiveCalories(profile.activityLevel);
-    final health =
-        healthAsync.value ??
-        HealthSummary(activeCalories: fallbackActive, steps: 0, source: '估算');
-    final bmr = NutritionMath.bmr(
-      sex: profile.sex,
-      weightKg: profile.weightKg,
-      heightCm: profile.heightCm,
-      age: NutritionMath.ageFromBirthYear(profile.birthYear),
-    );
-    final burn = bmr + health.activeCalories;
-    final deficit = burn - totals.calories;
-    final targetCalories = targets?.calories ?? 0;
-    final remaining = targetCalories - totals.calories;
+    final bmr = budget.bmr;
+    final activeCalories = budget.activeCalories;
+    final actualDeficit = budget.actualDeficit;
+    final targetCalories = budget.calorieBudget.round();
+    final remaining = budget.remainingCalories;
+    final plannedDeficit = budget.plannedDeficit;
     final dayCount = DateTime.now().difference(profile.createdAt).inDays + 1;
     final t = context.tokens;
 
@@ -129,9 +118,9 @@ class HomeScreen extends ConsumerWidget {
             intake: totals.calories,
             remaining: remaining,
             targetCalories: targetCalories,
-            burn: burn,
             bmr: bmr,
-            activeCalories: health.activeCalories,
+            activeCalories: activeCalories,
+            plannedDeficit: plannedDeficit,
             targets: targets,
             totals: totals,
             onSetTarget: () => context.push('/settings/targets'),
@@ -182,7 +171,8 @@ class HomeScreen extends ConsumerWidget {
                 Expanded(
                   child: _SevenDayHalfCard(
                     summaries: summaries,
-                    deficit: deficit,
+                    deficit: actualDeficit,
+                    plannedDeficit: plannedDeficit,
                   ),
                 ),
               ],

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/db/app_database.dart';
+import '../../core/models/models.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/nutrition.dart';
@@ -25,6 +26,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
   late final TextEditingController _fat;
   late final TextEditingController _carbs;
   late final TextEditingController _sodium;
+  late final TextEditingController _deficit;
   bool _saving = false;
   bool _calculating = false;
 
@@ -45,6 +47,15 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
     _sodium = TextEditingController(
       text: target?.sodiumMg.toString() ?? '2000',
     );
+    final storedDeficit = ref.read(plannedDeficitProvider);
+    _deficit = TextEditingController(
+      text:
+          (storedDeficit > 0
+                  ? storedDeficit
+                  : NutritionMath.defaultPlannedDeficit)
+              .round()
+              .toString(),
+    );
   }
 
   @override
@@ -54,6 +65,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
     _fat.dispose();
     _carbs.dispose();
     _sodium.dispose();
+    _deficit.dispose();
     super.dispose();
   }
 
@@ -86,7 +98,6 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
       final calories = NutritionMath.safeCalorieTarget(
         tdee: tdee,
         deficit: deficit,
-        bmr: bmr,
         sex: profile.sex,
       );
       final macros = NutritionMath.macrosFor(
@@ -99,6 +110,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
         _fat.text = macros.fatG.round().toString();
         _carbs.text = macros.carbsG.round().toString();
         _sodium.text = macros.sodiumMg.toString();
+        _deficit.text = deficit.round().toString();
       });
       if (!mounted) return;
       showAppSnack(context, active > 0 ? '已按近 7 天活动量计算' : '已按资料中的活动量估算');
@@ -117,6 +129,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
     final fat = double.tryParse(_fat.text.trim());
     final carbs = double.tryParse(_carbs.text.trim());
     final sodium = int.tryParse(_sodium.text.trim());
+    final deficit = double.tryParse(_deficit.text.trim());
     if (calories == null || calories < 800 || calories > 6000) {
       showAppSnack(context, '热量目标请在 800–6000 kcal 之间', error: true);
       return;
@@ -134,21 +147,30 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
       showAppSnack(context, '钠目标请在 0–10000 mg 之间', error: true);
       return;
     }
+    if (deficit == null || deficit < 0 || deficit > 1000) {
+      showAppSnack(context, '每日热量缺口请在 0–1000 kcal 之间', error: true);
+      return;
+    }
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await ref
-          .read(databaseProvider)
-          .addTarget(
-            TargetsCompanion.insert(
-              calories: calories,
-              proteinG: protein,
-              fatG: fat,
-              carbsG: carbs,
-              sodiumMg: sodium,
-              manual: const Value(true),
-            ),
-          );
+      final db = ref.read(databaseProvider);
+      await db.transaction(() async {
+        await db.addTarget(
+          TargetsCompanion.insert(
+            calories: calories,
+            proteinG: protein,
+            fatG: fat,
+            carbsG: carbs,
+            sodiumMg: sodium,
+            manual: const Value(true),
+          ),
+        );
+        await db.setSetting(
+          SettingsKeys.fixedDeficit,
+          deficit.round().toString(),
+        );
+      });
       if (!mounted) return;
       Navigator.of(context).pop();
       messenger.showSnackBar(const SnackBar(content: Text('每日目标已更新')));
@@ -215,6 +237,27 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
           ),
         ),
         SizedBox(height: t.space.gap),
+        const AppSectionTitle(title: '减脂计划'),
+        AppCard(
+          padding: EdgeInsets.all(t.space.card),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _field(
+                _deficit,
+                '每日热量缺口',
+                'kcal',
+                keyboardType: TextInputType.number,
+              ),
+              SizedBox(height: t.space.sm),
+              Text(
+                '首页「还可吃」= 基础代谢 + 活动消耗 − 计划缺口 − 今日摄入。建议 300–500 kcal；填 0 表示不预设缺口。',
+                style: t.text.caption.copyWith(color: t.textSecondary),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(height: t.space.gap),
         PillButton(
           label: _calculating ? '计算中…' : '按资料和活动量自动计算',
           icon: Icons.auto_awesome_rounded,
@@ -235,7 +278,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
               SizedBox(width: t.space.sm),
               Expanded(
                 child: Text(
-                  '自动计算使用 Mifflin-St Jeor 基础代谢 + 近 7 天活动热量，并按每周减重速度算缺口。目标不会低于基础代谢或 1200/1500 kcal 的安全下限。',
+                  '自动计算使用 Mifflin-St Jeor 基础代谢 + 近 7 天活动热量，并按每周减重速度算缺口。每日摄入不会低于 1200/1500 kcal 的安全下限；首页和趋势页使用同一套缺口口径。',
                   style: t.text.caption.copyWith(color: t.textSecondary),
                 ),
               ),
