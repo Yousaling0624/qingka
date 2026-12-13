@@ -99,6 +99,19 @@ void main() {
       expect(advice.suggestions.length, inInclusiveRange(1, 3));
     });
 
+    test('omits a weekly rate that would round to zero', () {
+      final advice = service.fallback(
+        makeSummary(
+          weightChangeKg: -0.1,
+          weightChangePerWeekKg: -0.02,
+          weightChangePctPerWeek: -0.03,
+        ),
+      );
+
+      expect(advice.observation, contains('体重下降 0.1 kg'));
+      expect(advice.observation, isNot(contains('kg/周')));
+    });
+
     test('handles a surplus and missing weight data without blame', () {
       final advice = service.fallback(
         makeSummary(avgIntake: 2400, avgBurn: 2200, avgDeficit: -200),

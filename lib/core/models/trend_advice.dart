@@ -151,6 +151,7 @@ class TrendSummary {
     carbsPct.toStringAsFixed(1),
     weightChangeKg?.toStringAsFixed(2) ?? '-',
     weightChangePerWeekKg?.toStringAsFixed(2) ?? '-',
+    weightChangePctPerWeek?.toStringAsFixed(2) ?? '-',
     bmr.toStringAsFixed(1),
     safeMinCalories.toStringAsFixed(1),
   ].join('|');
