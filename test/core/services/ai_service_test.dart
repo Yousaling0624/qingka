@@ -132,4 +132,112 @@ void main() {
       expect(AiService.filterChatModels([]), isEmpty);
     });
   });
+
+  group('parseFoodEstimate', () {
+    test(
+      'parses fenced JSON and normalizes nutrition to the asked portion',
+      () {
+        const content = '''```json
+{"name":"番茄鱼片","category":"水产","grams":200,"calories":240,"protein_g":20,"fat_g":10,"carbs_g":12,"sodium_mg":600,"confidence":0.7,"assumptions":["按家常做法估算"]}
+```''';
+
+        final item = AiService.parseFoodEstimate(
+          content,
+          fallbackName: '番茄鱼',
+          fallbackGrams: 100,
+        );
+
+        expect(item.name, '番茄鱼片');
+        expect(item.grams, 100);
+        expect(item.calories, closeTo(120, 0.001));
+        expect(item.proteinG, closeTo(10, 0.001));
+        expect(item.fatG, closeTo(5, 0.001));
+        expect(item.carbsG, closeTo(6, 0.001));
+        expect(item.sodiumMg, closeTo(300, 0.001));
+        expect(item.category, '水产');
+        expect(item.confidence, 0.7);
+        expect(item.assumptions, ['按家常做法估算']);
+      },
+    );
+
+    test('falls back to the typed name and portion when fields are missing', () {
+      const content =
+          '{"calories":180,"protein_g":12,"fat_g":6,"carbs_g":20,"sodium_mg":400}';
+
+      final item = AiService.parseFoodEstimate(
+        content,
+        fallbackName: '自定义菜',
+        fallbackGrams: 150,
+      );
+
+      expect(item.name, '自定义菜');
+      expect(item.grams, 150);
+      expect(item.calories, 180);
+      expect(item.category, isNull);
+    });
+
+    test('clamps nutrition and confidence into safe ranges', () {
+      const content =
+          '{"name":"超辣火锅","category":"菜品","grams":100,"calories":99999,'
+          '"protein_g":-5,"fat_g":800,"carbs_g":1000,"sodium_mg":999999,'
+          '"confidence":3}';
+
+      final item = AiService.parseFoodEstimate(
+        content,
+        fallbackName: '火锅',
+        fallbackGrams: 100,
+      );
+
+      expect(item.calories, 5000);
+      expect(item.proteinG, 0);
+      expect(item.fatG, 500);
+      expect(item.carbsG, 500);
+      expect(item.sodiumMg, 20000);
+      expect(item.confidence, 1);
+    });
+
+    test('rejects malformed content or a missing calorie value', () {
+      expect(
+        () => AiService.parseFoodEstimate(
+          '不是 JSON',
+          fallbackName: '米饭',
+          fallbackGrams: 100,
+        ),
+        throwsA(isA<AiException>()),
+      );
+      expect(
+        () => AiService.parseFoodEstimate(
+          '{"protein_g":5}',
+          fallbackName: '米饭',
+          fallbackGrams: 100,
+        ),
+        throwsA(isA<AiException>()),
+      );
+    });
+  });
+
+  group('parseBbox', () {
+    test('keeps a valid normalized box', () {
+      expect(AiService.parseBbox([0.1, 0.2, 0.3, 0.4]), [0.1, 0.2, 0.3, 0.4]);
+    });
+
+    test('accepts short map keys and clamps to the image', () {
+      expect(AiService.parseBbox({'x': '0.8', 'y': 0.9, 'w': 0.5, 'h': 0.5}), [
+        0.8,
+        0.9,
+        closeTo(0.2, 0.0001),
+        closeTo(0.1, 0.0001),
+      ]);
+    });
+
+    test('rejects missing or degenerate boxes', () {
+      expect(AiService.parseBbox(null), isNull);
+      expect(AiService.parseBbox([0.1, 0.2]), isNull);
+      expect(AiService.parseBbox([0, 0, 0, 0]), isNull);
+      expect(
+        AiService.parseBbox({'x': 'nope', 'y': 0, 'w': 0.2, 'h': 0.2}),
+        isNull,
+      );
+    });
+  });
 }

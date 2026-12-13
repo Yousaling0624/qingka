@@ -19,7 +19,7 @@ lib/
 ├── core/
 │   ├── db/                    # Drift 表定义、AppDatabase、生成的 app_database.g.dart
 │   ├── models/                # 领域模型、SettingsKeys、断食计划/状态、AI 结果模型
-│   ├── services/              # AI 连接/识别、AI 推荐、每日文案、备份、健康数据、本地推荐引擎
+│   ├── services/              # AI 连接/识别/菜名估算、食物库与缩略图、AI 推荐、每日文案、备份、健康数据、本地推荐引擎
 │   ├── theme/                 # AppTokens、AppTheme、AppMotion、底栏玻璃/弹层（glass.dart）
 │   ├── utils/                 # 营养计算（nutrition.dart）、日期与格式化（dates.dart）
 │   ├── widgets/               # SectionHeader、ProgressBar、EmptyState、SettingsTile 等公共组件
@@ -125,8 +125,9 @@ C:\dev-toolchain\flutter\bin\flutter.bat build apk --debug
 - 入口：App 内「我的 → AI 功能」，填写 Base URL、API Key，通过 `/models` 拉取或手填模型，先「测试连接」再保存。
 - 预设：DeepSeek（默认 `https://api.deepseek.com/v1` + `deepseek-chat`）、OpenAI（`https://api.openai.com/v1`）、自定义；旧 Qwen/DashScope 配置按「自定义」继续可用。
 - Base URL 规范：支持 `http://` 与 `https://`（本机/可信局域网可用 http，界面提示密钥明文传输）；用户输入裸域名或 `/v1` 都统一为单个 `/v1`；模型列表 `GET {base}/models`，对话 `POST {base}/chat/completions`，Header 为 Bearer Key。
-- 每日上限为所有 AI chat 请求共用；`/models` 不计入，失败请求不扣次数。额度计数在 `app_settings` 的 `ai.requestsDate` / `ai.requestsCount`。
-- 能力：拍照识别、AI 下一餐推荐（失败回退 `RecommendationEngine`）、首页每日问候与提示（每天最多一次，缓存 `ai.copy.*`，失败用确定性兜底）。
+- 不设置 App 侧调用上限：额度与限流由服务商负责；`/models` 与失败请求都不计数。避免本地计数阻塞记录流程。
+- 能力：拍照识别（结果可改菜名、份量、营养；按模型返回的 bbox 裁切菜品缩略图）、按菜名查本地食物库或让 AI 估算营养、AI 下一餐推荐（失败回退 `RecommendationEngine`）、首页每日问候与提示（每天最多一次，缓存 `ai.copy.*`，失败用确定性兜底）。
+- 识别成功的菜品以 `source = 'ai'` 写入 `foods`，同名时复用已有记录、不覆盖 curated 食物；拍照保存时同时写入 `food_id`，之后可在食物库中直接搜索。
 - Key 使用 `flutter_secure_storage` 存储（key 名 `ai.apiKey`），不写入 SQLite、源码、日志或备份文件；UI 掩码显示。
 - 没有 Key 时拍照识别返回演示结果，推荐走本地引擎，每日文案用兜底，不阻塞记录流程。
 - 不要创建或提交 `.env` 来存 Key；本项目不通过环境变量注入 AI Key。

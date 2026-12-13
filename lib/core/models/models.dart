@@ -4,9 +4,6 @@ class SettingsKeys {
   static const aiBaseUrl = 'ai.baseUrl';
   static const aiModel = 'ai.model';
   static const aiEnabled = 'ai.enabled';
-  static const aiDailyLimit = 'ai.dailyLimit';
-  static const aiRequestsDate = 'ai.requestsDate';
-  static const aiRequestsCount = 'ai.requestsCount';
   static const aiCopyDate = 'ai.copy.date';
   static const aiCopyAttemptDate = 'ai.copy.attemptDate';
   static const aiCopyGreeting = 'ai.copy.greeting';
@@ -132,14 +129,12 @@ class AiConfig {
     required this.model,
     required this.apiKey,
     required this.enabled,
-    required this.dailyLimit,
   });
 
   final String baseUrl;
   final String model;
   final String apiKey;
   final bool enabled;
-  final int dailyLimit;
 
   bool get isReady =>
       enabled && baseUrl.trim().isNotEmpty && model.trim().isNotEmpty;
@@ -153,7 +148,6 @@ class AiConfig {
     model: 'deepseek-chat',
     apiKey: '',
     enabled: true,
-    dailyLimit: 20,
   );
 
   AiConfig copyWith({
@@ -161,13 +155,11 @@ class AiConfig {
     String? model,
     String? apiKey,
     bool? enabled,
-    int? dailyLimit,
   }) => AiConfig(
     baseUrl: baseUrl ?? this.baseUrl,
     model: model ?? this.model,
     apiKey: apiKey ?? this.apiKey,
     enabled: enabled ?? this.enabled,
-    dailyLimit: dailyLimit ?? this.dailyLimit,
   );
 }
 
@@ -214,6 +206,9 @@ class AiFoodItem {
     this.caloriesMin,
     this.caloriesMax,
     this.assumptions = const [],
+    this.category,
+    this.bbox,
+    this.photoPath,
   });
 
   final String name;
@@ -229,6 +224,51 @@ class AiFoodItem {
   final double? caloriesMin;
   final double? caloriesMax;
   final List<String> assumptions;
+
+  /// Food-library category when the model provides one.
+  final String? category;
+
+  /// Normalized `[x, y, width, height]` region of the source photo.
+  final List<double>? bbox;
+
+  /// Per-dish cropped thumbnail; falls back to the full photo when absent.
+  final String? photoPath;
+
+  AiFoodItem copyWith({
+    String? name,
+    double? grams,
+    double? calories,
+    double? proteinG,
+    double? fatG,
+    double? carbsG,
+    double? sodiumMg,
+    double? confidence,
+    double? gramsMin,
+    double? gramsMax,
+    double? caloriesMin,
+    double? caloriesMax,
+    List<String>? assumptions,
+    String? category,
+    List<double>? bbox,
+    String? photoPath,
+  }) => AiFoodItem(
+    name: name ?? this.name,
+    grams: grams ?? this.grams,
+    calories: calories ?? this.calories,
+    proteinG: proteinG ?? this.proteinG,
+    fatG: fatG ?? this.fatG,
+    carbsG: carbsG ?? this.carbsG,
+    sodiumMg: sodiumMg ?? this.sodiumMg,
+    confidence: confidence ?? this.confidence,
+    gramsMin: gramsMin ?? this.gramsMin,
+    gramsMax: gramsMax ?? this.gramsMax,
+    caloriesMin: caloriesMin ?? this.caloriesMin,
+    caloriesMax: caloriesMax ?? this.caloriesMax,
+    assumptions: assumptions ?? this.assumptions,
+    category: category ?? this.category,
+    bbox: bbox ?? this.bbox,
+    photoPath: photoPath ?? this.photoPath,
+  );
 
   AiFoodItem scaledTo(double newGrams) {
     final ratio = grams <= 0 ? 1.0 : newGrams / grams;
@@ -246,6 +286,9 @@ class AiFoodItem {
       caloriesMin: caloriesMin,
       caloriesMax: caloriesMax,
       assumptions: assumptions,
+      category: category,
+      bbox: bbox,
+      photoPath: photoPath,
     );
   }
 }

@@ -17,8 +17,8 @@
 ## v1 必须
 
 ### 1. 记录
-- 手动：食物库搜索（中文/拼音）、最近/常吃、自定义食物；克 + 家常单位。
-- 拍照：1–2 张 → 云端视觉模型识别 → 结果卡片（菜品、克数区间、热量/蛋白/脂肪/碳水/钠、置信度）→ 人工确认/改克数 → 记入餐次。
+- 手动：食物库搜索（中文/拼音）、最近/常吃、自定义食物；输入菜名可先查本地库或让 AI 估算营养，用户不必手动填营养值；克 + 家常单位。
+- 拍照：1–2 张 → 云端视觉模型识别 → 结果卡片（菜品、克数区间、热量/蛋白/脂肪/碳水/钠、置信度）→ 可改菜名/克数/营养 → 记入餐次；识别成功的菜品加入本地食物库，并按模型返回的 bbox 裁切菜品缩略图。
 - 餐次：早餐/午餐/晚餐/加餐；夜宵可选（默认关）。
 - 拍照失败/无网络/无 key：回退手动搜索，不阻塞记录。
 
@@ -58,7 +58,7 @@
 - 7 日移动平均、目标线；缺口/宏量周月图。
 
 ### 8. 设置
-- 目标、健康数据源、AI 模型（OpenAI-compatible base URL/key/model、预设、测试连接、每日限额）、断食、通知、备份/导出、关于。
+- 目标、健康数据源、AI 模型（OpenAI-compatible base URL/key/model、预设、测试连接）、断食、通知、备份/导出、关于。
 
 ### 9. 数据与食物库
 - Drift/SQLite；UUID、`updated_at`、tombstone，为以后同步留路。
@@ -86,7 +86,7 @@
 
 - Windows Flutter 3.47.9 / Dart 3.13.7；JDK 25 LTS；Android SDK 37；项目在 `C:\dev-toolchain\projects\qingka`（WSL 软链 `/home/yousa/project/qingka`）。
 - Riverpod + Drift + go_router + fl_chart + health + permission_handler + camera/image_picker + flutter_local_notifications + workmanager + flutter_secure_storage + dio + freezed/json_serializable + intl + uuid + path_provider + share_plus/file_picker。
-- AI：OpenAI-compatible `/chat/completions`；默认 Qwen3-VL-Plus（DashScope），Qwen3-VL-Flash 初筛；JSON + 区间 + 人工确认；图片 768–1024px、JPEG 80；每日限额/重试/降级。
+- AI：OpenAI-compatible `/chat/completions`；默认 Qwen3-VL-Plus（DashScope），Qwen3-VL-Flash 初筛；JSON + 区间 + 人工确认；图片 768–1024px、JPEG 80；失败重试/降级；App 侧不设调用上限。
 - 健康数据：Health Connect 优先；Gadgetbridge 文件/DB 备选；root hook 独立模块（可选，不随 App 分发）。
 
 ## 风险 / 待验证
