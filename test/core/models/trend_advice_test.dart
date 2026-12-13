@@ -207,6 +207,26 @@ void main() {
       expect(build().dataKey, isNot(build(intake: 1750).dataKey));
     });
 
+    test('dataKey includes the weekly weight percentage', () {
+      TrendSummary build(double firstKg) => TrendSummary.fromData(
+        rangeDays: 7,
+        summaries: [summary(daysAgo: 0, intake: 1700, burn: 2400)],
+        weights: [
+          weight(id: 'a', kg: firstKg, daysAgo: 7),
+          weight(id: 'b', kg: firstKg - 0.5, daysAgo: 0),
+        ],
+        profile: makeProfile(),
+        plannedDeficit: 500,
+        now: now,
+      );
+
+      final light = build(50);
+      final heavy = build(90);
+      expect(light.weightChangePerWeekKg, closeTo(-0.5, 0.001));
+      expect(heavy.weightChangePerWeekKg, closeTo(-0.5, 0.001));
+      expect(light.dataKey, isNot(heavy.dataKey));
+    });
+
     test('AI payload contains aggregates only', () {
       final result = TrendSummary.fromData(
         rangeDays: 7,
