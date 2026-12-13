@@ -1,0 +1,132 @@
+import 'package:drift/drift.dart' show Value;
+import 'package:uuid/uuid.dart';
+
+import '../db/app_database.dart';
+import '../models/models.dart';
+import 'ai_service.dart';
+
+/// One dish resolved from the local library or estimated by the model.
+class DishLookupResult {
+  const DishLookupResult({required this.item, required this.fromLibrary});
+
+  final AiFoodItem item;
+  final bool fromLibrary;
+}
+
+/// Resolves dish names to nutrition and keeps AI-recognized dishes in the
+/// local food library.
+///
+/// Lookup order is deliberately local-first: an exact library name is cheap,
+/// reliable and works offline; only unknown names go to the model.
+class FoodLibraryService {
+  FoodLibraryService(this.db, this.ai);
+
+  final AppDatabase db;
+  final AiService ai;
+
+  static const _uuid = Uuid();
+  static const _defaultCategory = '菜品';
+  static const _categories = <String>{
+    '主食',
+    '肉蛋',
+    '水产',
+    '蔬菜',
+    '水果',
+    '豆奶',
+    '菜品',
+    '汤粥',
+    '零食',
+    '饮品',
+    '调味',
+  };
+
+  Future<DishLookupResult?> lookupByName({
+    required String name,
+    required double grams,
+    required AiConfig config,
+  }) async {
+    final query = name.trim();
+    if (query.isEmpty || grams <= 0) return null;
+    final local = await db.findFoodByName(query);
+    if (local != null) {
+      return DishLookupResult(
+        item: itemFromFood(local, grams),
+        fromLibrary: true,
+      );
+    }
+    if (!config.isChatReady) return null;
+    final item = await ai.estimateDish(
+      name: query,
+      grams: grams,
+      config: config,
+    );
+    return DishLookupResult(item: item, fromLibrary: false);
+  }
+
+  /// Converts a per-100g library row to an item for [grams].
+  static AiFoodItem itemFromFood(Food food, double grams) {
+    final ratio = grams / 100;
+    return AiFoodItem(
+      name: food.name,
+      grams: grams,
+      calories: food.caloriesPer100g * ratio,
+      proteinG: food.proteinPer100g * ratio,
+      fatG: food.fatPer100g * ratio,
+      carbsG: food.carbsPer100g * ratio,
+      sodiumMg: food.sodiumPer100g * ratio,
+      confidence: 1,
+      assumptions: const ['来自本地食物库'],
+      category: food.category,
+    );
+  }
+
+  /// Returns the id of an existing food with the same name, or inserts the
+  /// item as a new library entry. Curated rows are never overwritten.
+  Future<String> ensureFood(AiFoodItem item) async {
+    final name = item.name.trim();
+    if (name.isEmpty || item.grams <= 0) {
+      throw ArgumentError('food name and grams must be positive');
+    }
+    final existing = await db.findFoodByName(name);
+    if (existing != null) return existing.id;
+
+    final id = _uuid.v4();
+    final ratio = 100 / item.grams;
+    final category = _normalizeCategory(item.category);
+    await db.addCustomFood(
+      FoodsCompanion.insert(
+        id: id,
+        name: name,
+        pinyin: const Value(''),
+        category: category,
+        caloriesPer100g: item.calories * ratio,
+        proteinPer100g: item.proteinG * ratio,
+        fatPer100g: item.fatG * ratio,
+        carbsPer100g: item.carbsG * ratio,
+        sodiumPer100g: item.sodiumMg * ratio,
+        defaultPortionGrams: Value(item.grams),
+        portionLabel: Value('${item.grams.round()} g'),
+        source: const Value('ai'),
+        isCustom: const Value(false),
+      ),
+    );
+    return id;
+  }
+
+  /// Best-effort bulk import used after photo recognition. A single bad item
+  /// must not discard the others.
+  Future<void> ensureFoods(Iterable<AiFoodItem> items) async {
+    for (final item in items) {
+      try {
+        await ensureFood(item);
+      } catch (_) {
+        // Recognition results stay usable even if the library write fails.
+      }
+    }
+  }
+
+  static String _normalizeCategory(String? category) {
+    final value = category?.trim() ?? '';
+    return _categories.contains(value) ? value : _defaultCategory;
+  }
+}

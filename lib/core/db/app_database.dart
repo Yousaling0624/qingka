@@ -131,6 +131,16 @@ class AppDatabase extends _$AppDatabase {
 
   Future<List<Food>> getAllFoods() => select(foods).get();
 
+  /// Exact (trimmed) name lookup used when importing recognized dishes and
+  /// resolving a typed dish name against the local library.
+  Future<Food?> findFoodByName(String name) {
+    final query = name.trim();
+    if (query.isEmpty) return Future.value(null);
+    final statement = select(foods)..where((f) => f.name.equals(query));
+    statement.limit(1);
+    return statement.getSingleOrNull();
+  }
+
   Future<void> addCustomFood(FoodsCompanion food) => into(foods).insert(food);
 
   Future<void> updateFood(FoodsCompanion food) =>

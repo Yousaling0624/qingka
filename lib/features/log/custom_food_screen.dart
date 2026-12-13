@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/db/app_database.dart';
 import '../../core/providers.dart';
+import '../../core/services/ai_service.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_detail_scaffold.dart';
@@ -45,6 +46,7 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
 
   String _category = '菜品';
   bool _saving = false;
+  bool _estimating = false;
 
   @override
   void dispose() {
@@ -61,6 +63,66 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
 
   double _value(TextEditingController controller) =>
       double.tryParse(controller.text.trim()) ?? 0;
+
+  static String _number(num value) {
+    final rounded = (value * 10).roundToDouble() / 10;
+    return rounded == rounded.roundToDouble()
+        ? rounded.round().toString()
+        : rounded.toString();
+  }
+
+  /// Fills the per-100g nutrition fields from the local library or the model.
+  /// Users still see and can adjust every value afterwards.
+  Future<void> _estimate() async {
+    if (_estimating) return;
+    final name = _name.text.trim();
+    if (name.isEmpty) {
+      showAppSnack(context, '先填写食物名称', error: true);
+      return;
+    }
+    setState(() => _estimating = true);
+    try {
+      final config = await ref.read(aiConfigProvider.future);
+      final result = await ref
+          .read(foodLibraryServiceProvider)
+          .lookupByName(name: name, grams: 100, config: config);
+      if (!mounted) return;
+      if (result == null) {
+        setState(() => _estimating = false);
+        showAppSnack(
+          context,
+          '本地食物库没有这道菜，可先到「我的 → AI 功能」配置，或手动填写营养',
+          error: true,
+        );
+        return;
+      }
+      final item = result.item;
+      setState(() {
+        _calories.text = _number(item.calories);
+        _protein.text = _number(item.proteinG);
+        _fat.text = _number(item.fatG);
+        _carbs.text = _number(item.carbsG);
+        _sodium.text = _number(item.sodiumMg);
+        final category = item.category;
+        if (category != null && _customCategories.contains(category)) {
+          _category = category;
+        }
+        _estimating = false;
+      });
+      showAppSnack(
+        context,
+        result.fromLibrary ? '已从本地食物库填入，可继续微调' : '已填入 AI 估算值，可继续微调',
+      );
+    } on AiException catch (e) {
+      if (!mounted) return;
+      setState(() => _estimating = false);
+      showAppSnack(context, e.message, error: true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _estimating = false);
+      showAppSnack(context, '估算失败：$e', error: true);
+    }
+  }
 
   Future<void> _save() async {
     if (_saving) return;
@@ -198,6 +260,17 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
               ),
               SizedBox(height: t.space.md),
               _numberField(_sodium, '钠', 'mg / 100g'),
+              SizedBox(height: t.space.md),
+              PillButton(
+                label: '用 AI 根据菜名估算',
+                icon: Icons.auto_awesome_rounded,
+                style: PillButtonStyle.secondary,
+                expand: true,
+                loading: _estimating,
+                onPressed: _estimating ? null : _estimate,
+              ),
+              SizedBox(height: t.space.xs),
+              Text('会先查本地食物库，找不到再让 AI 估算；填入后仍可手动微调。', style: t.text.caption),
             ],
           ),
         ),

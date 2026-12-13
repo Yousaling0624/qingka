@@ -53,7 +53,6 @@ void main() {
         model: 'deepseek-chat',
         apiKey: 'test-key',
         enabled: true,
-        dailyLimit: 20,
       ),
     );
 
@@ -70,10 +69,10 @@ void main() {
     expect(find.text('API Key'), findsOneWidget);
     expect(find.text('••••••'), findsOneWidget);
     expect(find.text('test-key'), findsNothing);
-    expect(find.text('每日上限'), findsOneWidget);
+    expect(find.text('每日上限'), findsNothing);
     expect(find.text('测试连接'), findsOneWidget);
     expect(find.text('保存'), findsOneWidget);
-    expect(find.textContaining('拉取模型不计入'), findsOneWidget);
+    expect(find.textContaining('拉取模型不计入'), findsNothing);
     expect(find.text('API Key 仅保存在本机安全存储，不会写入备份。'), findsOneWidget);
     expect(
       tester
@@ -117,10 +116,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('选择模型'), findsNothing);
     expect(find.text('deepseek-reasoner'), findsOneWidget);
-
-    await tester.tap(find.byIcon(Icons.add_rounded));
-    await tester.pumpAndSettle();
-    expect(find.text('21'), findsOneWidget);
   });
 
   testWidgets('http base URL is accepted for local model servers', (
@@ -133,7 +128,6 @@ void main() {
         model: 'deepseek-chat',
         apiKey: 'test-key',
         enabled: true,
-        dailyLimit: 20,
       ),
     );
 
@@ -160,7 +154,6 @@ void main() {
         model: 'legacy-vision-model',
         apiKey: '',
         enabled: true,
-        dailyLimit: 20,
       ),
     );
 

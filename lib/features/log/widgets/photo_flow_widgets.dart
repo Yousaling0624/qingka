@@ -44,11 +44,13 @@ class _SourceTile extends StatelessWidget {
 class _AiItemCard extends StatelessWidget {
   const _AiItemCard({
     required this.item,
+    required this.onEdit,
     required this.onEditGrams,
     required this.onRemove,
   });
 
   final AiFoodItem item;
+  final VoidCallback onEdit;
   final VoidCallback onEditGrams;
   final VoidCallback onRemove;
 
@@ -82,11 +84,17 @@ class _AiItemCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Text(
-                  item.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.text.bodyStrong,
+                child: PressableScale(
+                  onTap: onEdit,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: t.space.xxxs),
+                    child: Text(
+                      item.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.text.bodyStrong,
+                    ),
+                  ),
                 ),
               ),
               SizedBox(width: t.space.sm),
@@ -94,6 +102,15 @@ class _AiItemCard extends StatelessWidget {
                 label: '置信度 $confidenceLabel',
                 foreground: confidenceColor,
                 background: confidenceBackground,
+              ),
+              SizedBox(width: t.space.xxs),
+              AppIconButton(
+                icon: Icons.edit_rounded,
+                tooltip: '修改识别结果',
+                size: 30,
+                iconSize: 16,
+                color: t.textSecondary,
+                onTap: onEdit,
               ),
               SizedBox(width: t.space.xxs),
               AppIconButton(
@@ -225,21 +242,26 @@ class _GramsDialogState extends State<_GramsDialog> {
   }
 }
 
-class _ManualItemDialog extends StatefulWidget {
-  const _ManualItemDialog();
+class _AddItemSheet extends ConsumerStatefulWidget {
+  const _AddItemSheet();
 
   @override
-  State<_ManualItemDialog> createState() => _ManualItemDialogState();
+  ConsumerState<_AddItemSheet> createState() => _AddItemSheetState();
 }
 
-class _ManualItemDialogState extends State<_ManualItemDialog> {
+class _AddItemSheetState extends ConsumerState<_AddItemSheet> {
   final _name = TextEditingController();
   final _grams = TextEditingController(text: '100');
   final _calories = TextEditingController();
   final _protein = TextEditingController();
   final _fat = TextEditingController();
   final _carbs = TextEditingController();
+  final _sodium = TextEditingController();
+  AiFoodItem? _item;
+  String? _source;
   String? _error;
+  bool _loading = false;
+  bool _manual = false;
 
   @override
   void dispose() {
@@ -249,33 +271,482 @@ class _ManualItemDialogState extends State<_ManualItemDialog> {
     _protein.dispose();
     _fat.dispose();
     _carbs.dispose();
+    _sodium.dispose();
     super.dispose();
   }
 
+  double _value(TextEditingController controller) =>
+      double.tryParse(controller.text.trim()) ?? 0;
+
+  void _nameChanged(String value) {
+    final item = _item;
+    if (item != null && item.name.trim() != value.trim()) {
+      setState(() {
+        _item = null;
+        _source = null;
+        _error = null;
+      });
+    }
+  }
+
+  void _gramsChanged(String value) {
+    final item = _item;
+    if (item == null) return;
+    final grams = double.tryParse(value.trim());
+    if (grams == null || grams <= 0 || grams > 3000) return;
+    setState(() {
+      final scaled = item.scaledTo(grams);
+      _item = scaled;
+      if (_manual) _fillManual(scaled);
+    });
+  }
+
+  void _fillManual(AiFoodItem item) {
+    _calories.text = item.calories.round().toString();
+    _protein.text = item.proteinG.round().toString();
+    _fat.text = item.fatG.round().toString();
+    _carbs.text = item.carbsG.round().toString();
+    _sodium.text = item.sodiumMg.round().toString();
+  }
+
+  void _toggleManual() {
+    setState(() {
+      _manual = !_manual;
+      if (_manual) {
+        final item = _item;
+        if (item != null) _fillManual(item);
+      }
+    });
+  }
+
+  Future<void> _estimate() async {
+    if (_loading) return;
+    final name = _name.text.trim();
+    final grams = double.tryParse(_grams.text.trim());
+    if (name.isEmpty) {
+      setState(() => _error = '先输入菜名');
+      return;
+    }
+    if (grams == null || grams <= 0 || grams > 3000) {
+      setState(() => _error = '份量请输入 1–3000g');
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final config = await ref.read(aiConfigProvider.future);
+      final result = await ref
+          .read(foodLibraryServiceProvider)
+          .lookupByName(name: name, grams: grams, config: config);
+      if (!mounted) return;
+      if (result == null) {
+        setState(() {
+          _loading = false;
+          _error = config.isChatReady
+              ? '暂时无法估算这道菜，请稍后再试。'
+              : '本地食物库没有这道菜，且 AI 未启用或未配置。可到「我的 → AI 功能」检查后重试。';
+        });
+        return;
+      }
+      setState(() {
+        _loading = false;
+        _item = result.item;
+        _source = result.fromLibrary ? '本地食物库' : 'AI 估算';
+        _error = null;
+        if (_manual) _fillManual(result.item);
+      });
+    } on AiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = '估算失败：$e';
+      });
+    }
+  }
+
   void _submit() {
-    final itemName = _name.text.trim();
-    final itemGrams = double.tryParse(_grams.text.trim());
-    final itemCalories = double.tryParse(_calories.text.trim());
-    if (itemName.isEmpty ||
-        itemGrams == null ||
-        itemGrams <= 0 ||
-        itemCalories == null ||
-        itemCalories <= 0) {
-      setState(() => _error = '请填写名称、份量和热量');
+    final name = _name.text.trim();
+    final grams = double.tryParse(_grams.text.trim());
+    if (name.isEmpty) {
+      setState(() => _error = '先输入菜名');
+      return;
+    }
+    if (grams == null || grams <= 0 || grams > 3000) {
+      setState(() => _error = '份量请输入 1–3000g');
+      return;
+    }
+
+    if (_manual) {
+      final calories = _value(_calories);
+      final protein = _value(_protein);
+      final fat = _value(_fat);
+      final carbs = _value(_carbs);
+      final sodium = _value(_sodium);
+      if (calories <= 0 || [protein, fat, carbs, sodium].any((v) => v < 0)) {
+        setState(() => _error = '热量需要大于 0，其余营养值不能是负数');
+        return;
+      }
+      Navigator.pop(
+        context,
+        AiFoodItem(
+          name: name,
+          grams: grams,
+          calories: calories,
+          proteinG: protein,
+          fatG: fat,
+          carbsG: carbs,
+          sodiumMg: sodium,
+          confidence: 1,
+          assumptions: const ['手动补充'],
+        ),
+      );
+      return;
+    }
+
+    final item = _item;
+    if (item == null) return;
+    Navigator.pop(context, item);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final item = _item;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('补充一项', style: t.text.section),
+        SizedBox(height: t.space.xxxs),
+        Text('输入菜名和份量，AI 或本地食物库会估算营养，不用自己填数值。', style: t.text.caption),
+        SizedBox(height: t.space.lg),
+        TextField(
+          controller: _name,
+          autofocus: true,
+          textInputAction: TextInputAction.next,
+          onChanged: _nameChanged,
+          decoration: const InputDecoration(
+            labelText: '食物名称',
+            hintText: '例如：番茄鱼片',
+          ),
+        ),
+        SizedBox(height: t.space.md),
+        TextField(
+          controller: _grams,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          onChanged: _gramsChanged,
+          decoration: const InputDecoration(labelText: '份量', suffixText: 'g'),
+        ),
+        if (_error != null) ...[
+          SizedBox(height: t.space.sm),
+          InlineNotice(
+            message: _error!,
+            icon: Icons.info_outline_rounded,
+            color: t.warningStrong,
+          ),
+        ],
+        if (item != null) ...[
+          SizedBox(height: t.space.md),
+          Container(
+            width: double.infinity,
+            padding: EdgeInsets.all(t.space.md),
+            decoration: BoxDecoration(
+              color: t.cardMuted,
+              borderRadius: BorderRadius.circular(t.radii.small),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text(item.name, style: t.text.bodyStrong)),
+                    if (_source != null)
+                      AppTag(
+                        label: _source!,
+                        foreground: t.accentStrong,
+                        background: t.accentSoft,
+                      ),
+                  ],
+                ),
+                SizedBox(height: t.space.xxs),
+                Text(
+                  '${formatGrams(item.grams)} · ${item.calories.round()} kcal',
+                  style: t.text.body,
+                ),
+                SizedBox(height: t.space.xxs),
+                Text(
+                  '蛋白 ${item.proteinG.round()}g · 脂肪 ${item.fatG.round()}g · '
+                  '碳水 ${item.carbsG.round()}g · 钠 ${item.sodiumMg.round()}mg',
+                  style: t.text.caption,
+                ),
+                if (item.assumptions.isNotEmpty) ...[
+                  SizedBox(height: t.space.xxs),
+                  Text(
+                    '假设：${item.assumptions.join('；')}',
+                    style: t.text.caption.copyWith(height: 1.4),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+        Center(
+          child: TextButton(
+            onPressed: _loading ? null : _toggleManual,
+            child: Text(_manual ? '收起手动填写' : 'AI 不可用时手动填写营养'),
+          ),
+        ),
+        if (_manual) ...[
+          SizedBox(height: t.space.xs),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _calories,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: '热量',
+                    suffixText: 'kcal',
+                  ),
+                ),
+              ),
+              SizedBox(width: t.space.sm),
+              Expanded(
+                child: TextField(
+                  controller: _protein,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: '蛋白',
+                    suffixText: 'g',
+                  ),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: t.space.md),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _fat,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: '脂肪',
+                    suffixText: 'g',
+                  ),
+                ),
+              ),
+              SizedBox(width: t.space.sm),
+              Expanded(
+                child: TextField(
+                  controller: _carbs,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: '碳水',
+                    suffixText: 'g',
+                  ),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: t.space.md),
+          TextField(
+            controller: _sodium,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: '钠', suffixText: 'mg'),
+          ),
+        ],
+        SizedBox(height: t.space.lg),
+        PillButton(
+          label: item == null ? '估算营养' : '重新估算',
+          icon: Icons.auto_awesome_rounded,
+          style: PillButtonStyle.secondary,
+          expand: true,
+          loading: _loading,
+          onPressed: _loading ? null : _estimate,
+        ),
+        SizedBox(height: t.space.lg),
+        Row(
+          children: [
+            Expanded(
+              child: PillButton(
+                label: '取消',
+                style: PillButtonStyle.secondary,
+                height: AppMetrics.primaryButtonHeight,
+                expand: true,
+                onPressed: _loading ? null : () => Navigator.pop(context),
+              ),
+            ),
+            SizedBox(width: t.space.md),
+            Expanded(
+              child: PillButton(
+                label: '添加',
+                style: PillButtonStyle.primary,
+                height: AppMetrics.primaryButtonHeight,
+                expand: true,
+                onPressed: item == null && !_manual ? null : _submit,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _EditItemSheet extends ConsumerStatefulWidget {
+  const _EditItemSheet({required this.item});
+
+  final AiFoodItem item;
+
+  @override
+  ConsumerState<_EditItemSheet> createState() => _EditItemSheetState();
+}
+
+class _EditItemSheetState extends ConsumerState<_EditItemSheet> {
+  late final TextEditingController _name;
+  late final TextEditingController _grams;
+  late final TextEditingController _calories;
+  late final TextEditingController _protein;
+  late final TextEditingController _fat;
+  late final TextEditingController _carbs;
+  late final TextEditingController _sodium;
+  String? _error;
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _name = TextEditingController(text: widget.item.name);
+    _grams = TextEditingController(text: widget.item.grams.round().toString());
+    _calories = TextEditingController(
+      text: widget.item.calories.round().toString(),
+    );
+    _protein = TextEditingController(
+      text: widget.item.proteinG.round().toString(),
+    );
+    _fat = TextEditingController(text: widget.item.fatG.round().toString());
+    _carbs = TextEditingController(text: widget.item.carbsG.round().toString());
+    _sodium = TextEditingController(
+      text: widget.item.sodiumMg.round().toString(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _grams.dispose();
+    _calories.dispose();
+    _protein.dispose();
+    _fat.dispose();
+    _carbs.dispose();
+    _sodium.dispose();
+    super.dispose();
+  }
+
+  double _value(TextEditingController controller) =>
+      double.tryParse(controller.text.trim()) ?? 0;
+
+  Future<void> _reestimate() async {
+    if (_loading) return;
+    final name = _name.text.trim();
+    final grams = double.tryParse(_grams.text.trim());
+    if (name.isEmpty) {
+      setState(() => _error = '先输入菜名');
+      return;
+    }
+    if (grams == null || grams <= 0 || grams > 3000) {
+      setState(() => _error = '份量请输入 1–3000g');
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final config = await ref.read(aiConfigProvider.future);
+      final result = await ref
+          .read(foodLibraryServiceProvider)
+          .lookupByName(name: name, grams: grams, config: config);
+      if (!mounted) return;
+      if (result == null) {
+        setState(() {
+          _loading = false;
+          _error = '没有找到这道菜，请检查菜名或配置 AI。';
+        });
+        return;
+      }
+      final item = result.item;
+      setState(() {
+        _loading = false;
+        _calories.text = item.calories.round().toString();
+        _protein.text = item.proteinG.round().toString();
+        _fat.text = item.fatG.round().toString();
+        _carbs.text = item.carbsG.round().toString();
+        _sodium.text = item.sodiumMg.round().toString();
+      });
+    } on AiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = '估算失败：$e';
+      });
+    }
+  }
+
+  void _submit() {
+    final name = _name.text.trim();
+    final grams = _value(_grams);
+    final calories = _value(_calories);
+    final protein = _value(_protein);
+    final fat = _value(_fat);
+    final carbs = _value(_carbs);
+    final sodium = _value(_sodium);
+    if (name.isEmpty || grams <= 0 || grams > 3000) {
+      setState(() => _error = '请填写名称和 1–3000g 的份量');
+      return;
+    }
+    if (calories <= 0 || [protein, fat, carbs, sodium].any((v) => v < 0)) {
+      setState(() => _error = '营养值需要是正数，热量必须大于 0');
       return;
     }
     Navigator.pop(
       context,
       AiFoodItem(
-        name: itemName,
-        grams: itemGrams,
-        calories: itemCalories,
-        proteinG: double.tryParse(_protein.text.trim()) ?? 0,
-        fatG: double.tryParse(_fat.text.trim()) ?? 0,
-        carbsG: double.tryParse(_carbs.text.trim()) ?? 0,
-        sodiumMg: 0,
-        confidence: 1,
-        assumptions: const ['手动补充'],
+        name: name,
+        grams: grams,
+        calories: calories,
+        proteinG: protein,
+        fatG: fat,
+        carbsG: carbs,
+        sodiumMg: sodium,
+        confidence: widget.item.confidence,
+        assumptions: widget.item.assumptions,
+        category: widget.item.category,
+        bbox: widget.item.bbox,
+        photoPath: widget.item.photoPath,
       ),
     );
   }
@@ -283,104 +754,150 @@ class _ManualItemDialogState extends State<_ManualItemDialog> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return AlertDialog(
-      title: const Text('补充一项'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('修改识别结果', style: t.text.section),
+        SizedBox(height: t.space.xxxs),
+        Text('识别错了可以改菜名、份量和营养；改完菜名可以重新估算。', style: t.text.caption),
+        SizedBox(height: t.space.lg),
+        TextField(
+          controller: _name,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: '食物名称'),
+        ),
+        SizedBox(height: t.space.md),
+        Row(
           children: [
-            TextField(
-              controller: _name,
-              autofocus: true,
-              decoration: const InputDecoration(labelText: '食物名称'),
-            ),
-            SizedBox(height: t.space.md),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _grams,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: const InputDecoration(
-                      labelText: '份量',
-                      suffixText: 'g',
-                    ),
-                  ),
+            Expanded(
+              child: TextField(
+                controller: _grams,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
                 ),
-                SizedBox(width: t.space.sm),
-                Expanded(
-                  child: TextField(
-                    controller: _calories,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: const InputDecoration(
-                      labelText: '热量',
-                      suffixText: 'kcal',
-                    ),
-                  ),
+                decoration: const InputDecoration(
+                  labelText: '份量',
+                  suffixText: 'g',
                 ),
-              ],
-            ),
-            SizedBox(height: t.space.md),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _protein,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: const InputDecoration(
-                      labelText: '蛋白',
-                      suffixText: 'g',
-                    ),
-                  ),
-                ),
-                SizedBox(width: t.space.sm),
-                Expanded(
-                  child: TextField(
-                    controller: _fat,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: const InputDecoration(
-                      labelText: '脂肪',
-                      suffixText: 'g',
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: t.space.md),
-            TextField(
-              controller: _carbs,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: const InputDecoration(
-                labelText: '碳水',
-                suffixText: 'g',
               ),
             ),
-            if (_error != null) ...[
-              SizedBox(height: t.space.sm),
-              Text(
-                _error!,
-                style: t.text.caption.copyWith(color: t.warningStrong),
+            SizedBox(width: t.space.sm),
+            Expanded(
+              child: TextField(
+                controller: _calories,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: '热量',
+                  suffixText: 'kcal',
+                ),
               ),
-            ],
+            ),
           ],
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
+        SizedBox(height: t.space.md),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _protein,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: '蛋白',
+                  suffixText: 'g',
+                ),
+              ),
+            ),
+            SizedBox(width: t.space.sm),
+            Expanded(
+              child: TextField(
+                controller: _fat,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: '脂肪',
+                  suffixText: 'g',
+                ),
+              ),
+            ),
+          ],
         ),
-        FilledButton(onPressed: _submit, child: const Text('添加')),
+        SizedBox(height: t.space.md),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _carbs,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: '碳水',
+                  suffixText: 'g',
+                ),
+              ),
+            ),
+            SizedBox(width: t.space.sm),
+            Expanded(
+              child: TextField(
+                controller: _sodium,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: '钠',
+                  suffixText: 'mg',
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (_error != null) ...[
+          SizedBox(height: t.space.sm),
+          InlineNotice(
+            message: _error!,
+            icon: Icons.info_outline_rounded,
+            color: t.warningStrong,
+          ),
+        ],
+        SizedBox(height: t.space.md),
+        PillButton(
+          label: '按菜名重新估算',
+          icon: Icons.auto_awesome_rounded,
+          style: PillButtonStyle.secondary,
+          expand: true,
+          loading: _loading,
+          onPressed: _loading ? null : _reestimate,
+        ),
+        SizedBox(height: t.space.lg),
+        Row(
+          children: [
+            Expanded(
+              child: PillButton(
+                label: '取消',
+                style: PillButtonStyle.secondary,
+                height: AppMetrics.primaryButtonHeight,
+                expand: true,
+                onPressed: _loading ? null : () => Navigator.pop(context),
+              ),
+            ),
+            SizedBox(width: t.space.md),
+            Expanded(
+              child: PillButton(
+                label: '保存修改',
+                style: PillButtonStyle.primary,
+                height: AppMetrics.primaryButtonHeight,
+                expand: true,
+                onPressed: _loading ? null : _submit,
+              ),
+            ),
+          ],
+        ),
       ],
     );
   }

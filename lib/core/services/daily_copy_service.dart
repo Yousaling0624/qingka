@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show debugPrint;
 
-import '../db/app_database.dart';
 import '../models/models.dart';
 import 'ai_service.dart';
 
@@ -95,12 +94,10 @@ class DailyCopyService {
 
   Future<DailyCopy?> generate({
     required AiConfig config,
-    required AppDatabase db,
     required DailyCopyContext context,
   }) async {
     if (!config.isChatReady) return null;
     try {
-      if (!await ai.hasQuotaRemaining(config, db)) return null;
       final payload = <String, dynamic>{
         'period': _periodLabel(context.now.hour),
         'usage_days': context.usageDays,
@@ -118,14 +115,12 @@ class DailyCopyService {
           {'role': 'system', 'content': _systemPrompt},
           {'role': 'user', 'content': jsonEncode(payload)},
         ],
-        db: db,
         maxTokens: 160,
         jsonMode: true,
         timeout: const Duration(seconds: 14),
       );
       final copy = parse(content);
       if (copy == null) return null;
-      await ai.recordAiRequest(db);
       return copy;
     } on AiException catch (e) {
       debugPrint('daily copy failed: $e');

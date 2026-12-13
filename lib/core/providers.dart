@@ -8,7 +8,9 @@ import 'services/ai_recommendation_service.dart';
 import 'services/ai_service.dart';
 import 'services/backup_service.dart';
 import 'services/daily_copy_service.dart';
+import 'services/food_library_service.dart';
 import 'services/health_service.dart';
+import 'services/photo_crop_service.dart';
 import 'services/recommendation_engine.dart';
 import 'theme/ui_preferences.dart';
 import 'utils/dates.dart';
@@ -49,6 +51,17 @@ final databaseProvider = Provider<AppDatabase>((ref) {
 });
 
 final aiServiceProvider = Provider<AiService>((ref) => AiService());
+
+final foodLibraryServiceProvider = Provider<FoodLibraryService>((ref) {
+  return FoodLibraryService(
+    ref.watch(databaseProvider),
+    ref.watch(aiServiceProvider),
+  );
+});
+
+final photoCropServiceProvider = Provider<PhotoCropService>(
+  (ref) => PhotoCropService(),
+);
 
 final seedProvider = FutureProvider<void>((ref) async {
   final db = ref.watch(databaseProvider);
@@ -271,17 +284,11 @@ final recommendationsProvider = FutureProvider<RecommendationResult>((
   if (config == null || !config.isChatReady) {
     return RecommendationResult(recommendations: buildLocal());
   }
-  final db = ref.watch(databaseProvider);
-  final ai = ref.watch(aiServiceProvider);
-  if (!await ai.hasQuotaRemaining(config, db)) {
-    return RecommendationResult(recommendations: buildLocal());
-  }
 
   final outcome = await ref
       .watch(aiRecommendationServiceProvider)
       .recommend(
         config: config,
-        db: db,
         foods: foods,
         totals: totals,
         targets: targets,
@@ -396,15 +403,13 @@ class DailyCopyNotifier extends Notifier<DailyCopy> {
       final config = await ref.read(aiConfigProvider.future);
       if (!config.isChatReady) return;
       final db = ref.read(databaseProvider);
-      final ai = ref.read(aiServiceProvider);
-      if (!await ai.hasQuotaRemaining(config, db)) return;
 
       // Mark the attempt before the request so rebuilds during the call cannot
       // fire a second one; a failed day still falls back without retries.
       await db.setSetting(SettingsKeys.aiCopyAttemptDate, today);
       final copy = await ref
           .read(dailyCopyServiceProvider)
-          .generate(config: config, db: db, context: _context(now));
+          .generate(config: config, context: _context(now));
       if (copy == null) return;
       await db.setSetting(SettingsKeys.aiCopyDate, today);
       await db.setSetting(SettingsKeys.aiCopyGreeting, copy.greeting);

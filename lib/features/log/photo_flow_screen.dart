@@ -116,17 +116,32 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
       final config = await ref.read(aiConfigProvider.future);
       final result = await ref
           .read(aiServiceProvider)
-          .analyzeImage(
-            path: path,
-            config: config,
-            db: ref.read(databaseProvider),
-          );
+          .analyzeImage(path: path, config: config);
+      if (!mounted) return;
+      // Crop each dish out of the shared photo so log rows can show the dish
+      // itself instead of the same full plate on every entry.
+      var items = result.items;
+      if (!result.mock) {
+        try {
+          items = await ref
+              .read(photoCropServiceProvider)
+              .attachCrops(sourcePath: path, items: result.items);
+        } catch (_) {
+          // Thumbnail cropping is cosmetic; never fail the recognition for it.
+        }
+      }
       if (!mounted) return;
       setState(() {
         _result = result;
-        _items = List.of(result.items);
+        _items = List.of(items);
         _loading = false;
       });
+      if (!result.mock) {
+        // Recognized dishes become searchable/recordable next time. This is
+        // best-effort and must not turn a successful recognition into an error.
+        await ref.read(foodLibraryServiceProvider).ensureFoods(result.items);
+        if (mounted) ref.invalidate(foodsProvider);
+      }
     } on AiException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -167,16 +182,27 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       final db = ref.read(databaseProvider);
+      final library = ref.read(foodLibraryServiceProvider);
+      final isMock = _result?.mock ?? false;
       final eatenAt = _eatenAt;
       // One transaction for the whole batch: a failure while saving item N
       // must not leave items 1..N-1 behind as half a meal.
       await db.transaction(() async {
         for (final item in _items) {
+          String? foodId;
+          try {
+            foodId = isMock
+                ? (await db.findFoodByName(item.name))?.id
+                : await library.ensureFood(item);
+          } catch (_) {
+            // A failed library write must not block recording the meal.
+          }
           await db.addMealEntry(
             MealEntriesCompanion.insert(
               id: const Uuid().v4(),
               eatenAt: eatenAt,
               mealType: _meal,
+              foodId: Value(foodId),
               name: item.name,
               grams: item.grams,
               calories: item.calories,
@@ -184,12 +210,13 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
               fatG: item.fatG,
               carbsG: item.carbsG,
               sodiumMg: item.sodiumMg,
-              photoPath: Value(_imagePath),
+              photoPath: Value(item.photoPath ?? _imagePath),
               aiConfidence: Value(item.confidence),
             ),
           );
         }
       });
+      if (mounted && !isMock) ref.invalidate(foodsProvider);
       if (!mounted) return;
       Navigator.of(context).pop();
       messenger.showSnackBar(
@@ -219,11 +246,18 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
     setState(() => _items[index] = item.scaledTo(value));
   }
 
-  Future<void> _addManualItem() async {
-    final item = await showDialog<AiFoodItem>(
-      context: context,
-      builder: (_) => const _ManualItemDialog(),
+  Future<void> _editItem(int index) async {
+    final item = _items[index];
+    final edited = await showAppSheet<AiFoodItem>(
+      context,
+      _EditItemSheet(item: item),
     );
+    if (edited == null) return;
+    setState(() => _items[index] = edited);
+  }
+
+  Future<void> _addManualItem() async {
+    final item = await showAppSheet<AiFoodItem>(context, const _AddItemSheet());
     if (item != null) {
       setState(() => _items = [..._items, item]);
     }
