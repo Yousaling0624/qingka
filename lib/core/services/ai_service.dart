@@ -274,7 +274,10 @@ class AiService {
         {
           'role': 'user',
           'content': <Map<String, dynamic>>[
-            {'type': 'text', 'text': '请分析这张食物照片，按菜品拆分并估算份量与营养。'},
+            {
+              'type': 'text',
+              'text': '请分析这张食物照片，优先按整餐识别；盖饭、便当、面食套餐请合并成一条记录，再估算份量与营养。',
+            },
             {
               'type': 'image_url',
               'image_url': {'url': dataUrl},
@@ -677,12 +680,12 @@ class AiService {
 
   static const _systemPrompt = '''
 你是营养估算助手，只输出一个 JSON 对象，不要 markdown，不要思考过程。
-分析图片中的食物，按菜品拆分，先识别可见食材和烹饪方式，再估算份量。
+分析图片中的食物，优先按整餐识别；如果是一份盖饭、便当、面食或套餐，把米饭和配菜并入同一道菜，不要拆成多个分项；只有明显分开的多道菜才拆分。先识别可见食材和烹饪方式，再估算份量。
 输出格式：
 {"dishes":[{"name":"中文菜名","category":"菜品","grams":220,"grams_range":[160,300],"calories":420,"calories_range":[320,540],"protein_g":28,"fat_g":26,"carbs_g":18,"sodium_mg":700,"confidence":0.7,"bbox":[0.12,0.18,0.42,0.4],"assumptions":["按餐馆做法估算","未包含米饭"]}],"note":"可选说明","image_quality":"good"}
 要求：
 - name 用中文；没有把握时给更宽的区间，并在 assumptions 说明。
-- category 只能是：主食/肉蛋/水产/蔬菜/水果/豆奶/菜品/汤粥/零食/饮品/调味。
+- category 只能是：主食/肉蛋/水产/蔬菜/水果/豆奶/菜品/套餐/汤粥/零食/饮品/调味。
 - grams 是可食部分克数；钠是估算值。
 - bbox 是该菜品在图片中的区域，使用 0-1 归一化坐标 [x, y, 宽, 高]；无法确定时省略。
 - 如果图片不是食物，返回 {"dishes":[],"note":"未识别到食物"}。
@@ -695,7 +698,7 @@ class AiService {
 {"name":"菜名","category":"菜品","grams":170,"calories":260,"protein_g":15,"fat_g":12,"carbs_g":20,"sodium_mg":680,"confidence":0.6,"assumptions":["按家常做法估算"]}
 要求：
 - name 使用用户给出的菜名。
-- category 只能是：主食/肉蛋/水产/蔬菜/水果/豆奶/菜品/汤粥/零食/饮品/调味。
+- category 只能是：主食/肉蛋/水产/蔬菜/水果/豆奶/菜品/套餐/汤粥/零食/饮品/调味。
 - grams 与用户给出的份量一致；营养值是这一份的总量，不是每 100g。
 - confidence 在 0-1 之间；没有把握时在 assumptions 说明。
 - 不要输出任何 JSON 以外的文字。''';

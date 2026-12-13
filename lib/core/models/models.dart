@@ -224,6 +224,7 @@ class AiFoodItem {
     this.category,
     this.bbox,
     this.photoPath,
+    this.components = const [],
   });
 
   final String name;
@@ -249,6 +250,11 @@ class AiFoodItem {
   /// Per-dish cropped thumbnail; falls back to the full photo when absent.
   final String? photoPath;
 
+  /// Original split items when this record was merged into one whole meal.
+  /// Empty for ordinary dishes; the photo flow uses it for the expandable
+  /// detail view and the "拆分为明细" action.
+  final List<AiFoodItem> components;
+
   AiFoodItem copyWith({
     String? name,
     double? grams,
@@ -266,6 +272,7 @@ class AiFoodItem {
     String? category,
     List<double>? bbox,
     String? photoPath,
+    List<AiFoodItem>? components,
   }) => AiFoodItem(
     name: name ?? this.name,
     grams: grams ?? this.grams,
@@ -283,6 +290,7 @@ class AiFoodItem {
     category: category ?? this.category,
     bbox: bbox ?? this.bbox,
     photoPath: photoPath ?? this.photoPath,
+    components: components ?? this.components,
   );
 
   AiFoodItem scaledTo(double newGrams) {
@@ -304,6 +312,10 @@ class AiFoodItem {
       category: category,
       bbox: bbox,
       photoPath: photoPath,
+      components: [
+        for (final component in components)
+          component.scaledTo(component.grams * ratio),
+      ],
     );
   }
 }

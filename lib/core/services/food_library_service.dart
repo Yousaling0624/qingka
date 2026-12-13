@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:uuid/uuid.dart';
 
+import '../data/meal_combos.dart';
 import '../db/app_database.dart';
 import '../models/models.dart';
 import 'ai_service.dart';
@@ -34,6 +35,7 @@ class FoodLibraryService {
     '水果',
     '豆奶',
     '菜品',
+    '套餐',
     '汤粥',
     '零食',
     '饮品',
@@ -54,9 +56,23 @@ class FoodLibraryService {
         fromLibrary: true,
       );
     }
+
+    // Typed aliases such as "黑椒猪排饭" resolve to the seeded whole-meal row
+    // ("黑椒猪扒饭") before spending an AI call.
+    final combo = MealComboLibrary.byName(query);
+    if (combo != null) {
+      final comboFood = await db.findFoodByName(combo.name);
+      if (comboFood != null) {
+        return DishLookupResult(
+          item: itemFromFood(comboFood, grams),
+          fromLibrary: true,
+        );
+      }
+    }
+
     if (!config.isChatReady) return null;
     final item = await ai.estimateDish(
-      name: query,
+      name: combo?.name ?? query,
       grams: grams,
       config: config,
     );

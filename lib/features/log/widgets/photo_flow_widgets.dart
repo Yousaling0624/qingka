@@ -41,22 +41,36 @@ class _SourceTile extends StatelessWidget {
   }
 }
 
-class _AiItemCard extends StatelessWidget {
+class _AiItemCard extends StatefulWidget {
   const _AiItemCard({
+    super.key,
     required this.item,
     required this.onEdit,
     required this.onEditGrams,
     required this.onRemove,
+    required this.onSplit,
   });
 
   final AiFoodItem item;
   final VoidCallback onEdit;
   final VoidCallback onEditGrams;
   final VoidCallback onRemove;
+  final VoidCallback onSplit;
+
+  @override
+  State<_AiItemCard> createState() => _AiItemCardState();
+}
+
+class _AiItemCardState extends State<_AiItemCard> {
+  bool _expanded = false;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final item = widget.item;
+    final onEdit = widget.onEdit;
+    final onEditGrams = widget.onEditGrams;
+    final onRemove = widget.onRemove;
     final highConfidence = item.confidence >= 0.75;
     final mediumConfidence = item.confidence >= 0.5;
     final confidenceColor = highConfidence ? t.accentStrong : t.warningStrong;
@@ -189,6 +203,92 @@ class _AiItemCard extends StatelessWidget {
               '假设：${item.assumptions.join('；')}',
               style: t.text.caption.copyWith(height: 1.4),
             ),
+          ],
+          if (item.components.isNotEmpty) ...[
+            SizedBox(height: t.space.sm),
+            Divider(height: 1, color: t.divider),
+            SizedBox(height: t.space.xs),
+            Row(
+              children: [
+                Expanded(
+                  child: PressableScale(
+                    onTap: () => setState(() => _expanded = !_expanded),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: t.space.xxs),
+                      child: Row(
+                        children: [
+                          Icon(
+                            _expanded
+                                ? Icons.keyboard_arrow_up_rounded
+                                : Icons.keyboard_arrow_down_rounded,
+                            size: 18,
+                            color: t.textSecondary,
+                          ),
+                          SizedBox(width: t.space.xxs),
+                          Expanded(
+                            child: Text(
+                              _expanded
+                                  ? '收起明细'
+                                  : '包含 ${item.components.length} 项 · 查看明细',
+                              style: t.text.captionStrong,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: widget.onSplit,
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 30),
+                    padding: EdgeInsets.symmetric(horizontal: t.space.xs),
+                  ),
+                  child: const Text('拆分为明细'),
+                ),
+              ],
+            ),
+            if (_expanded)
+              Padding(
+                padding: EdgeInsets.only(top: t.space.xxs),
+                child: Column(
+                  children: [
+                    for (final component in item.components)
+                      Padding(
+                        padding: EdgeInsets.symmetric(vertical: t.space.xxs),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 4,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: t.accent,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            SizedBox(width: t.space.xs),
+                            Expanded(
+                              child: Text(
+                                component.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: t.text.caption,
+                              ),
+                            ),
+                            SizedBox(width: t.space.xs),
+                            Text(
+                              '${formatGrams(component.grams)} · '
+                              '${component.calories.round()} kcal',
+                              style: t.text.caption.copyWith(
+                                color: t.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
           ],
         ],
       ),
@@ -747,6 +847,7 @@ class _EditItemSheetState extends ConsumerState<_EditItemSheet> {
         category: widget.item.category,
         bbox: widget.item.bbox,
         photoPath: widget.item.photoPath,
+        components: widget.item.components,
       ),
     );
   }

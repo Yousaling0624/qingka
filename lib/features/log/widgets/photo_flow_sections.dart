@@ -244,10 +244,12 @@ extension on _PhotoFlowScreenState {
       ],
       for (var i = 0; i < _items.length; i++) ...[
         _AiItemCard(
+          key: ObjectKey(_items[i]),
           item: _items[i],
           onEdit: () => _editItem(i),
           onEditGrams: () => _editGrams(i),
           onRemove: () => rebuild(() => _items.removeAt(i)),
+          onSplit: () => _splitItem(i),
         ),
         SizedBox(height: t.space.sm),
       ],
