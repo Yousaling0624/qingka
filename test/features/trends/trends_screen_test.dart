@@ -195,5 +195,11 @@ void main() {
     expect(find.text('明天先记录早餐或午餐，连续 3 天后这里会出现趋势分析。'), findsOneWidget);
     expect(find.text('AI 生成'), findsNothing);
     expect(find.text('本地建议'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.refresh_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('再记录几天，就能给你更准的建议。'), findsOneWidget);
+    expect(find.text('AI 建议暂时不可用，已显示本地建议'), findsNothing);
+    expect(find.text('AI 未配置，当前显示本地建议'), findsNothing);
   });
 }
