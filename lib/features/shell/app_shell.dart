@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/providers.dart';
+import '../../core/theme/app_motion.dart';
 import '../../core/theme/glass.dart';
 import '../../core/utils/dates.dart';
 import '../../core/widgets/common.dart';
@@ -67,7 +68,10 @@ class _AppShellState extends ConsumerState<AppShell> {
       child: Scaffold(
         backgroundColor: Colors.transparent,
         extendBody: true,
-        body: IndexedStack(index: _index, children: pages),
+        body: _TabTransition(
+          index: _index,
+          child: IndexedStack(index: _index, children: pages),
+        ),
         bottomNavigationBar: FloatingNavBar(
           index: _index,
           onSelect: (value) => setState(() => _index = value),
@@ -75,6 +79,63 @@ class _AppShellState extends ConsumerState<AppShell> {
           onCameraLongPress: _showCameraMenu,
         ),
       ),
+    );
+  }
+}
+
+/// Fades and lifts the newly selected root tab into place.
+///
+/// The [IndexedStack] keeps every tab alive, so this animates the stack as a
+/// whole instead of rebuilding pages: scroll offsets and in-progress form
+/// state survive a tab switch.
+class _TabTransition extends StatefulWidget {
+  const _TabTransition({required this.index, required this.child});
+
+  final int index;
+  final Widget child;
+
+  @override
+  State<_TabTransition> createState() => _TabTransitionState();
+}
+
+class _TabTransitionState extends State<_TabTransition>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: AppMotion.page,
+    value: 1,
+  );
+  late final Animation<double> _opacity = Tween<double>(
+    begin: 0.82,
+    end: 1,
+  ).animate(CurvedAnimation(parent: _controller, curve: AppMotion.easeOut));
+  late final Animation<Offset> _offset =
+      Tween<Offset>(begin: const Offset(0, 0.012), end: Offset.zero).animate(
+        CurvedAnimation(parent: _controller, curve: AppMotion.easeOutCubic),
+      );
+
+  @override
+  void didUpdateWidget(covariant _TabTransition oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.index == widget.index) return;
+    if (AppMotion.reduce(context)) {
+      _controller.value = 1;
+      return;
+    }
+    _controller.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _opacity,
+      child: SlideTransition(position: _offset, child: widget.child),
     );
   }
 }

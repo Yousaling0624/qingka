@@ -85,6 +85,28 @@ void main() {
     expect(tip.maxLines, 2);
   });
 
+  testWidgets('bottom inset uses the shell padding without double counting', (
+    tester,
+  ) async {
+    const navHeight = 120.0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          extendBody: true,
+          bottomNavigationBar: SizedBox(height: navHeight),
+          body: AppPageScaffold(title: '首页', children: [SizedBox(height: 800)]),
+        ),
+      ),
+    );
+
+    final padding = tester
+        .widget<SliverPadding>(find.byType(SliverPadding))
+        .padding
+        .resolve(TextDirection.ltr);
+    expect(padding.bottom, navHeight + AppMetrics.pageBottomGap);
+  });
+
   testWidgets('long greeting and tip wrap instead of truncating', (
     tester,
   ) async {
