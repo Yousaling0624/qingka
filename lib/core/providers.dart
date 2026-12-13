@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'data/meal_combos.dart';
 import 'db/app_database.dart';
 import 'models/models.dart';
+import 'models/trend_advice.dart';
 import 'services/ai_recommendation_service.dart';
 import 'services/ai_service.dart';
 import 'services/backup_service.dart';
@@ -13,6 +14,7 @@ import 'services/food_library_service.dart';
 import 'services/health_service.dart';
 import 'services/photo_crop_service.dart';
 import 'services/recommendation_engine.dart';
+import 'services/trend_advice_service.dart';
 import 'theme/ui_preferences.dart';
 import 'utils/dates.dart';
 import 'utils/nutrition.dart';
@@ -594,3 +596,162 @@ final daySummariesProvider = FutureProvider<List<DaySummary>>((ref) async {
   }
   return result;
 });
+
+final trendAdviceServiceProvider = Provider<TrendAdviceService>((ref) {
+  return TrendAdviceService(ref.watch(aiServiceProvider));
+});
+
+/// Trends-page advice with a local fallback and an optional AI rewrite.
+///
+/// [build] never waits on the network: it returns cached AI copy or the
+/// deterministic fallback immediately, then generates in a microtask when the
+/// selected range has enough data and no same-day attempt exists. Manual
+/// refresh bypasses both the cache and the attempt marker.
+class TrendAdviceNotifier extends Notifier<TrendAdviceState> {
+  TrendAdviceNotifier(this.rangeDays);
+
+  final int rangeDays;
+
+  TrendSummary? _summary;
+  TrendAdvice? _lastAdvice;
+  String? _lastKey;
+  String? _error;
+  bool _generating = false;
+
+  @override
+  TrendAdviceState build() {
+    final now = DateTime.now();
+    final today = dateKey(now);
+    final summaries =
+        ref.watch(daySummariesProvider).value ?? const <DaySummary>[];
+    final weights = ref.watch(weightLogsProvider).value ?? const <WeightLog>[];
+    final profile = ref.watch(profileProvider).value;
+    final plannedDeficit = ref.watch(plannedDeficitProvider);
+    final settingsState = ref.watch(settingsProvider);
+    final settings = settingsState.value ?? const <String, String>{};
+    final config = ref.watch(aiConfigProvider).value;
+
+    final selected = summaries.length > rangeDays
+        ? summaries.sublist(summaries.length - rangeDays)
+        : summaries;
+    final cutoff = startOfDay(now).subtract(Duration(days: rangeDays - 1));
+    final selectedWeights = weights
+        .where((weight) => !weight.loggedAt.isBefore(cutoff))
+        .toList();
+    final summary = TrendSummary.fromData(
+      rangeDays: rangeDays,
+      summaries: selected,
+      weights: selectedWeights,
+      profile: profile,
+      plannedDeficit: plannedDeficit,
+      now: now,
+    );
+    _summary = summary;
+
+    final key = '$today|${summary.dataKey}';
+    final service = ref.read(trendAdviceServiceProvider);
+    final fallback = service.fallback(summary);
+    final cached = TrendAdviceService.decodeCache(
+      raw: settings[TrendAdviceService.cacheKey(rangeDays)],
+      dateKey: today,
+      dataKey: summary.dataKey,
+      summary: summary,
+    );
+    if (cached != null) {
+      _lastAdvice = cached;
+      _lastKey = key;
+      _error = null;
+      return TrendAdviceState(advice: cached);
+    }
+    if (_lastKey == key && _lastAdvice != null) {
+      return TrendAdviceState(advice: _lastAdvice!, error: _error);
+    }
+
+    final attempt = settings[TrendAdviceService.attemptKey(rangeDays)];
+    final canAuto =
+        summary.hasEnoughData &&
+        settingsState.hasValue &&
+        config?.isChatReady == true &&
+        attempt != key;
+    if (canAuto) {
+      Future<void>.microtask(() => _generate(summary, today));
+    }
+    return TrendAdviceState(
+      advice: fallback,
+      loading: _generating,
+      error: _error,
+    );
+  }
+
+  Future<void> refresh() async {
+    if (_generating || !ref.mounted) return;
+    final summary = _summary;
+    if (summary == null) return;
+    _error = null;
+    state = TrendAdviceState(advice: state.advice, loading: true);
+    await _generate(summary, dateKey(DateTime.now()));
+  }
+
+  Future<void> _generate(TrendSummary summary, String today) async {
+    if (_generating || !ref.mounted) return;
+    _generating = true;
+    _error = null;
+    state = TrendAdviceState(advice: state.advice, loading: true);
+    final key = '$today|${summary.dataKey}';
+    try {
+      final config = await ref.read(aiConfigProvider.future);
+      if (!config.isChatReady) {
+        _error = 'AI 未配置，当前显示本地建议';
+        if (ref.mounted) {
+          state = TrendAdviceState(advice: state.advice, error: _error);
+        }
+        return;
+      }
+
+      final db = ref.read(databaseProvider);
+      // Mark the attempt before the request so rebuilds cannot fire a second
+      // one. A failed request still keeps the fallback instead of retrying on
+      // every widget rebuild; manual refresh is the explicit retry path.
+      await db.setSetting(TrendAdviceService.attemptKey(rangeDays), key);
+      final advice = await ref
+          .read(trendAdviceServiceProvider)
+          .generate(config: config, summary: summary);
+      if (advice == null) {
+        _error = 'AI 建议暂时不可用，已显示本地建议';
+        if (ref.mounted) {
+          state = TrendAdviceState(advice: state.advice, error: _error);
+        }
+        return;
+      }
+
+      await db.setSetting(
+        TrendAdviceService.cacheKey(rangeDays),
+        TrendAdviceService.encodeCache(
+          advice: advice,
+          dateKey: today,
+          dataKey: summary.dataKey,
+        ),
+      );
+      _lastAdvice = advice;
+      _lastKey = key;
+      _error = null;
+      if (ref.mounted) state = TrendAdviceState(advice: advice);
+    } catch (e) {
+      debugPrint('trend advice unavailable: $e');
+      _error = 'AI 建议暂时不可用，已显示本地建议';
+      if (ref.mounted) {
+        state = TrendAdviceState(advice: state.advice, error: _error);
+      }
+    } finally {
+      _generating = false;
+      if (ref.mounted && state.loading) {
+        state = TrendAdviceState(advice: state.advice, error: _error);
+      }
+    }
+  }
+}
+
+final trendAdviceProvider =
+    NotifierProvider.family<TrendAdviceNotifier, TrendAdviceState, int>(
+      TrendAdviceNotifier.new,
+    );

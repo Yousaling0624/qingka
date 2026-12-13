@@ -54,6 +54,10 @@ void main() {
           daySummariesProvider.overrideWith((ref) async => summaries),
           weightLogsProvider.overrideWith((ref) => Stream.value(weights)),
           plannedDeficitProvider.overrideWithValue(500),
+          settingsProvider.overrideWith(
+            (ref) => Stream.value(const <String, String>{}),
+          ),
+          aiConfigProvider.overrideWith((ref) async => AiConfig.defaults),
         ],
         child: MaterialApp(
           theme: AppTheme.light(),
@@ -78,6 +82,12 @@ void main() {
     expect(find.text('1500'), findsOneWidget);
     expect(find.text('600'), findsOneWidget);
     expect(find.text('—'), findsNothing);
+    expect(find.text('AI 建议'), findsOneWidget);
+    expect(find.text('鼓励'), findsOneWidget);
+    expect(find.text('观察'), findsOneWidget);
+    expect(find.text('调整建议'), findsOneWidget);
+    expect(find.text('本地建议'), findsOneWidget);
+    expect(find.text('去调整计划'), findsOneWidget);
 
     await tester.tap(find.text('7 天'));
     await tester.pump();
@@ -115,6 +125,10 @@ void main() {
             (ref) => Stream.value(const <WeightLog>[]),
           ),
           plannedDeficitProvider.overrideWithValue(0),
+          settingsProvider.overrideWith(
+            (ref) => Stream.value(const <String, String>{}),
+          ),
+          aiConfigProvider.overrideWith((ref) async => AiConfig.defaults),
         ],
         child: MaterialApp(
           theme: AppTheme.light(),
@@ -129,5 +143,57 @@ void main() {
     expect(find.text('每日热量缺口'), findsOneWidget);
     expect(find.text('记录饮食后这里会出现柱子'), findsOneWidget);
     expect(find.text('—'), findsNWidgets(2));
+  });
+
+  testWidgets('trends asks for more days instead of forcing conclusions', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 3200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final day = startOfDay(DateTime.now());
+    final summaries = [
+      DaySummary(
+        day: day,
+        intake: 1800,
+        burn: 2500,
+        deficit: 700,
+        activeCalories: 300,
+        proteinG: 90,
+        fatG: 60,
+        carbsG: 200,
+        entryCount: 3,
+      ),
+    ];
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          daySummariesProvider.overrideWith((ref) async => summaries),
+          weightLogsProvider.overrideWith(
+            (ref) => Stream.value(const <WeightLog>[]),
+          ),
+          plannedDeficitProvider.overrideWithValue(500),
+          settingsProvider.overrideWith(
+            (ref) => Stream.value(const <String, String>{}),
+          ),
+          aiConfigProvider.overrideWith((ref) async => AiConfig.defaults),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const Scaffold(body: TrendsScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('再记录几天，就能给你更准的建议。'), findsOneWidget);
+    expect(find.text('已经留下 1 天记录，先把这份关注保持住。'), findsOneWidget);
+    expect(find.text('明天先记录早餐或午餐，连续 3 天后这里会出现趋势分析。'), findsOneWidget);
+    expect(find.text('AI 生成'), findsNothing);
+    expect(find.text('本地建议'), findsOneWidget);
   });
 }

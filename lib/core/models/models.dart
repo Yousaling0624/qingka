@@ -8,6 +8,8 @@ class SettingsKeys {
   static const aiCopyAttemptDate = 'ai.copy.attemptDate';
   static const aiCopyGreeting = 'ai.copy.greeting';
   static const aiCopyTip = 'ai.copy.tip';
+  static const trendAdviceCachePrefix = 'ai.trendAdvice.cache.';
+  static const trendAdviceAttemptPrefix = 'ai.trendAdvice.attempt.';
   static const fastingEnabled = 'fasting.enabled';
   static const fastingStartHour = 'fasting.startHour';
   static const fastingEndHour = 'fasting.endHour';

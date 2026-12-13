@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/db/app_database.dart';
@@ -12,7 +13,9 @@ import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/nutrition.dart';
+import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_page_scaffold.dart';
+import '../../core/widgets/app_tag.dart';
 import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/weight_dialog.dart';
@@ -52,7 +55,7 @@ class _TrendsScreenState extends ConsumerState<TrendsScreen> {
         .toList();
 
     final logged = selectedSummaries
-        .where((summary) => summary.intake > 0)
+        .where((summary) => summary.isLogged)
         .toList();
     final avgIntake = logged.isEmpty
         ? null
@@ -99,6 +102,8 @@ class _TrendsScreenState extends ConsumerState<TrendsScreen> {
           rangeDays: _range,
           plannedDeficit: plannedDeficit,
         ),
+        SizedBox(height: t.space.gap),
+        _TrendAdviceCard(rangeDays: _range),
       ],
     );
   }
