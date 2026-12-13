@@ -53,6 +53,7 @@ void main() {
           profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
           daySummariesProvider.overrideWith((ref) async => summaries),
           weightLogsProvider.overrideWith((ref) => Stream.value(weights)),
+          plannedDeficitProvider.overrideWithValue(500),
         ],
         child: MaterialApp(
           theme: AppTheme.light(),
@@ -69,9 +70,9 @@ void main() {
     expect(find.text('7 天'), findsOneWidget);
     expect(find.text('14 天'), findsOneWidget);
     expect(find.text('30 天'), findsOneWidget);
-    expect(find.text('近 14 天 · 缺口为正表示在减脂区间'), findsOneWidget);
+    expect(find.text('近 14 天 · 实际缺口 = 消耗 − 摄入'), findsOneWidget);
     expect(find.text('平均摄入'), findsOneWidget);
-    expect(find.text('平均缺口'), findsOneWidget);
+    expect(find.text('平均实际缺口'), findsOneWidget);
     expect(find.text('体重趋势'), findsOneWidget);
     expect(find.text('每日热量缺口'), findsOneWidget);
     expect(find.text('1500'), findsOneWidget);
@@ -80,7 +81,7 @@ void main() {
 
     await tester.tap(find.text('7 天'));
     await tester.pump();
-    expect(find.text('近 7 天 · 缺口为正表示在减脂区间'), findsOneWidget);
+    expect(find.text('近 7 天 · 实际缺口 = 消耗 − 摄入'), findsOneWidget);
     expect(find.text('1800'), findsOneWidget);
     expect(find.text('700'), findsOneWidget);
     expect(find.text('—'), findsNothing);
@@ -88,7 +89,7 @@ void main() {
 
     await tester.tap(find.text('30 天'));
     await tester.pump();
-    expect(find.text('近 30 天 · 缺口为正表示在减脂区间'), findsOneWidget);
+    expect(find.text('近 30 天 · 实际缺口 = 消耗 − 摄入'), findsOneWidget);
     expect(find.text('1340'), findsOneWidget);
     expect(find.text('547'), findsOneWidget);
     expect(find.text('—'), findsNothing);
@@ -113,6 +114,7 @@ void main() {
           weightLogsProvider.overrideWith(
             (ref) => Stream.value(const <WeightLog>[]),
           ),
+          plannedDeficitProvider.overrideWithValue(0),
         ],
         child: MaterialApp(
           theme: AppTheme.light(),

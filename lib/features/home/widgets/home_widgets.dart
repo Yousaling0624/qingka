@@ -93,9 +93,9 @@ class _EnergyCard extends StatelessWidget {
     required this.intake,
     required this.remaining,
     required this.targetCalories,
-    required this.burn,
     required this.bmr,
     required this.activeCalories,
+    required this.plannedDeficit,
     required this.targets,
     required this.totals,
     required this.onSetTarget,
@@ -104,9 +104,9 @@ class _EnergyCard extends StatelessWidget {
   final double intake;
   final double remaining;
   final int targetCalories;
-  final double burn;
   final double bmr;
   final double activeCalories;
+  final double plannedDeficit;
   final MacroTargets? targets;
   final DayTotals totals;
   final VoidCallback onSetTarget;
@@ -116,6 +116,7 @@ class _EnergyCard extends StatelessWidget {
     final t = context.tokens;
     final hasTarget = targetCalories > 0;
     final over = hasTarget && remaining < 0;
+    final overColor = t.excess;
 
     // Calories already show their target in the header; the gram rings also
     // get the inline recommendation so the macro goals are visible at a glance.
@@ -160,7 +161,7 @@ class _EnergyCard extends StatelessWidget {
           Row(
             children: [
               Expanded(child: Text('今日能量', style: t.text.cardTitle)),
-              if (hasTarget)
+              if (targets != null)
                 Text('目标 ${targetCalories.round()} kcal', style: t.text.caption)
               else
                 TextButton(onPressed: onSetTarget, child: const Text('设置目标')),
@@ -180,7 +181,9 @@ class _EnergyCard extends StatelessWidget {
                   children: [
                     Text(
                       hasTarget ? (over ? '已超出' : '还可吃') : '今日已摄入',
-                      style: t.text.caption,
+                      style: t.text.caption.copyWith(
+                        color: over ? overColor : null,
+                      ),
                     ),
                     SizedBox(height: t.space.xxxs),
                     Row(
@@ -191,7 +194,7 @@ class _EnergyCard extends StatelessWidget {
                           child: AnimatedNumber(
                             value: hasTarget ? remaining.abs() : intake,
                             style: t.text.numberLarge.copyWith(
-                              color: over ? t.warningStrong : t.textPrimary,
+                              color: over ? overColor : t.textPrimary,
                             ),
                             semanticsLabel:
                                 '${hasTarget ? (over ? '已超出' : '还可吃') : '今日已摄入'} ${(hasTarget ? remaining.abs() : intake).round()} 千卡',
@@ -211,6 +214,13 @@ class _EnergyCard extends StatelessWidget {
                   Text('基础代谢 ${bmr.round()}', style: t.text.caption),
                   SizedBox(height: t.space.xxxs),
                   Text('活动 ${activeCalories.round()}', style: t.text.caption),
+                  SizedBox(height: t.space.xxxs),
+                  Text(
+                    '计划缺口 ${plannedDeficit.round()}',
+                    style: t.text.caption.copyWith(
+                      color: plannedDeficit > 0 ? t.accentStrong : null,
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -392,10 +402,15 @@ class _TodayHalfCard extends StatelessWidget {
 }
 
 class _SevenDayHalfCard extends StatelessWidget {
-  const _SevenDayHalfCard({required this.summaries, required this.deficit});
+  const _SevenDayHalfCard({
+    required this.summaries,
+    required this.deficit,
+    required this.plannedDeficit,
+  });
 
   final List<DaySummary> summaries;
   final double deficit;
+  final double plannedDeficit;
 
   @override
   Widget build(BuildContext context) {
@@ -407,9 +422,11 @@ class _SevenDayHalfCard extends StatelessWidget {
     for (var i = 0; i < tail.length; i++) {
       values[7 - tail.length + i] = tail[i].deficit;
     }
-    final average = tail.isEmpty
+    final logged = tail.where((summary) => summary.isLogged).toList();
+    final average = logged.isEmpty
         ? deficit
-        : tail.fold<double>(0, (sum, item) => sum + item.deficit) / tail.length;
+        : logged.fold<double>(0, (sum, item) => sum + item.deficit) /
+              logged.length;
 
     return HalfCard(
       semanticLabel: '近 7 天热量缺口',
@@ -419,7 +436,7 @@ class _SevenDayHalfCard extends StatelessWidget {
           _HalfHeader(
             icon: Icons.bar_chart_rounded,
             color: t.accent,
-            title: '近 7 天缺口',
+            title: '近 7 天实际缺口',
           ),
           const Spacer(),
           SizedBox(
@@ -428,8 +445,10 @@ class _SevenDayHalfCard extends StatelessWidget {
           ),
           SizedBox(height: t.space.xxs),
           Text(
-            tail.isEmpty
+            logged.isEmpty
                 ? '记录几天后看趋势'
+                : plannedDeficit > 0
+                ? '日均 ${average >= 0 ? '+' : ''}${average.round()} · 计划 ${plannedDeficit.round()}'
                 : '日均 ${average >= 0 ? '+' : ''}${average.round()} kcal',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

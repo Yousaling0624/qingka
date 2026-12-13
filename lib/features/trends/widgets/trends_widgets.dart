@@ -5,11 +5,13 @@ class _AverageRow extends StatelessWidget {
     required this.averageIntake,
     required this.averageDeficit,
     required this.rangeDays,
+    required this.plannedDeficit,
   });
 
   final double? averageIntake;
   final double? averageDeficit;
   final int rangeDays;
+  final double plannedDeficit;
 
   @override
   Widget build(BuildContext context) {
@@ -22,9 +24,15 @@ class _AverageRow extends StatelessWidget {
         : t.warningStrong;
     final deficitHint = deficit == null
         ? '记录后显示'
+        : plannedDeficit > 0
+        ? deficit >= plannedDeficit
+              ? '达到计划缺口'
+              : deficit >= 0
+              ? '低于计划缺口'
+              : '摄入超出消耗'
         : deficit >= 0
-        ? '减脂区间'
-        : '超出目标';
+        ? '实际缺口'
+        : '摄入超出消耗';
 
     return SizedBox(
       height: AppMetrics.halfCardHeight,
@@ -46,7 +54,7 @@ class _AverageRow extends StatelessWidget {
             child: _AverageHalfCard(
               icon: Icons.trending_down_rounded,
               accent: deficitColor,
-              label: '平均缺口',
+              label: '平均实际缺口',
               value: deficit,
               unit: 'kcal',
               hint: deficitHint,

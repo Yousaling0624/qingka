@@ -6,20 +6,23 @@ class _DeficitTrendCard extends StatelessWidget {
     required this.averageDeficit,
     required this.averageBurn,
     required this.rangeDays,
+    required this.plannedDeficit,
   });
 
   final List<DaySummary> summaries;
   final double? averageDeficit;
   final double? averageBurn;
   final int rangeDays;
+  final double plannedDeficit;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final logged = summaries.where((summary) => summary.intake > 0).toList();
+    final logged = summaries.where((summary) => summary.isLogged).toList();
     final hasData = logged.isNotEmpty;
     final deficit = averageDeficit;
     final burn = averageBurn;
+    final hasPlan = plannedDeficit > 0;
 
     return BentoCard(
       child: Column(
@@ -39,7 +42,10 @@ class _DeficitTrendCard extends StatelessWidget {
             Text('记录饮食后这里会出现柱子', style: t.text.caption),
           ] else ...[
             SizedBox(height: t.space.xxs),
-            Text('缺口为正，超出为负', style: t.text.caption),
+            Text(
+              hasPlan ? '实际缺口 = 消耗 − 摄入；虚线为计划缺口' : '实际缺口 = 消耗 − 摄入',
+              style: t.text.caption,
+            ),
             SizedBox(height: t.space.lg),
             Semantics(
               label: '每日热量缺口柱状图，近 $rangeDays 天',
@@ -50,13 +56,15 @@ class _DeficitTrendCard extends StatelessWidget {
                   painter: _DeficitBarPainter(
                     values: [
                       for (final summary in summaries)
-                        summary.intake > 0 ? summary.deficit : null,
+                        summary.isLogged ? summary.deficit : null,
                     ],
+                    plannedDeficit: plannedDeficit,
                     positive: t.accent,
                     negative: t.warning,
                     zero: t.track,
                     missing: t.divider,
                     baseline: t.divider,
+                    planned: t.textSecondary,
                     barWidth: t.space.sm,
                     radius: t.radii.dot,
                   ),
@@ -81,7 +89,8 @@ class _DeficitTrendCard extends StatelessWidget {
             Text(
               deficit == null
                   ? '暂无平均缺口'
-                  : '${logged.length} 天有记录 · 日均缺口 ${formatSigned(deficit)} kcal',
+                  : '${logged.length} 天有记录 · 日均实际缺口 ${formatSigned(deficit)} kcal'
+                        '${hasPlan ? ' · 计划 ${plannedDeficit.round()}' : ''}',
               style: t.text.caption.copyWith(
                 color: deficit == null
                     ? t.textSecondary
@@ -95,8 +104,13 @@ class _DeficitTrendCard extends StatelessWidget {
               spacing: t.space.lg,
               runSpacing: t.space.xs,
               children: [
-                _LegendDot(color: t.accent, label: '缺口'),
-                _LegendDot(color: t.warning, label: '超出'),
+                _LegendDot(color: t.accent, label: '实际缺口'),
+                _LegendDot(color: t.warning, label: '摄入超出'),
+                if (hasPlan)
+                  _LegendDot(
+                    color: t.textSecondary,
+                    label: '计划 ${plannedDeficit.round()}',
+                  ),
                 _LegendDot(color: t.divider, label: '未记录'),
               ],
             ),
@@ -142,21 +156,25 @@ class _DeficitPlaceholder extends StatelessWidget {
 class _DeficitBarPainter extends CustomPainter {
   const _DeficitBarPainter({
     required this.values,
+    required this.plannedDeficit,
     required this.positive,
     required this.negative,
     required this.zero,
     required this.missing,
     required this.baseline,
+    required this.planned,
     required this.barWidth,
     required this.radius,
   });
 
   final List<double?> values;
+  final double plannedDeficit;
   final Color positive;
   final Color negative;
   final Color zero;
   final Color missing;
   final Color baseline;
+  final Color planned;
   final double barWidth;
   final double radius;
 
@@ -173,6 +191,9 @@ class _DeficitBarPainter extends CustomPainter {
     var maxAbs = 200.0;
     for (final value in values) {
       if (value != null) maxAbs = math.max(maxAbs, value.abs());
+    }
+    if (plannedDeficit > 0) {
+      maxAbs = math.max(maxAbs, plannedDeficit);
     }
 
     final slot = size.width / values.length;
@@ -201,6 +222,29 @@ class _DeficitBarPainter extends CustomPainter {
         Paint()..color = value > 0 ? positive : negative,
       );
     }
+
+    if (plannedDeficit > 0) {
+      final ratio = plannedDeficit / maxAbs;
+      final y = (mid - maxBar * ratio).clamp(1.0, size.height - 1);
+      _drawDashedLine(canvas, size.width, y);
+    }
+  }
+
+  void _drawDashedLine(Canvas canvas, double width, double y) {
+    final paint = Paint()
+      ..color = planned
+      ..strokeWidth = 1;
+    const dash = 4.0;
+    const gap = 4.0;
+    var x = 0.0;
+    while (x < width) {
+      canvas.drawLine(
+        Offset(x, y),
+        Offset(math.min(x + dash, width), y),
+        paint,
+      );
+      x += dash + gap;
+    }
   }
 
   void _drawStub(
@@ -221,11 +265,13 @@ class _DeficitBarPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _DeficitBarPainter old) =>
       old.values != values ||
+      old.plannedDeficit != plannedDeficit ||
       old.positive != positive ||
       old.negative != negative ||
       old.zero != zero ||
       old.missing != missing ||
       old.baseline != baseline ||
+      old.planned != planned ||
       old.barWidth != barWidth ||
       old.radius != radius;
 }
