@@ -273,8 +273,10 @@ class TrendAdviceService {
     if (change.abs() < 0.05) return '体重基本持平';
     final direction = change < 0 ? '下降' : '上升';
     final weekly = summary.weightChangePerWeekKg ?? 0;
-    return '体重$direction ${change.abs().toStringAsFixed(1)} kg'
-        '（约 ${weekly.toStringAsFixed(1)} kg/周）';
+    final weeklyText = weekly.abs() < 0.05
+        ? ''
+        : '（约 ${weekly.toStringAsFixed(1)} kg/周）';
+    return '体重$direction ${change.abs().toStringAsFixed(1)} kg$weeklyText';
   }
 
   static List<String> _suggestions(TrendSummary summary) {
