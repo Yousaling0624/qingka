@@ -158,3 +158,192 @@ class _LegendDot extends StatelessWidget {
     );
   }
 }
+
+class _TrendAdviceCard extends ConsumerWidget {
+  const _TrendAdviceCard({required this.rangeDays});
+
+  final int rangeDays;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = context.tokens;
+    final state = ref.watch(trendAdviceProvider(rangeDays));
+    final advice = state.advice;
+    final fromAi = advice.fromAi;
+
+    return BentoCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: AppMetrics.iconTileSize,
+                height: AppMetrics.iconTileSize,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: t.accentSoft,
+                  borderRadius: BorderRadius.circular(t.radii.iconTile),
+                ),
+                child: Icon(
+                  Icons.auto_awesome_rounded,
+                  size: AppMetrics.iconGlyphSize,
+                  color: t.accentStrong,
+                ),
+              ),
+              SizedBox(width: t.space.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('AI 建议', style: t.text.cardTitle),
+                    SizedBox(height: t.space.xxxs),
+                    Text('基于近 $rangeDays 天的记录', style: t.text.caption),
+                  ],
+                ),
+              ),
+              AppTag(
+                label: fromAi ? 'AI 生成' : '本地建议',
+                foreground: fromAi ? t.accentStrong : t.textSecondary,
+                background: fromAi ? t.accentSoft : t.cardMuted,
+              ),
+              SizedBox(width: t.space.xxs),
+              if (state.loading)
+                SizedBox(
+                  width: 30,
+                  height: 30,
+                  child: Padding(
+                    padding: EdgeInsets.all(t.space.xs),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: t.accentStrong,
+                    ),
+                  ),
+                )
+              else
+                AppIconButton(
+                  icon: Icons.refresh_rounded,
+                  tooltip: '重新生成建议',
+                  size: 30,
+                  iconSize: 17,
+                  color: t.textSecondary,
+                  onTap: () => ref
+                      .read(trendAdviceProvider(rangeDays).notifier)
+                      .refresh(),
+                ),
+            ],
+          ),
+          SizedBox(height: t.space.md),
+          _AdviceSection(
+            icon: Icons.favorite_rounded,
+            color: t.accentStrong,
+            label: '鼓励',
+            text: advice.encouragement,
+          ),
+          SizedBox(height: t.space.md),
+          _AdviceSection(
+            icon: Icons.visibility_rounded,
+            color: t.protein,
+            label: '观察',
+            text: advice.observation,
+          ),
+          SizedBox(height: t.space.md),
+          Row(
+            children: [
+              Icon(Icons.tune_rounded, size: 16, color: t.carbs),
+              SizedBox(width: t.space.xxs),
+              Text('调整建议', style: t.text.captionStrong),
+            ],
+          ),
+          SizedBox(height: t.space.xs),
+          for (final suggestion in advice.suggestions)
+            Padding(
+              padding: EdgeInsets.only(bottom: t.space.xs),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    margin: EdgeInsets.only(top: t.space.xs),
+                    width: t.space.xs,
+                    height: t.space.xs,
+                    decoration: BoxDecoration(
+                      color: t.accent,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  SizedBox(width: t.space.sm),
+                  Expanded(
+                    child: Text(
+                      suggestion,
+                      style: t.text.body.copyWith(height: 1.45),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (state.error != null) ...[
+            SizedBox(height: t.space.xs),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  size: 16,
+                  color: t.warningStrong,
+                ),
+                SizedBox(width: t.space.xxs),
+                Expanded(
+                  child: Text(
+                    state.error!,
+                    style: t.text.caption.copyWith(color: t.warningStrong),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          SizedBox(height: t.space.md),
+          PillButton(
+            label: '去调整计划',
+            icon: Icons.tune_rounded,
+            style: PillButtonStyle.secondary,
+            expand: true,
+            onPressed: () => context.push('/settings/targets'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AdviceSection extends StatelessWidget {
+  const _AdviceSection({
+    required this.icon,
+    required this.color,
+    required this.label,
+    required this.text,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String label;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 16, color: color),
+            SizedBox(width: t.space.xxs),
+            Text(label, style: t.text.captionStrong),
+          ],
+        ),
+        SizedBox(height: t.space.xxs),
+        Text(text, style: t.text.body.copyWith(height: 1.45)),
+      ],
+    );
+  }
+}
