@@ -30,12 +30,15 @@ class LogScreen extends ConsumerWidget {
     final entries =
         ref.watch(todayEntriesProvider).value ?? const <MealEntry>[];
     final totals = ref.watch(dayTotalsProvider);
-    final targets = ref.watch(macroTargetsProvider);
+    // Use the same budget as the home card (expenditure - planned deficit)
+    // instead of the stored Targets row, which is only a stale snapshot.
+    final budget = ref.watch(dailyEnergyBudgetProvider);
     final isToday = isSameDay(selectedDay, DateTime.now());
-    final remaining = (targets?.calories ?? 0) - totals.calories;
-    final progress = targets == null || targets.calories <= 0
+    final targetCalories = budget?.calorieBudget.round();
+    final remaining = budget?.remainingCalories ?? -totals.calories;
+    final progress = budget == null || budget.calorieBudget <= 0
         ? 0.0
-        : totals.calories / targets.calories;
+        : totals.calories / budget.calorieBudget;
     final accent = remaining >= 0 ? t.accent : t.warning;
 
     return AppPageScaffold(
@@ -59,7 +62,7 @@ class LogScreen extends ConsumerWidget {
         SizedBox(height: t.space.md),
         _SummaryCard(
           intake: totals.calories,
-          targetCalories: targets?.calories,
+          targetCalories: targetCalories,
           remaining: remaining,
           progress: progress,
           accent: accent,

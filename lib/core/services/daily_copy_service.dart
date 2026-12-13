@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../models/models.dart';
+import '../utils/dates.dart';
 import 'ai_service.dart';
 
 /// Aggregated, privacy-safe context for the home daily copy.
@@ -35,6 +36,20 @@ class DailyCopyService {
 
   static const _maxGreetingRunes = 14;
   static const _maxTipRunes = 36;
+
+  /// Cache key for the AI copy.
+  ///
+  /// The copy is only reused while every input that shapes it is unchanged:
+  /// the calendar day, the time-of-day greeting, and the logged intake. A new
+  /// meal therefore invalidates yesterday's "今天还没记录" tip and triggers one
+  /// fresh request, while rebuilds with identical data stay on the cache.
+  static String signature(DailyCopyContext context) => [
+    dateKey(context.now),
+    _periodLabel(context.now.hour),
+    context.entryCount,
+    context.remainingCalories.round(),
+    context.remainingProteinG.round(),
+  ].join('|');
 
   /// Deterministic copy shown immediately, even with AI enabled.
   static DailyCopy fallback(DailyCopyContext context) {
