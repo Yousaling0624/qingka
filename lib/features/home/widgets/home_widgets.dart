@@ -117,6 +117,8 @@ class _EnergyCard extends StatelessWidget {
     final hasTarget = targetCalories > 0;
     final over = hasTarget && remaining < 0;
 
+    // Calories already show their target in the header; the gram rings also
+    // get the inline recommendation so the macro goals are visible at a glance.
     final rings = [
       RingDatum(
         label: '热量',
@@ -131,6 +133,7 @@ class _EnergyCard extends StatelessWidget {
         target: targets?.proteinG ?? 0,
         color: t.protein,
         unit: 'g',
+        showTarget: true,
       ),
       RingDatum(
         label: '碳水',
@@ -138,6 +141,7 @@ class _EnergyCard extends StatelessWidget {
         target: targets?.carbsG ?? 0,
         color: t.carbs,
         unit: 'g',
+        showTarget: true,
       ),
       RingDatum(
         label: '脂肪',
@@ -145,6 +149,7 @@ class _EnergyCard extends StatelessWidget {
         target: targets?.fatG ?? 0,
         color: t.fat,
         unit: 'g',
+        showTarget: true,
       ),
     ];
 

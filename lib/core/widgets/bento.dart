@@ -219,6 +219,7 @@ class RingDatum {
     required this.color,
     this.unit = '',
     this.fractionDigits = 0,
+    this.showTarget = false,
   });
 
   final String label;
@@ -228,12 +229,22 @@ class RingDatum {
   final String unit;
   final int fractionDigits;
 
+  /// Appends the daily recommendation after the intake, e.g. `163g/160g`.
+  final bool showTarget;
+
   double get progress =>
       target <= 0 ? 0 : (value / target).clamp(0.0, 1.0).toDouble();
+
+  bool get isOver => target > 0 && value > target;
+
+  /// Portion of a full turn that represents the amount above [target].
+  double get excess =>
+      isOver ? ((value - target) / target).clamp(0.0, 1.0).toDouble() : 0.0;
 }
 
 /// 2x2 ring grid for calories, protein, carbs and fat. Each ring has a neutral
-/// track and a round data-coloured arc that grows in over 600ms.
+/// track and a round data-coloured arc that grows in over 600ms. Intake above
+/// target overlays a red arc for the excess portion.
 class RingGroup extends StatelessWidget {
   const RingGroup({
     super.key,
@@ -280,10 +291,20 @@ class _RingCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final over = datum.isOver;
+    final intakeColor = over ? t.excess : t.textPrimary;
+    final targetLabel = datum.showTarget && datum.target > 0
+        ? '/${datum.target.round()}${datum.unit}'
+        : null;
+    final semanticsLabel =
+        '${datum.label} 今日 ${datum.value.round()}${datum.unit}'
+        '${targetLabel == null ? '' : '，每日推荐 ${datum.target.round()}${datum.unit}'}'
+        '${over ? '，已超出 ${(datum.value - datum.target).round()}${datum.unit}' : ''}';
+
     return Row(
       children: [
-        _AnimatedRing(progress: datum.progress, color: datum.color),
-        SizedBox(width: t.space.md),
+        _AnimatedRing(datum: datum, excessColor: t.excess),
+        SizedBox(width: t.space.xs),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -296,23 +317,27 @@ class _RingCell extends StatelessWidget {
                 style: t.text.caption,
               ),
               SizedBox(height: t.space.xxxs),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.end,
                 children: [
-                  Flexible(
-                    child: AnimatedNumber(
-                      value: datum.value,
-                      fractionDigits: datum.fractionDigits,
-                      style: t.text.numberSmall,
-                      semanticsLabel:
-                          '${datum.label} ${datum.value.round()}${datum.unit}',
-                    ),
+                  AnimatedNumber(
+                    value: datum.value,
+                    fractionDigits: datum.fractionDigits,
+                    style: t.text.numberSmall.copyWith(color: intakeColor),
+                    semanticsLabel: semanticsLabel,
                   ),
-                  if (datum.unit.isNotEmpty) ...[
-                    SizedBox(width: t.space.xxs),
-                    Text(datum.unit, style: t.text.caption),
-                  ],
+                  if (datum.unit.isNotEmpty)
+                    Text(
+                      datum.unit,
+                      style: t.text.nav.copyWith(color: intakeColor),
+                    ),
+                  if (targetLabel != null)
+                    ExcludeSemantics(
+                      child: Text(
+                        targetLabel,
+                        style: t.text.nav.copyWith(color: t.textSecondary),
+                      ),
+                    ),
                 ],
               ),
             ],
@@ -324,30 +349,42 @@ class _RingCell extends StatelessWidget {
 }
 
 class _AnimatedRing extends StatelessWidget {
-  const _AnimatedRing({required this.progress, required this.color});
+  const _AnimatedRing({required this.datum, required this.excessColor});
 
-  final double progress;
-  final Color color;
+  final RingDatum datum;
+  final Color excessColor;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: progress),
+      tween: Tween(begin: 0, end: datum.value),
       duration: AppMotion.duration(context, AppMotion.ring),
       curve: AppMotion.easeOutCubic,
-      builder: (context, value, _) => SizedBox(
-        width: AppMetrics.ringDiameter,
-        height: AppMetrics.ringDiameter,
-        child: CustomPaint(
-          painter: _RingPainter(
-            progress: value,
-            color: color,
-            track: t.track,
-            stroke: AppMetrics.ringStroke,
+      builder: (context, value, _) {
+        final progress = datum.target <= 0
+            ? 0.0
+            : (value / datum.target).clamp(0.0, 1.0).toDouble();
+        final excess = datum.target <= 0
+            ? 0.0
+            : ((value - datum.target) / datum.target)
+                  .clamp(0.0, 1.0)
+                  .toDouble();
+        return SizedBox(
+          width: AppMetrics.ringDiameter,
+          height: AppMetrics.ringDiameter,
+          child: CustomPaint(
+            painter: _RingPainter(
+              progress: progress,
+              excess: excess,
+              color: datum.color,
+              excessColor: excessColor,
+              track: t.track,
+              stroke: AppMetrics.ringStroke,
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -355,13 +392,17 @@ class _AnimatedRing extends StatelessWidget {
 class _RingPainter extends CustomPainter {
   const _RingPainter({
     required this.progress,
+    required this.excess,
     required this.color,
+    required this.excessColor,
     required this.track,
     required this.stroke,
   });
 
   final double progress;
+  final double excess;
   final Color color;
+  final Color excessColor;
   final Color track;
   final double stroke;
 
@@ -374,21 +415,29 @@ class _RingPainter extends CustomPainter {
       ..strokeWidth = stroke
       ..strokeCap = StrokeCap.round;
     canvas.drawCircle(center, radius, paint..color = track);
+    final rect = Rect.fromCircle(center: center, radius: radius);
     final sweep = 2 * math.pi * progress.clamp(0.0, 1.0);
-    if (sweep <= 0) return;
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      -math.pi / 2,
-      sweep,
-      false,
-      paint..color = color,
-    );
+    if (sweep > 0) {
+      canvas.drawArc(rect, -math.pi / 2, sweep, false, paint..color = color);
+    }
+    final overSweep = 2 * math.pi * excess.clamp(0.0, 1.0);
+    if (overSweep > 0) {
+      canvas.drawArc(
+        rect,
+        -math.pi / 2,
+        overSweep,
+        false,
+        paint..color = excessColor,
+      );
+    }
   }
 
   @override
   bool shouldRepaint(covariant _RingPainter old) =>
       old.progress != progress ||
+      old.excess != excess ||
       old.color != color ||
+      old.excessColor != excessColor ||
       old.track != track ||
       old.stroke != stroke;
 }

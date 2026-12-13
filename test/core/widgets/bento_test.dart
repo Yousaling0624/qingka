@@ -120,6 +120,45 @@ void main() {
     expect(find.text('1200'), findsOneWidget);
   });
 
+  testWidgets('ring group annotates targets and reddens excess intake', (
+    tester,
+  ) async {
+    final t = AppTheme.light().extension<AppTokens>()!;
+    await tester.pumpWidget(
+      _host(
+        RingGroup(
+          rings: [
+            RingDatum(
+              label: '碳水',
+              value: 163,
+              target: 160,
+              unit: 'g',
+              color: t.carbs,
+              showTarget: true,
+            ),
+            RingDatum(
+              label: '蛋白质',
+              value: 60,
+              target: 90,
+              unit: 'g',
+              color: t.protein,
+              showTarget: true,
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('/160g'), findsOneWidget);
+    expect(find.text('/90g'), findsOneWidget);
+    final overValue = tester.widget<Text>(find.text('163'));
+    expect(overValue.style!.color, t.excess);
+    final normalValue = tester.widget<Text>(find.text('60'));
+    expect(normalValue.style!.color, t.textPrimary);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('mini bar chart accepts labels', (tester) async {
     await tester.pumpWidget(
       _host(

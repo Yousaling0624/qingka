@@ -29,6 +29,14 @@ void main() {
       expect(tokens.warning, const Color(0xFFE8845C));
     });
 
+    test('excess is a red with AA contrast on the card', () {
+      expect(tokens.excess, isNot(tokens.warningStrong));
+      expect(
+        AccentPalette.contrastRatio(tokens.excess, tokens.card),
+        greaterThanOrEqualTo(4.5),
+      );
+    });
+
     test('card and spacing metrics follow the visual spec', () {
       expect(tokens.radii.card, 24);
       expect(tokens.radii.nested, 16);
@@ -134,6 +142,13 @@ void main() {
       expect(tokens.textPrimary, const Color(0xFFF5F5F7));
       expect(tokens.textSecondary, const Color(0xFF949499));
       expect(tokens.textTertiary, const Color(0xFF5C5C61));
+    });
+
+    test('excess keeps AA contrast on the dark card', () {
+      expect(
+        AccentPalette.contrastRatio(tokens.excess, tokens.card),
+        greaterThanOrEqualTo(4.5),
+      );
     });
 
     test('lifts data colors by about 8% lightness', () {

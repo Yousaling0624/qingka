@@ -89,6 +89,12 @@ void main() {
     expect(find.text('蛋白质'), findsOneWidget);
     expect(find.text('碳水'), findsOneWidget);
     expect(find.text('脂肪'), findsOneWidget);
+    // The gram rings annotate the daily recommendation after the intake.
+    expect(find.text('/120g'), findsOneWidget);
+    expect(find.text('/195g'), findsOneWidget);
+    expect(find.text('/60g'), findsOneWidget);
+    // Calories keep their target in the header instead of the ring.
+    expect(find.text('/1800kcal'), findsNothing);
 
     // Demo health is a single quiet line instead of a banner.
     expect(find.text('演示健康数据 · 可在「我的」中关闭'), findsOneWidget);
