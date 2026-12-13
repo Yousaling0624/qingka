@@ -147,6 +147,24 @@ void main() {
           carbsG: 35,
           sodiumMg: 3,
         ),
+        RecommendedItem(
+          food: makeFood(id: 'food-3', name: '西兰花', category: '蔬菜'),
+          grams: 150,
+          calories: 51,
+          proteinG: 4.2,
+          fatG: 0.6,
+          carbsG: 10,
+          sodiumMg: 50,
+        ),
+        RecommendedItem(
+          food: makeFood(id: 'food-4', name: '橄榄油', category: '油脂'),
+          grams: 10,
+          calories: 90,
+          proteinG: 0,
+          fatG: 10,
+          carbsG: 0,
+          sodiumMg: 0,
+        ),
       ],
       calories: 368,
       proteinG: 41,
@@ -209,6 +227,11 @@ void main() {
 
     expect(find.text('鸡胸肉'), findsWidgets);
     expect(find.text('糙米饭'), findsWidgets);
+    expect(find.text('西兰花'), findsWidgets);
+    expect(find.text('橄榄油'), findsWidgets);
+    // Every ingredient is laid out; nothing is hidden behind a count hint.
+    expect(find.textContaining('种食材'), findsNothing);
+    expect(tester.takeException(), isNull);
     expect(find.text('记入午餐'), findsWidgets);
     expect(find.text('其他'), findsWidgets);
     expect(find.text('1/2'), findsNothing);

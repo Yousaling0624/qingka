@@ -32,7 +32,8 @@ class AppPageScaffold extends StatefulWidget {
   final Widget? titleSuffix;
   final String? subtitle;
 
-  /// Optional second subtitle line (13sp, single line) used by the home tip.
+  /// Optional second subtitle line (13sp, wraps to two lines) used by the home
+  /// tip.
   final String? subtitleSecondary;
 
   /// Trailing controls shown next to the large title and in the collapsed bar.
@@ -207,7 +208,7 @@ class _LargeTitle extends StatelessWidget {
                       child: Text(
                         title,
                         key: const Key('page-large-title'),
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: t.text.pageTitle,
                       ),
@@ -236,7 +237,7 @@ class _LargeTitle extends StatelessWidget {
                 Text(
                   subtitleSecondary!,
                   key: const Key('page-secondary-subtitle'),
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: t.text.caption.copyWith(fontSize: AppFontSizes.s13),
                 ),
