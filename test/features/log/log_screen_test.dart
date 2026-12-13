@@ -14,12 +14,12 @@ import '../../support/fixtures.dart';
 
 final _selectedDay = DateTime(2026, 1, 15);
 
-const _targets = MacroTargets(
-  calories: 1800,
-  proteinG: 120,
-  fatG: 60,
-  carbsG: 195,
-  sodiumMg: 2000,
+const _budget = DailyEnergyBudget(
+  bmr: 1900,
+  activeCalories: 400,
+  plannedDeficit: 500,
+  intake: 0,
+  sex: 'male',
 );
 
 class _FixedSelectedDayNotifier extends SelectedDayNotifier {
@@ -33,7 +33,7 @@ class _FixedSelectedDayNotifier extends SelectedDayNotifier {
 
 List<Override> _overrides({
   List<MealEntry> entries = const <MealEntry>[],
-  MacroTargets? targets = _targets,
+  DailyEnergyBudget? budget = _budget,
   DateTime? selectedDay,
 }) {
   return [
@@ -41,7 +41,7 @@ List<Override> _overrides({
       () => _FixedSelectedDayNotifier(selectedDay ?? _selectedDay),
     ),
     todayEntriesProvider.overrideWith((ref) => Stream.value(entries)),
-    macroTargetsProvider.overrideWithValue(targets),
+    dailyEnergyBudgetProvider.overrideWithValue(budget),
   ];
 }
 
@@ -101,13 +101,44 @@ void main() {
     expect(find.textContaining('1800'), findsNWidgets(2));
   });
 
-  testWidgets('log summary shows 暂无 when no targets are set', (tester) async {
+  testWidgets('log summary shows 暂无 when no budget is available', (
+    tester,
+  ) async {
     _useTallViewport(tester);
 
-    await tester.pumpWidget(_app(overrides: _overrides(targets: null)));
+    await tester.pumpWidget(_app(overrides: _overrides(budget: null)));
     await tester.pumpAndSettle();
 
     expect(find.text('暂无'), findsNWidgets(2));
+  });
+
+  testWidgets('log summary uses the planned intake budget, not BMR', (
+    tester,
+  ) async {
+    _useTallViewport(tester);
+
+    await tester.pumpWidget(
+      _app(
+        overrides: _overrides(
+          entries: [
+            makeMealEntry(calories: 1456, proteinG: 68, fatG: 62, carbsG: 163),
+          ],
+          budget: const DailyEnergyBudget(
+            bmr: 2049,
+            activeCalories: 0,
+            plannedDeficit: 549,
+            intake: 1456,
+            sex: 'male',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 2049 BMR - 549 planned deficit = 1500 kcal budget; 1500 - 1456 = 44.
+    expect(find.text('1500'), findsOneWidget);
+    expect(find.text('44'), findsOneWidget);
+    expect(find.text('2049'), findsNothing);
   });
 
   testWidgets('horizontal flick over meal cards moves one day forward', (

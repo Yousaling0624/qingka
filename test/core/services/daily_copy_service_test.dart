@@ -8,6 +8,7 @@ void main() {
     DateTime? now,
     double remainingCalories = 400,
     double remainingProteinG = 20,
+    int entryCount = 4,
   }) => DailyCopyContext(
     now: now ?? DateTime(2026, 1, 15, 12),
     usageDays: 10,
@@ -15,7 +16,7 @@ void main() {
     remainingProteinG: remainingProteinG,
     fastingLabel: '进食窗口',
     weightChange7d: -0.5,
-    entryCount: 4,
+    entryCount: entryCount,
   );
 
   String payload(String greeting, String tip) =>
@@ -67,6 +68,35 @@ void main() {
 
     expect(copy.tip, '按自己的节奏记录，今天也在稳步前进。');
     expect(copy.fromAi, isFalse);
+  });
+
+  test('cache signature is stable for identical data', () {
+    expect(
+      DailyCopyService.signature(context()),
+      DailyCopyService.signature(context()),
+    );
+  });
+
+  test('cache signature changes when the day, period or intake changes', () {
+    final base = DailyCopyService.signature(context());
+
+    expect(
+      DailyCopyService.signature(context(now: DateTime(2026, 1, 16, 12))),
+      isNot(base),
+    );
+    expect(
+      DailyCopyService.signature(context(now: DateTime(2026, 1, 15, 15))),
+      isNot(base),
+    );
+    expect(DailyCopyService.signature(context(entryCount: 0)), isNot(base));
+    expect(
+      DailyCopyService.signature(context(remainingCalories: 250)),
+      isNot(base),
+    );
+    expect(
+      DailyCopyService.signature(context(remainingProteinG: 12)),
+      isNot(base),
+    );
   });
 
   test('parses valid daily copy, including fenced JSON', () {

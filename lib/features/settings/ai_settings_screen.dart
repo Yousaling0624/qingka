@@ -167,7 +167,8 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
       final db = ref.read(databaseProvider);
       await ref.read(aiServiceProvider).saveConfig(config, db);
       await db.setSetting(SettingsKeys.aiCopyDate, '');
-      await db.setSetting(SettingsKeys.aiCopyAttemptDate, '');
+      await db.setSetting(SettingsKeys.aiCopySignature, '');
+      await db.setSetting(SettingsKeys.aiCopyAttemptSignature, '');
       await db.setSetting(SettingsKeys.aiCopyGreeting, '');
       await db.setSetting(SettingsKeys.aiCopyTip, '');
       ref.invalidate(aiConfigProvider);
