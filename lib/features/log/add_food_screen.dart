@@ -23,6 +23,7 @@ const _categories = [
   '水果',
   '豆奶',
   '菜品',
+  '套餐',
   '汤粥',
   '零食',
   '饮品',
@@ -292,7 +293,8 @@ class _FoodRow extends StatelessWidget {
                         ),
                         SizedBox(height: t.space.xxxs),
                         Text(
-                          '${food.category} · ${food.caloriesPer100g.round()} kcal/100g · 蛋白 ${food.proteinPer100g.round()}g',
+                          '${food.category} · ${food.caloriesPer100g.round()} kcal/100g · 蛋白 ${food.proteinPer100g.round()}g'
+                          '${food.source == 'estimate' ? ' · 估算' : ''}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: t.text.caption,
@@ -334,6 +336,7 @@ class _FoodRow extends StatelessWidget {
     '蔬菜' => t.accentStrong,
     '水果' => t.fat,
     '豆奶' => t.protein,
+    '套餐' => t.accent,
     '汤粥' => t.accentStrong,
     _ => t.sodium,
   };
@@ -413,7 +416,8 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
         Text(food.name, style: t.text.section),
         SizedBox(height: t.space.xxxs),
         Text(
-          '${food.category} · 每 100g ${food.caloriesPer100g.round()} kcal',
+          '${food.category} · 每 100g ${food.caloriesPer100g.round()} kcal'
+          '${food.source == 'estimate' ? ' · 估算值' : ''}',
           style: t.text.caption,
         ),
         SizedBox(height: t.space.lg),
