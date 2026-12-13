@@ -35,8 +35,8 @@ class _WeekPagerState extends State<_WeekPager> {
       if (_controller.page?.round() == page) return;
       _controller.animateToPage(
         page,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
+        duration: AppMotion.page,
+        curve: AppMotion.easeOutCubic,
       );
     });
   }
@@ -106,6 +106,7 @@ class _DayCell extends StatelessWidget {
         : isToday
         ? t.accentStrong
         : t.textSecondary;
+    final duration = AppMotion.duration(context, AppMotion.nav);
 
     return Expanded(
       child: PressableScale(
@@ -113,40 +114,48 @@ class _DayCell extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text(
-              _weekday(date),
+            AnimatedDefaultTextStyle(
+              duration: duration,
+              curve: AppMotion.easeOut,
               style: t.text.caption.copyWith(
                 color: selected ? t.accentStrong : t.textSecondary,
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
               ),
+              child: Text(_weekday(date)),
             ),
             SizedBox(height: t.space.xxs),
             FittedBox(
               fit: BoxFit.scaleDown,
-              child: Container(
+              child: AnimatedContainer(
+                duration: duration,
+                curve: AppMotion.easeOut,
                 width: 44,
                 height: 44,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: selected ? t.accentStrong : null,
+                  color: selected ? t.accentStrong : Colors.transparent,
                   shape: BoxShape.circle,
                 ),
-                child: Text(
-                  '${date.day}',
+                child: AnimatedDefaultTextStyle(
+                  duration: duration,
+                  curve: AppMotion.easeOut,
                   style: t.text.number.copyWith(
                     color: numberColor,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                   ),
+                  child: Text('${date.day}'),
                 ),
               ),
             ),
             SizedBox(height: t.space.xxs),
-            Container(
+            AnimatedContainer(
+              duration: duration,
+              curve: AppMotion.easeOut,
               width: 4,
               height: 4,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: isToday ? t.accentStrong : null,
+                color: isToday ? t.accentStrong : Colors.transparent,
               ),
             ),
           ],
@@ -263,22 +272,28 @@ class _MealGroup extends StatelessWidget {
       borderRadius: BorderRadius.circular(t.radii.card),
       child: BentoCard(
         padding: EdgeInsets.zero,
-        child: Column(
-          children: [
-            for (var i = 0; i < _mealOrder.length; i++) ...[
-              if (i > 0) Container(height: t.space.hairline, color: t.divider),
-              _MealSection(
-                mealType: _mealOrder[i],
-                entries: entries
-                    .where((entry) => entry.mealType == _mealOrder[i])
-                    .toList(),
-                onAdd: () => onAdd(_mealOrder[i]),
-                onEdit: onEdit,
-                onLongPress: onLongPress,
-                onDelete: onDelete,
-              ),
+        child: AnimatedSize(
+          duration: AppMotion.duration(context, AppMotion.page),
+          curve: AppMotion.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: Column(
+            children: [
+              for (var i = 0; i < _mealOrder.length; i++) ...[
+                if (i > 0)
+                  Container(height: t.space.hairline, color: t.divider),
+                _MealSection(
+                  mealType: _mealOrder[i],
+                  entries: entries
+                      .where((entry) => entry.mealType == _mealOrder[i])
+                      .toList(),
+                  onAdd: () => onAdd(_mealOrder[i]),
+                  onEdit: onEdit,
+                  onLongPress: onLongPress,
+                  onDelete: onDelete,
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

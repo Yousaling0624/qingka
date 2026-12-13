@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../theme/app_motion.dart';
 import '../theme/app_tokens.dart';
 
 /// Solid content surface. No border, no backdrop blur.
@@ -125,8 +126,8 @@ class _PressableScaleState extends State<PressableScale> {
       onLongPress: widget.onLongPress == null ? null : _handleLongPress,
       child: AnimatedScale(
         scale: _pressed ? widget.scale : 1,
-        duration: const Duration(milliseconds: 150),
-        curve: Curves.easeOutCubic,
+        duration: AppMotion.duration(context, AppMotion.press),
+        curve: AppMotion.easeOutCubic,
         child: widget.child,
       ),
     );

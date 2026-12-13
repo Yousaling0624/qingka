@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../widgets/app_card.dart';
+import 'app_motion.dart';
 import 'app_tokens.dart';
 
 /// When true, glass surfaces stop blurring the backdrop. This keeps the
@@ -93,8 +94,8 @@ class GlassPill extends StatelessWidget {
     return PressableScale(
       onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOut,
+        duration: AppMotion.duration(context, AppMotion.nav),
+        curve: AppMotion.easeOut,
         padding: EdgeInsets.symmetric(
           horizontal: t.space.md,
           vertical: t.space.xs + 1,

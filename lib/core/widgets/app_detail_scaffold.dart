@@ -278,24 +278,30 @@ class _DetailTopBar extends StatelessWidget {
                   ),
                 ),
               ),
-              if (visible)
-                Center(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: actions.isEmpty
-                          ? t.space.xxl + t.space.lg
-                          : t.space.page + t.space.xxl + t.space.sm,
-                    ),
-                    child: Text(
-                      title,
-                      key: const Key('detail-collapsed-title'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: t.text.barTitle,
-                    ),
-                  ),
-                ),
+              AnimatedSwitcher(
+                duration: AppMotion.duration(context, AppMotion.chip),
+                switchInCurve: AppMotion.easeOut,
+                switchOutCurve: AppMotion.easeOut,
+                child: visible
+                    ? Center(
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: actions.isEmpty
+                                ? t.space.xxl + t.space.lg
+                                : t.space.page + t.space.xxl + t.space.sm,
+                          ),
+                          child: Text(
+                            title,
+                            key: const Key('detail-collapsed-title'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: t.text.barTitle,
+                          ),
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
               if (actions.isNotEmpty)
                 Positioned(
                   right: t.space.xxs,

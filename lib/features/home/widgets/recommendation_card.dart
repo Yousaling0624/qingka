@@ -99,7 +99,13 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
                   ? null
                   : () {
                       ref.read(recommendationSeedProvider.notifier).shuffle();
-                      if (_controller.hasClients) _controller.jumpToPage(0);
+                      if (_controller.hasClients) {
+                        _controller.animateToPage(
+                          0,
+                          duration: AppMotion.duration(context, AppMotion.nav),
+                          curve: AppMotion.easeOutCubic,
+                        );
+                      }
                       setState(() => _page = 0);
                     },
             ),

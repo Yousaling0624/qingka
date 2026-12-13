@@ -110,11 +110,11 @@ class _AppPageScaffoldState extends State<AppPageScaffold> {
     final t = context.tokens;
     final horizontal = widget.horizontalPadding ? t.space.page : 0.0;
     final topInset = media.padding.top + AppMetrics.largeTitleTopInset;
-    final bottomInset =
-        AppMetrics.bottomNavHeight +
-        AppMetrics.bottomNavBottomGap +
-        AppMetrics.pageBottomGap +
-        media.padding.bottom;
+    // The shell uses `extendBody: true`, so MediaQuery already reserves the
+    // full floating navigation height (capsule + gap + safe area) as bottom
+    // padding. Adding the navigation metrics again here would leave a large
+    // dead zone under the last card.
+    final bottomInset = media.padding.bottom + AppMetrics.pageBottomGap;
 
     final content = <Widget>[
       _LargeTitle(

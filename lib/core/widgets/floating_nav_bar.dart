@@ -207,9 +207,10 @@ class _CameraSlot extends StatelessWidget {
     return Semantics(
       button: true,
       label: '拍照记录，长按查看更多方式',
-      child: GestureDetector(
+      child: PressableScale(
         onTap: onTap,
         onLongPress: onLongPress,
+        scale: 0.92,
         child: SizedBox(
           width: AppMetrics.bottomNavCameraSize + AppSpacing.s16,
           height: AppMetrics.bottomNavBarHeight,

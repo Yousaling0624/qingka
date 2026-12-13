@@ -29,17 +29,37 @@ abstract final class AppMotion {
   static Duration duration(BuildContext context, Duration duration) =>
       reduce(context) ? Duration.zero : duration;
 
-  /// Platform-appropriate scroll physics for full-page scroll views.
-  static ScrollPhysics scrollPhysics(BuildContext context) {
-    final platform = Theme.of(context).platform;
-    final bouncing =
-        platform == TargetPlatform.iOS || platform == TargetPlatform.macOS;
-    return bouncing
-        ? const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics())
-        : const ClampingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
-  }
+  /// Elastic scroll physics used by full-page scroll views.
+  ///
+  /// The app intentionally uses the iOS-style rebound on Android too: the
+  /// floating glass navigation and rounded cards read better with a spring
+  /// than with the Android stretch effect.
+  static ScrollPhysics scrollPhysics(BuildContext context) =>
+      const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
 
   static void selectionHaptic() => HapticFeedback.selectionClick();
 
   static void successHaptic() => HapticFeedback.lightImpact();
+}
+
+/// App-wide scroll behaviour.
+///
+/// Scrollables that do not specify their own physics get
+/// [AppMotion.scrollPhysics] through [getScrollPhysics]. The Material
+/// glow/stretch indicator is removed so the elastic rebound is the only
+/// overscroll feedback. PageView carousels keep their page-snapping physics
+/// and clamp at the ends.
+class AppScrollBehavior extends MaterialScrollBehavior {
+  const AppScrollBehavior();
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) =>
+      AppMotion.scrollPhysics(context);
+
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) => child;
 }

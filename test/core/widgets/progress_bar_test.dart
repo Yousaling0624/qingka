@@ -19,6 +19,7 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
 
     final boxes = find.descendant(
       of: find.byType(ProgressBar),
@@ -43,6 +44,7 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
 
     final fill = find
         .descendant(

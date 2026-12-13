@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/accent_palette.dart';
+import '../theme/app_motion.dart';
 import '../theme/app_tokens.dart';
 import '../theme/glass.dart';
 import 'app_card.dart';
@@ -8,21 +9,19 @@ import 'macro_bar.dart';
 
 export 'empty_state.dart';
 
-/// Bottom inset for scrollable root tabs. Keeps content clear of the floating
-/// navigation (64dp), its 8dp gap, the system safe area and a 24dp breathing
-/// gap. Top padding clears the status bar for screens not using
-/// `AppPageScaffold`.
+/// Bottom inset for scrollable root tabs inside the shell.
+///
+/// The shell's `extendBody` Scaffold already adds the floating navigation
+/// (capsule + gap + safe area) to [MediaQueryData.padding], so this only adds
+/// the breathing gap above it. Top padding clears the status bar for screens
+/// not using `AppPageScaffold`.
 EdgeInsets pagePaddingFor(BuildContext context) {
-  final safeBottom = MediaQuery.paddingOf(context).bottom;
-  final safeTop = MediaQuery.paddingOf(context).top;
+  final media = MediaQuery.of(context);
   return EdgeInsets.fromLTRB(
     AppSpacing.s16,
-    safeTop + AppSpacing.s8,
+    media.padding.top + AppSpacing.s8,
     AppSpacing.s16,
-    AppMetrics.bottomNavHeight +
-        AppMetrics.bottomNavBottomGap +
-        AppMetrics.pageBottomGap +
-        safeBottom,
+    media.padding.bottom + AppMetrics.pageBottomGap,
   );
 }
 
@@ -83,6 +82,8 @@ class SectionHeader extends StatelessWidget {
 }
 
 /// Simple solid progress bar. The track defaults to the fill color at 12%.
+/// The fill eases to its new width so logging or editing a meal reads as a
+/// change rather than a jump.
 class ProgressBar extends StatelessWidget {
   const ProgressBar({
     super.key,
@@ -108,12 +109,17 @@ class ProgressBar extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             ColoredBox(color: background ?? t.trackOf(color)),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: FractionallySizedBox(
-                widthFactor: value.clamp(0.0, 1.0),
-                heightFactor: 1,
-                child: ColoredBox(color: color),
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: value.clamp(0.0, 1.0).toDouble()),
+              duration: AppMotion.duration(context, AppMotion.ring),
+              curve: AppMotion.easeOutCubic,
+              builder: (context, animated, _) => Align(
+                alignment: Alignment.centerLeft,
+                child: FractionallySizedBox(
+                  widthFactor: animated,
+                  heightFactor: 1,
+                  child: ColoredBox(color: color),
+                ),
               ),
             ),
           ],
