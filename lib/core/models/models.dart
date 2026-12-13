@@ -5,7 +5,8 @@ class SettingsKeys {
   static const aiModel = 'ai.model';
   static const aiEnabled = 'ai.enabled';
   static const aiCopyDate = 'ai.copy.date';
-  static const aiCopyAttemptDate = 'ai.copy.attemptDate';
+  static const aiCopySignature = 'ai.copy.signature';
+  static const aiCopyAttemptSignature = 'ai.copy.attemptSignature';
   static const aiCopyGreeting = 'ai.copy.greeting';
   static const aiCopyTip = 'ai.copy.tip';
   static const trendAdviceCachePrefix = 'ai.trendAdvice.cache.';

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/material.dart' show Color, ThemeMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -410,6 +412,9 @@ final dailyCopyServiceProvider = Provider<DailyCopyService>((ref) {
 /// the first home frame never waits on the network.
 class DailyCopyNotifier extends Notifier<DailyCopy> {
   bool _generating = false;
+  String? _lastKey;
+  DailyCopy? _lastCopy;
+  String? _attemptedSignature;
 
   @override
   DailyCopy build() {
@@ -427,16 +432,31 @@ class DailyCopyNotifier extends Notifier<DailyCopy> {
     ref.watch(todayEntriesProvider);
     ref.watch(weightLogsProvider);
 
+    final context = _context(now);
+    final signature = DailyCopyService.signature(context);
     final cachedGreeting = settings[SettingsKeys.aiCopyGreeting]?.trim() ?? '';
     final cachedTip = settings[SettingsKeys.aiCopyTip]?.trim() ?? '';
     if (settings[SettingsKeys.aiCopyDate] == today &&
+        settings[SettingsKeys.aiCopySignature] == signature &&
         cachedGreeting.isNotEmpty &&
         cachedTip.isNotEmpty) {
-      return DailyCopy(greeting: cachedGreeting, tip: cachedTip, fromAi: true);
+      final copy = DailyCopy(
+        greeting: cachedGreeting,
+        tip: cachedTip,
+        fromAi: true,
+      );
+      _lastKey = signature;
+      _lastCopy = copy;
+      return copy;
     }
-    final fallback = DailyCopyService.fallback(_context(now));
+    // Keep the freshly generated copy while the settings writes land, so the
+    // home header does not flash back to fallback copy.
+    if (_lastKey == signature && _lastCopy != null) return _lastCopy!;
+
+    final fallback = DailyCopyService.fallback(context);
     if (settingsState.hasValue &&
-        settings[SettingsKeys.aiCopyAttemptDate] != today) {
+        _attemptedSignature != signature &&
+        settings[SettingsKeys.aiCopyAttemptSignature] != signature) {
       Future<void>.microtask(_generate);
     }
     return fallback;
@@ -475,10 +495,15 @@ class DailyCopyNotifier extends Notifier<DailyCopy> {
     _generating = true;
     final now = DateTime.now();
     final today = dateKey(now);
+    final context = _context(now);
+    final signature = DailyCopyService.signature(context);
     try {
       final settings = ref.read(settingsProvider).value ?? const {};
-      if (settings[SettingsKeys.aiCopyDate] == today ||
-          settings[SettingsKeys.aiCopyAttemptDate] == today) {
+      if (_lastKey == signature ||
+          _attemptedSignature == signature ||
+          settings[SettingsKeys.aiCopyAttemptSignature] == signature ||
+          (settings[SettingsKeys.aiCopyDate] == today &&
+              settings[SettingsKeys.aiCopySignature] == signature)) {
         return;
       }
       final config = await ref.read(aiConfigProvider.future);
@@ -486,16 +511,37 @@ class DailyCopyNotifier extends Notifier<DailyCopy> {
       final db = ref.read(databaseProvider);
 
       // Mark the attempt before the request so rebuilds during the call cannot
-      // fire a second one; a failed day still falls back without retries.
-      await db.setSetting(SettingsKeys.aiCopyAttemptDate, today);
+      // fire a second one; a failed day still falls back without retries until
+      // the day's data or time period changes.
+      _attemptedSignature = signature;
+      await db.setSetting(SettingsKeys.aiCopyAttemptSignature, signature);
       final copy = await ref
           .read(dailyCopyServiceProvider)
-          .generate(config: config, context: _context(now));
+          .generate(config: config, context: context);
       if (copy == null) return;
+
+      // A meal may have been logged while the request was in flight. Drop the
+      // stale result and let the newer signature request a fresh copy.
+      final currentSignature = DailyCopyService.signature(
+        _context(DateTime.now()),
+      );
+      if (currentSignature != signature) {
+        unawaited(Future<void>.microtask(_generate));
+        return;
+      }
+
       await db.setSetting(SettingsKeys.aiCopyDate, today);
+      await db.setSetting(SettingsKeys.aiCopySignature, signature);
       await db.setSetting(SettingsKeys.aiCopyGreeting, copy.greeting);
       await db.setSetting(SettingsKeys.aiCopyTip, copy.tip);
-      state = DailyCopy(greeting: copy.greeting, tip: copy.tip, fromAi: true);
+      final dailyCopy = DailyCopy(
+        greeting: copy.greeting,
+        tip: copy.tip,
+        fromAi: true,
+      );
+      _lastKey = signature;
+      _lastCopy = dailyCopy;
+      state = dailyCopy;
     } catch (e) {
       debugPrint('daily copy unavailable: $e');
     } finally {
