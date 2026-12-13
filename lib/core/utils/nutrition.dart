@@ -16,7 +16,54 @@ class MacroTargets {
   final int sodiumMg;
 }
 
+/// One day's calorie math, shared by the home card, trends and recommendations.
+///
+/// The "还可吃" number is deliberately based on expenditure
+/// (`bmr + active`) minus the user's planned deficit, not on the stored
+/// `Targets.calories` row: the stored row is a snapshot and can be stale or
+/// clamped, while expenditure and the plan are the numbers the user is
+/// actually eating against today.
+class DailyEnergyBudget {
+  const DailyEnergyBudget({
+    required this.bmr,
+    required this.activeCalories,
+    required this.plannedDeficit,
+    required this.intake,
+    required this.sex,
+  });
+
+  final double bmr;
+  final double activeCalories;
+  final double plannedDeficit;
+  final double intake;
+  final String sex;
+
+  /// Total daily expenditure (BMR + active calories).
+  double get burn => bmr + activeCalories;
+
+  /// Intake budget after the planned deficit and the safety floor.
+  double get calorieBudget => NutritionMath.calorieBudget(
+    tdee: burn,
+    deficit: plannedDeficit,
+    sex: sex,
+  );
+
+  /// Positive means the user can still eat this much; negative means over.
+  double get remainingCalories => calorieBudget - intake;
+
+  bool get isOver => remainingCalories < 0;
+
+  double get overCalories => isOver ? -remainingCalories : 0;
+
+  /// Actual deficit for the day (expenditure - intake), independent of plan.
+  double get actualDeficit => burn - intake;
+
+  bool get hasPlannedDeficit => plannedDeficit > 0;
+}
+
 class NutritionMath {
+  static const defaultPlannedDeficit = 500.0;
+
   static int ageFromBirthYear(int birthYear) => DateTime.now().year - birthYear;
 
   static double bmr({
@@ -46,14 +93,36 @@ class NutritionMath {
   static int safeCalorieTarget({
     required double tdee,
     required double deficit,
-    required double bmr,
     required String sex,
   }) {
-    final floor = sex == 'male' ? 1500.0 : 1200.0;
-    final minTarget = math.max(bmr, floor);
-    final target = tdee - deficit;
-    return (target < minTarget ? minTarget : target).round();
+    return calorieBudget(tdee: tdee, deficit: deficit, sex: sex).round();
   }
+
+  /// Absolute daily intake floor used by the plan and by AI advice.
+  static double calorieFloor(String sex) => sex == 'male' ? 1500.0 : 1200.0;
+
+  /// Daily intake budget = expenditure - planned deficit.
+  ///
+  /// A zero/absent deficit returns expenditure unchanged, which keeps the old
+  /// "burn - intake" behavior. With a positive deficit the result is capped at
+  /// the sex-specific absolute floor; it may sit below BMR on a zero-activity
+  /// day, because the user's plan explicitly asks for a deficit and the app
+  /// shows the planned number instead of silently hiding it.
+  static double calorieBudget({
+    required double tdee,
+    required double deficit,
+    required String sex,
+  }) {
+    final planned = deficit.isFinite && deficit > 0 ? deficit : 0.0;
+    final target = tdee - planned;
+    if (planned == 0) return target;
+    return math.max(calorieFloor(sex), target);
+  }
+
+  /// Stricter floor for generated advice: never suggest eating below BMR or
+  /// the absolute floor, whichever is higher.
+  static double safeMinIntake({required double bmr, required String sex}) =>
+      math.max(bmr, calorieFloor(sex));
 
   static MacroTargets macrosFor({
     required int calories,

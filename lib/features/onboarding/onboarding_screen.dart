@@ -70,7 +70,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final calories = NutritionMath.safeCalorieTarget(
       tdee: tdee,
       deficit: deficit,
-      bmr: bmr,
       sex: _sex,
     );
     return NutritionPreview(
@@ -154,6 +153,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       await db.setSetting(SettingsKeys.fastingStartHour, '12');
       await db.setSetting(SettingsKeys.fastingEndHour, '20');
       await db.setSetting(SettingsKeys.fastingProtocol, '16:8');
+      await db.setSetting(
+        SettingsKeys.fixedDeficit,
+        NutritionMath.dailyDeficitFromWeeklyRate(_weeklyRate)
+            .round()
+            .toString(),
+      );
       await db.setSetting(SettingsKeys.demoHealth, _demoHealth.toString());
       await db.setSetting(SettingsKeys.notificationsEnabled, 'false');
       await db.setSetting(SettingsKeys.aiEnabled, 'true');

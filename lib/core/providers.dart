@@ -83,6 +83,28 @@ final settingsProvider = StreamProvider<Map<String, String>>((ref) {
   return db.watchAllSettings();
 });
 
+/// User's planned daily calorie deficit.
+///
+/// An explicitly saved value wins (0 means "no planned deficit"). Existing
+/// installs that predate the field derive it from their weekly weight-loss
+/// rate, so the home budget does not silently jump to maintenance.
+final plannedDeficitProvider = Provider<double>((ref) {
+  final settings = ref.watch(settingsProvider).value ?? const {};
+  final raw = settings[SettingsKeys.fixedDeficit];
+  if (raw != null && raw.trim().isNotEmpty) {
+    final parsed = double.tryParse(raw.trim());
+    if (parsed == null || !parsed.isFinite) return 0;
+    return parsed.clamp(0.0, 1000.0).toDouble();
+  }
+  final profile = ref.watch(profileProvider).value;
+  if (profile == null) return 0;
+  final derived = NutritionMath.dailyDeficitFromWeeklyRate(
+    profile.weeklyRateKg,
+  );
+  if (!derived.isFinite || derived <= 0) return 0;
+  return derived.clamp(0.0, 1000.0).toDouble();
+});
+
 final onboardingDoneProvider = Provider<bool>((ref) {
   final profile = ref.watch(profileProvider).value;
   return profile?.onboardingDone ?? false;
@@ -156,6 +178,33 @@ final todayEntriesProvider = StreamProvider<List<MealEntry>>((ref) {
 final dayTotalsProvider = Provider<DayTotals>((ref) {
   final entries = ref.watch(todayEntriesProvider).value ?? const <MealEntry>[];
   return DayTotals.fromEntries(entries);
+});
+
+/// The single source of truth for "还可吃" and the day's calorie budget.
+///
+/// Uses the same today-health value and activity fallback as the home card, so
+/// the home number and the trends summary describe the same day.
+final dailyEnergyBudgetProvider = Provider<DailyEnergyBudget?>((ref) {
+  final profile = ref.watch(profileProvider).value;
+  if (profile == null) return null;
+  final health = ref.watch(todayHealthProvider).value;
+  final average = ref.watch(sevenDayAverageProvider).value ?? 0;
+  final fallbackActive = average > 0
+      ? average
+      : NutritionMath.estimatedActiveCalories(profile.activityLevel);
+  final bmr = NutritionMath.bmr(
+    sex: profile.sex,
+    weightKg: profile.weightKg,
+    heightCm: profile.heightCm,
+    age: NutritionMath.ageFromBirthYear(profile.birthYear),
+  );
+  return DailyEnergyBudget(
+    bmr: bmr,
+    activeCalories: health?.activeCalories ?? fallbackActive,
+    plannedDeficit: ref.watch(plannedDeficitProvider),
+    intake: ref.watch(dayTotalsProvider).calories,
+    sex: profile.sex,
+  );
 });
 
 final healthDemoProvider = Provider<bool>((ref) {
@@ -263,6 +312,16 @@ final recommendationsProvider = FutureProvider<RecommendationResult>((
 ) async {
   final targets = ref.watch(macroTargetsProvider);
   if (targets == null) return RecommendationResult.empty;
+  final budget = ref.watch(dailyEnergyBudgetProvider);
+  final effectiveTargets = budget == null
+      ? targets
+      : MacroTargets(
+          calories: budget.calorieBudget.round(),
+          proteinG: targets.proteinG,
+          fatG: targets.fatG,
+          carbsG: targets.carbsG,
+          sodiumMg: targets.sodiumMg,
+        );
   final foods = await ref.watch(foodsProvider.future);
   final totals = ref.watch(dayTotalsProvider);
   final seed = ref.watch(recommendationSeedProvider);
@@ -274,7 +333,7 @@ final recommendationsProvider = FutureProvider<RecommendationResult>((
   List<MealRecommendation> buildLocal() => const RecommendationEngine().build(
     foods: foods,
     totals: totals,
-    targets: targets,
+    targets: effectiveTargets,
     now: now,
     seed: seed,
     avoid: avoid,
@@ -291,7 +350,7 @@ final recommendationsProvider = FutureProvider<RecommendationResult>((
         config: config,
         foods: foods,
         totals: totals,
-        targets: targets,
+        targets: effectiveTargets,
         now: now,
         seed: seed,
         avoid: avoid,
@@ -344,6 +403,7 @@ class DailyCopyNotifier extends Notifier<DailyCopy> {
     // the fallback tip follows the day without waiting for a network round.
     ref.watch(dayTotalsProvider);
     ref.watch(macroTargetsProvider);
+    ref.watch(dailyEnergyBudgetProvider);
     ref.watch(profileProvider);
     ref.watch(fastingPlanProvider);
     ref.watch(todayEntriesProvider);
@@ -367,6 +427,7 @@ class DailyCopyNotifier extends Notifier<DailyCopy> {
   DailyCopyContext _context(DateTime now) {
     final targets = ref.read(macroTargetsProvider);
     final totals = ref.read(dayTotalsProvider);
+    final budget = ref.read(dailyEnergyBudgetProvider);
     final profile = ref.read(profileProvider).value;
     final plan = ref.read(fastingPlanProvider);
     final entries = ref.read(todayEntriesProvider).value ?? const <MealEntry>[];
@@ -381,7 +442,9 @@ class DailyCopyNotifier extends Notifier<DailyCopy> {
       usageDays: profile == null
           ? 1
           : now.difference(profile.createdAt).inDays + 1,
-      remainingCalories: (targets?.calories ?? 0) - totals.calories,
+      remainingCalories:
+          budget?.remainingCalories ??
+          (targets?.calories ?? 0) - totals.calories,
       remainingProteinG: (targets?.proteinG ?? 0) - totals.proteinG,
       fastingLabel: plan.status(now).label,
       weightChange7d: weightChange,
@@ -431,10 +494,17 @@ final daySummariesProvider = FutureProvider<List<DaySummary>>((ref) async {
   final db = ref.watch(databaseProvider);
   // 饮食记录变化时重新汇总，避免趋势页一直显示旧的平均值。
   ref.watch(todayEntriesProvider);
+  // Today's burn must match the home card. TodayHealthProvider applies the
+  // demo/Health Connect source and falls back to the 7-day average; the
+  // historical loop below uses stored samples for past days.
+  final todayHealth = ref.watch(todayHealthProvider).value;
+  final sevenDayAverage = ref.watch(sevenDayAverageProvider).value ?? 0;
   final profile = await db.getProfile();
   if (profile == null) return const [];
 
-  final end = startOfDay(DateTime.now()).add(const Duration(days: 1));
+  final now = DateTime.now();
+  final today = startOfDay(now);
+  final end = today.add(const Duration(days: 1));
   // 30 days so the trends page can switch between 7 / 14 / 30 without a
   // second query. UI slices the tail; other consumers keep their own windows.
   final start = end.subtract(const Duration(days: 30));
@@ -459,19 +529,36 @@ final daySummariesProvider = FutureProvider<List<DaySummary>>((ref) async {
   final fallbackActive = activeCount > 0
       ? activeSum / activeCount
       : NutritionMath.estimatedActiveCalories(profile.activityLevel);
+  final todayActive =
+      todayHealth?.activeCalories ??
+      (sevenDayAverage > 0 ? sevenDayAverage : fallbackActive);
 
   final result = <DaySummary>[];
   for (var i = 0; i < 30; i++) {
     final day = start.add(Duration(days: i));
     var intake = 0.0;
+    var protein = 0.0;
+    var fat = 0.0;
+    var carbs = 0.0;
+    var entryCount = 0;
     for (final entry in entries) {
-      if (isSameDay(entry.eatenAt, day)) intake += entry.calories;
+      if (isSameDay(entry.eatenAt, day)) {
+        intake += entry.calories;
+        protein += entry.proteinG;
+        fat += entry.fatG;
+        carbs += entry.carbsG;
+        entryCount++;
+      }
     }
     var active = fallbackActive;
-    for (final sample in samples) {
-      if (isSameDay(sample.day, day)) {
-        active = sample.activeCalories;
-        break;
+    if (isSameDay(day, today)) {
+      active = todayActive;
+    } else {
+      for (final sample in samples) {
+        if (isSameDay(sample.day, day)) {
+          active = sample.activeCalories;
+          break;
+        }
       }
     }
     final burn = bmr + active;
@@ -482,6 +569,10 @@ final daySummariesProvider = FutureProvider<List<DaySummary>>((ref) async {
         burn: burn,
         deficit: burn - intake,
         activeCalories: active,
+        proteinG: protein,
+        fatG: fat,
+        carbsG: carbs,
+        entryCount: entryCount,
       ),
     );
   }

@@ -38,6 +38,7 @@ class _TrendsScreenState extends ConsumerState<TrendsScreen> {
     final profile = ref.watch(profileProvider).value;
     final summariesAsync = ref.watch(daySummariesProvider);
     final weightAsync = ref.watch(weightLogsProvider);
+    final plannedDeficit = ref.watch(plannedDeficitProvider);
     final summaries = summariesAsync.value ?? const <DaySummary>[];
     final weights = weightAsync.value ?? const <WeightLog>[];
 
@@ -65,7 +66,7 @@ class _TrendsScreenState extends ConsumerState<TrendsScreen> {
 
     return AppPageScaffold(
       title: '趋势',
-      subtitle: '近 $_range 天 · 缺口为正表示在减脂区间',
+      subtitle: '近 $_range 天 · 实际缺口 = 消耗 − 摄入',
       onRefresh: () async {
         ref.invalidate(daySummariesProvider);
         await ref.read(daySummariesProvider.future);
@@ -89,12 +90,14 @@ class _TrendsScreenState extends ConsumerState<TrendsScreen> {
           averageDeficit: avgDeficit,
           averageBurn: avgBurn,
           rangeDays: _range,
+          plannedDeficit: plannedDeficit,
         ),
         SizedBox(height: t.space.gap),
         _AverageRow(
           averageIntake: avgIntake,
           averageDeficit: avgDeficit,
           rangeDays: _range,
+          plannedDeficit: plannedDeficit,
         ),
       ],
     );

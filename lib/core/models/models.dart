@@ -28,6 +28,10 @@ class DaySummary {
     required this.burn,
     required this.deficit,
     required this.activeCalories,
+    this.proteinG = 0,
+    this.fatG = 0,
+    this.carbsG = 0,
+    this.entryCount = 0,
   });
 
   final DateTime day;
@@ -35,6 +39,17 @@ class DaySummary {
   final double burn;
   final double deficit;
   final double activeCalories;
+
+  /// Macro totals for the day. Used by the trends AI summary; default to zero
+  /// so existing call sites and tests keep working.
+  final double proteinG;
+  final double fatG;
+  final double carbsG;
+
+  /// Number of logged meal entries; zero means the day was not recorded.
+  final int entryCount;
+
+  bool get isLogged => intake > 0 || entryCount > 0;
 }
 
 /// How far the Health Connect connection has progressed.

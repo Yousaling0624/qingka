@@ -44,34 +44,27 @@ void main() {
   group('NutritionMath.safeCalorieTarget', () {
     test('never goes below the sex-specific safety floor', () {
       expect(
-        NutritionMath.safeCalorieTarget(
-          tdee: 2000,
-          deficit: 600,
-          bmr: 1400,
-          sex: 'male',
-        ),
+        NutritionMath.safeCalorieTarget(tdee: 2000, deficit: 600, sex: 'male'),
         1500,
       );
       expect(
         NutritionMath.safeCalorieTarget(
           tdee: 2000,
           deficit: 900,
-          bmr: 1400,
           sex: 'female',
         ),
-        1400,
+        1200,
       );
     });
 
-    test('never goes below BMR when BMR is above the floor', () {
+    test('applies a normal deficit without the old BMR clamp', () {
       expect(
-        NutritionMath.safeCalorieTarget(
-          tdee: 2200,
-          deficit: 700,
-          bmr: 1800,
-          sex: 'male',
-        ),
-        1800,
+        NutritionMath.safeCalorieTarget(tdee: 2200, deficit: 700, sex: 'male'),
+        1500,
+      );
+      expect(
+        NutritionMath.safeCalorieTarget(tdee: 2200, deficit: 300, sex: 'male'),
+        1900,
       );
     });
 
@@ -80,10 +73,86 @@ void main() {
         NutritionMath.safeCalorieTarget(
           tdee: 2200,
           deficit: 500,
-          bmr: 1400,
           sex: 'female',
         ),
         1700,
+      );
+    });
+  });
+
+  group('DailyEnergyBudget', () {
+    test('zero deficit falls back to burn minus intake', () {
+      const budget = DailyEnergyBudget(
+        bmr: 1500,
+        activeCalories: 300,
+        plannedDeficit: 0,
+        intake: 1600,
+        sex: 'male',
+      );
+
+      expect(budget.burn, 1800);
+      expect(budget.calorieBudget, 1800);
+      expect(budget.remainingCalories, 200);
+      expect(budget.isOver, isFalse);
+      expect(budget.actualDeficit, 200);
+    });
+
+    test('normal deficit reduces the remaining budget', () {
+      const budget = DailyEnergyBudget(
+        bmr: 1800,
+        activeCalories: 400,
+        plannedDeficit: 500,
+        intake: 1000,
+        sex: 'male',
+      );
+
+      expect(budget.calorieBudget, 1700);
+      expect(budget.remainingCalories, 700);
+      expect(budget.actualDeficit, 1200);
+    });
+
+    test('intake over the planned budget reports the overshoot', () {
+      const budget = DailyEnergyBudget(
+        bmr: 1800,
+        activeCalories: 400,
+        plannedDeficit: 500,
+        intake: 2000,
+        sex: 'male',
+      );
+
+      expect(budget.calorieBudget, 1700);
+      expect(budget.remainingCalories, -300);
+      expect(budget.isOver, isTrue);
+      expect(budget.overCalories, 300);
+    });
+
+    test('zero activity still applies the plan, subject to the floor', () {
+      const budget = DailyEnergyBudget(
+        bmr: 2049,
+        activeCalories: 0,
+        plannedDeficit: 500,
+        intake: 1456,
+        sex: 'male',
+      );
+
+      expect(budget.burn, 2049);
+      expect(budget.calorieBudget, 1549);
+      expect(budget.remainingCalories, 93);
+
+      const belowFloor = DailyEnergyBudget(
+        bmr: 1000,
+        activeCalories: 0,
+        plannedDeficit: 500,
+        intake: 0,
+        sex: 'female',
+      );
+      expect(belowFloor.calorieBudget, 1200);
+    });
+
+    test('calorieBudget does not apply the floor when there is no plan', () {
+      expect(
+        NutritionMath.calorieBudget(tdee: 1000, deficit: 0, sex: 'female'),
+        1000,
       );
     });
   });

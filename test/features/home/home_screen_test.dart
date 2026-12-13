@@ -52,6 +52,7 @@ void main() {
           ),
           sevenDayAverageProvider.overrideWith((ref) async => 300),
           healthDemoProvider.overrideWithValue(true),
+          plannedDeficitProvider.overrideWithValue(0),
           nowProvider.overrideWith((ref) => Stream.value(now)),
           fastingPlanProvider.overrideWithValue(plan),
           fastingStatusProvider.overrideWithValue(plan.status(now)),
@@ -103,7 +104,7 @@ void main() {
     expect(find.text('轻断食'), findsOneWidget);
     expect(find.text('体重'), findsOneWidget);
     expect(find.text('今日记录'), findsOneWidget);
-    expect(find.text('近 7 天缺口'), findsOneWidget);
+    expect(find.text('近 7 天实际缺口'), findsOneWidget);
 
     // The next-meal section keeps its swap action and empty guidance.
     expect(find.text('下一餐 · 午餐'), findsOneWidget);
@@ -206,6 +207,7 @@ void main() {
           ),
           sevenDayAverageProvider.overrideWith((ref) async => 300),
           healthDemoProvider.overrideWithValue(true),
+          plannedDeficitProvider.overrideWithValue(0),
           nowProvider.overrideWith((ref) => Stream.value(now)),
           fastingPlanProvider.overrideWithValue(plan),
           fastingStatusProvider.overrideWithValue(plan.status(now)),
