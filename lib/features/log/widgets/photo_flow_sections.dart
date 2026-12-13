@@ -126,7 +126,7 @@ extension on _PhotoFlowScreenState {
             ),
             SizedBox(height: t.space.xs),
             Text(
-              '尽量俯拍、光线充足，把整盘食物放进画面。酱汁和油会影响估算，保存前可以改份量。',
+              '尽量俯拍、光线充足，把整盘食物放进画面。酱汁和油会影响估算，保存前可以改菜名、份量和营养。',
               textAlign: TextAlign.center,
               style: t.text.body.copyWith(color: t.textSecondary),
             ),
@@ -245,6 +245,7 @@ extension on _PhotoFlowScreenState {
       for (var i = 0; i < _items.length; i++) ...[
         _AiItemCard(
           item: _items[i],
+          onEdit: () => _editItem(i),
           onEditGrams: () => _editGrams(i),
           onRemove: () => rebuild(() => _items.removeAt(i)),
         ),

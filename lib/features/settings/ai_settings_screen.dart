@@ -33,7 +33,6 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
   final _apiKey = TextEditingController();
   bool _loaded = false;
   bool _enabled = true;
-  int _dailyLimit = AiConfig.defaults.dailyLimit;
   AiPreset _preset = AiPreset.custom;
   bool _saving = false;
   bool _testing = false;
@@ -53,7 +52,6 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     _baseUrl.text = config.baseUrl;
     _model.text = config.model;
     _apiKey.text = config.apiKey;
-    _dailyLimit = config.dailyLimit.clamp(1, 200).toInt();
     _enabled = config.enabled;
     _preset = aiPresetForBaseUrl(config.baseUrl);
     _loaded = true;
@@ -64,7 +62,6 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     model: _model.text.trim(),
     apiKey: _apiKey.text.trim(),
     enabled: _enabled,
-    dailyLimit: _dailyLimit,
   );
 
   String get _statusLabel => switch (_testStatus) {
@@ -93,12 +90,6 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
       _testStatus = _TestStatus.idle;
       _testError = '';
     });
-  }
-
-  void _stepDailyLimit(int delta) {
-    final next = _dailyLimit + delta;
-    if (next < 1 || next > 200) return;
-    setState(() => _dailyLimit = next);
   }
 
   void _failTest(String message) {
@@ -167,10 +158,6 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     }
     if (baseUrl.isNotEmpty && !_isSupportedUrl(baseUrl)) {
       showAppSnack(context, 'Base URL 需以 http:// 或 https:// 开头', error: true);
-      return;
-    }
-    if (config.dailyLimit < 1 || config.dailyLimit > 200) {
-      showAppSnack(context, '每日次数请在 1–200 之间', error: true);
       return;
     }
 
@@ -390,45 +377,10 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
                 masked: true,
                 onChanged: (_) => _markConfigChanged(),
               ),
-              _rowDivider(t),
-              SettingsValueRow(
-                label: '每日上限',
-                value: '$_dailyLimit',
-                showChevron: false,
-                valueWidget: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    _StepperButton(
-                      icon: Icons.remove_rounded,
-                      label: '减少每日上限',
-                      onTap: _dailyLimit > 1 ? () => _stepDailyLimit(-1) : null,
-                    ),
-                    Padding(
-                      padding: EdgeInsets.symmetric(horizontal: t.space.sm),
-                      child: Text(
-                        '$_dailyLimit',
-                        style: t.text.body.copyWith(color: t.textPrimary),
-                      ),
-                    ),
-                    _StepperButton(
-                      icon: Icons.add_rounded,
-                      label: '增加每日上限',
-                      onTap: _dailyLimit < 200
-                          ? () => _stepDailyLimit(1)
-                          : null,
-                    ),
-                  ],
-                ),
-              ),
             ],
           ),
         ),
         SizedBox(height: t.space.md),
-        const InlineNotice(
-          message: '每日上限由所有 AI 对话请求共用；拉取模型不计入，失败请求不扣次数。',
-          icon: Icons.info_outline_rounded,
-        ),
-        SizedBox(height: t.space.sm),
         const InlineNotice(
           message: 'API Key 仅保存在本机安全存储，不会写入备份。',
           icon: Icons.lock_outline_rounded,
@@ -873,49 +825,6 @@ class _RowIconButton extends StatelessWidget {
             icon,
             size: AppSpacing.s18,
             color: color ?? t.textSecondary,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _StepperButton extends StatelessWidget {
-  const _StepperButton({required this.icon, required this.label, this.onTap});
-
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final enabled = onTap != null;
-    return Semantics(
-      button: true,
-      enabled: enabled,
-      label: label,
-      excludeSemantics: true,
-      child: PressableScale(
-        onTap: onTap,
-        child: SizedBox(
-          width: AppSpacing.s40,
-          height: AppSpacing.s40,
-          child: Center(
-            child: Container(
-              width: AppSpacing.s32,
-              height: AppSpacing.s32,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: t.cardMuted,
-                borderRadius: BorderRadius.circular(t.radii.iconTile),
-              ),
-              child: Icon(
-                icon,
-                size: AppSpacing.s18,
-                color: enabled ? t.textPrimary : t.textTertiary,
-              ),
-            ),
           ),
         ),
       ),

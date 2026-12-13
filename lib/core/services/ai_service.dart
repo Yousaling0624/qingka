@@ -112,16 +112,12 @@ class AiService {
     final model =
         await db.getSetting(SettingsKeys.aiModel) ?? AiConfig.defaults.model;
     final enabled = (await db.getSetting(SettingsKeys.aiEnabled)) != 'false';
-    final dailyLimit =
-        int.tryParse(await db.getSetting(SettingsKeys.aiDailyLimit) ?? '') ??
-        AiConfig.defaults.dailyLimit;
     final apiKey = await _storage.read(key: _keyStorageKey) ?? '';
     return AiConfig(
       baseUrl: baseUrl,
       model: model,
       apiKey: apiKey,
       enabled: enabled,
-      dailyLimit: dailyLimit,
     );
   }
 
@@ -132,10 +128,6 @@ class AiService {
     );
     await db.setSetting(SettingsKeys.aiModel, config.model.trim());
     await db.setSetting(SettingsKeys.aiEnabled, config.enabled.toString());
-    await db.setSetting(
-      SettingsKeys.aiDailyLimit,
-      config.dailyLimit.toString(),
-    );
     if (config.apiKey.trim().isEmpty) {
       await _storage.delete(key: _keyStorageKey);
     } else {
@@ -219,52 +211,20 @@ class AiService {
     }
   }
 
-  /// Whether today's shared AI chat quota still has room.
-  ///
-  /// Only chat requests consume quota; model listing never does.
-  Future<bool> hasQuotaRemaining(AiConfig config, AppDatabase db) async {
-    final today = _dateKey(DateTime.now());
-    final usedDate = await db.getSetting(SettingsKeys.aiRequestsDate);
-    final usedCount =
-        int.tryParse(
-          await db.getSetting(SettingsKeys.aiRequestsCount) ?? '0',
-        ) ??
-        0;
-    final used = usedDate == today ? usedCount : 0;
-    return used < config.dailyLimit;
-  }
-
-  /// Records one successful AI chat request, resetting on a new day.
-  ///
-  /// Callers invoke this only after parsing a response; failed requests do not
-  /// consume quota, and [chatCompletion] itself never records.
-  Future<void> recordAiRequest(AppDatabase db) async {
-    final today = _dateKey(DateTime.now());
-    final usedDate = await db.getSetting(SettingsKeys.aiRequestsDate);
-    final usedCount =
-        int.tryParse(
-          await db.getSetting(SettingsKeys.aiRequestsCount) ?? '0',
-        ) ??
-        0;
-    final used = usedDate == today ? usedCount : 0;
-    await db.setSetting(SettingsKeys.aiRequestsDate, today);
-    await db.setSetting(SettingsKeys.aiRequestsCount, '${used + 1}');
-  }
-
   /// Sends an OpenAI-compatible chat completion and returns the message text.
   ///
-  /// This checks the shared daily quota when [enforceQuota] and [db] are both
-  /// present, but never records usage. Call [recordAiRequest] after parsing.
+  /// The app deliberately does not impose a call quota: usage limits belong to
+  /// the API provider, and local counters would silently break recording or
+  /// recommendations. Repeated background work is still deduplicated by the
+  /// callers' caches.
   Future<String> chatCompletion({
     required AiConfig config,
     required List<Map<String, dynamic>> messages,
-    AppDatabase? db,
     double temperature = 0.2,
     int maxTokens = 700,
     bool jsonMode = false,
     bool visionRequest = false,
     Duration timeout = const Duration(seconds: 60),
-    bool enforceQuota = true,
   }) async {
     if (!config.enabled) {
       throw AiException('AI 功能已在设置中关闭');
@@ -274,12 +234,6 @@ class AiService {
     final model = config.model.trim();
     if (model.isEmpty) throw AiException('请填写模型名');
     if (!config.hasKey) throw AiException('请先填写 API Key');
-    if (enforceQuota && db != null) {
-      final remaining = await hasQuotaRemaining(config, db);
-      if (!remaining) {
-        throw AiException('今日 AI 次数已用完（${config.dailyLimit} 次）');
-      }
-    }
     return _postChat(
       config: config.copyWith(baseUrl: baseUrl, model: model),
       baseUrl: baseUrl,
@@ -295,7 +249,6 @@ class AiService {
   Future<AiFoodResult> analyzeImage({
     required String path,
     required AiConfig config,
-    required AppDatabase db,
   }) async {
     if (!config.enabled) {
       throw AiException('AI 功能已在设置中关闭');
@@ -313,7 +266,6 @@ class AiService {
     final dataUrl = 'data:image/jpeg;base64,${base64Encode(bytes)}';
     final content = await chatCompletion(
       config: config,
-      db: db,
       maxTokens: 700,
       jsonMode: true,
       visionRequest: true,
@@ -331,9 +283,84 @@ class AiService {
         },
       ],
     );
-    final parsed = _parseContent(content);
-    await recordAiRequest(db);
-    return parsed;
+    return _parseContent(content);
+  }
+
+  /// Estimates one dish from its name, without a photo.
+  ///
+  /// The model may return nutrition for a different reference portion; the
+  /// result is normalized to [grams] so the caller can rely on the portion it
+  /// asked for.
+  Future<AiFoodItem> estimateDish({
+    required String name,
+    required double grams,
+    required AiConfig config,
+  }) async {
+    final query = name.trim();
+    if (query.isEmpty) throw AiException('请填写菜名');
+    if (!config.enabled) throw AiException('AI 功能已在设置中关闭');
+    if (!config.hasKey) throw AiException('请先填写 API Key');
+    final safeGrams = grams.clamp(1.0, 3000.0).toDouble();
+    final content = await chatCompletion(
+      config: config,
+      maxTokens: 500,
+      jsonMode: true,
+      temperature: 0.1,
+      timeout: const Duration(seconds: 30),
+      messages: <Map<String, dynamic>>[
+        {'role': 'system', 'content': _estimatePrompt},
+        {'role': 'user', 'content': '菜名：$query\n份量：${safeGrams.round()}g'},
+      ],
+    );
+    return parseFoodEstimate(
+      content,
+      fallbackName: query,
+      fallbackGrams: safeGrams,
+    );
+  }
+
+  /// Parses the name-only estimate response. Kept static for unit tests.
+  static AiFoodItem parseFoodEstimate(
+    String content, {
+    required String fallbackName,
+    required double fallbackGrams,
+  }) {
+    final json = _decodeJsonObject(content);
+    if (json == null) {
+      throw AiException('无法解析营养估算结果，请稍后重试');
+    }
+    final name = (json['name']?.toString().trim().isNotEmpty ?? false)
+        ? json['name'].toString().trim()
+        : fallbackName;
+    final requested = fallbackGrams.clamp(1.0, 3000.0).toDouble();
+    final returned = _num(
+      json['grams'],
+      requested,
+    ).clamp(1.0, 3000.0).toDouble();
+    final ratio = requested / returned;
+    final calories = _num(json['calories'], 0).toDouble();
+    if (!calories.isFinite || calories <= 0) {
+      throw AiException('无法估算「$name」的营养，请稍后重试');
+    }
+    final category = json['category']?.toString().trim();
+    return AiFoodItem(
+      name: name,
+      grams: requested,
+      calories: (calories * ratio).clamp(0.0, 5000.0).toDouble(),
+      proteinG: (_num(json['protein_g'], 0) * ratio)
+          .clamp(0.0, 500.0)
+          .toDouble(),
+      fatG: (_num(json['fat_g'], 0) * ratio).clamp(0.0, 500.0).toDouble(),
+      carbsG: (_num(json['carbs_g'], 0) * ratio).clamp(0.0, 500.0).toDouble(),
+      sodiumMg: (_num(json['sodium_mg'], 0) * ratio)
+          .clamp(0.0, 20000.0)
+          .toDouble(),
+      confidence: _num(json['confidence'], 0.6).clamp(0.0, 1.0).toDouble(),
+      assumptions: (json['assumptions'] is List)
+          ? (json['assumptions'] as List).map((e) => e.toString()).toList()
+          : const [],
+      category: category == null || category.isEmpty ? null : category,
+    );
   }
 
   AiFoodResult mockResult() {
@@ -351,6 +378,7 @@ class AiService {
       caloriesMin: 320,
       caloriesMax: 540,
       assumptions: ['按餐馆做法估算', '未包含米饭'],
+      category: '菜品',
     );
     const rice = AiFoodItem(
       name: '米饭',
@@ -366,6 +394,7 @@ class AiService {
       caloriesMin: 140,
       caloriesMax: 230,
       assumptions: ['按一碗估算'],
+      category: '主食',
     );
     return const AiFoodResult(
       items: [kungPao, rice],
@@ -524,18 +553,10 @@ class AiService {
   }
 
   AiFoodResult _parseContent(String content) {
-    var text = content.trim();
-    if (text.startsWith('```')) {
-      text = text.replaceFirst(RegExp(r'^```[a-zA-Z]*\s*'), '');
-      text = text.replaceFirst(RegExp(r'\s*```$'), '');
-    }
-    final start = text.indexOf('{');
-    final end = text.lastIndexOf('}');
-    if (start < 0 || end <= start) {
+    final json = _decodeJsonObject(content);
+    if (json == null) {
       throw AiException('模型没有返回可解析的 JSON');
     }
-    final json = jsonDecode(text.substring(start, end + 1));
-    if (json is! Map) throw AiException('模型返回的 JSON 不是对象');
     final rawDishes = json['dishes'];
     if (rawDishes is! List || rawDishes.isEmpty) {
       throw AiException(json['note']?.toString() ?? '没有识别到食物，请换一张照片');
@@ -549,6 +570,7 @@ class AiService {
       final calories = _num(raw['calories'], 0).clamp(0, 5000).toDouble();
       final range = raw['grams_range'];
       final calRange = raw['calories_range'];
+      final category = raw['category']?.toString().trim();
       items.add(
         AiFoodItem(
           name: name,
@@ -574,6 +596,8 @@ class AiService {
           assumptions: (raw['assumptions'] is List)
               ? (raw['assumptions'] as List).map((e) => e.toString()).toList()
               : const [],
+          category: category == null || category.isEmpty ? null : category,
+          bbox: parseBbox(raw['bbox']),
         ),
       );
     }
@@ -587,23 +611,92 @@ class AiService {
     );
   }
 
-  num _num(dynamic value, num fallback) {
+  /// Accepts `[x, y, width, height]` in normalized 0-1 coordinates (or a
+  /// same-shaped map) and clamps the region to the image. Returns null when
+  /// the region is missing or degenerate.
+  static List<double>? parseBbox(dynamic value) {
+    double? read(dynamic source, List<String> keys) {
+      if (source is List && source.length >= 4) {
+        final index = switch (keys.first) {
+          'x' || 'left' => 0,
+          'y' || 'top' => 1,
+          'w' || 'width' => 2,
+          _ => 3,
+        };
+        return _num(source[index], 0).toDouble();
+      }
+      if (source is Map) {
+        for (final key in keys) {
+          final raw = source[key];
+          if (raw is num) return raw.toDouble();
+          if (raw is String) {
+            final parsed = double.tryParse(raw);
+            if (parsed != null) return parsed;
+          }
+        }
+      }
+      return null;
+    }
+
+    final x = read(value, const ['x', 'left']);
+    final y = read(value, const ['y', 'top']);
+    final w = read(value, const ['w', 'width']);
+    final h = read(value, const ['h', 'height']);
+    if (x == null || y == null || w == null || h == null) return null;
+    if (![x, y, w, h].every((v) => v.isFinite)) return null;
+    final left = x.clamp(0.0, 0.99);
+    final top = y.clamp(0.0, 0.99);
+    final width = w.clamp(0.01, 1.0 - left);
+    final height = h.clamp(0.01, 1.0 - top);
+    if (width < 0.02 || height < 0.02) return null;
+    return [left, top, width, height];
+  }
+
+  static Map<String, dynamic>? _decodeJsonObject(String content) {
+    var text = content.trim();
+    if (text.startsWith('```')) {
+      text = text.replaceFirst(RegExp(r'^```[a-zA-Z]*\s*'), '');
+      text = text.replaceFirst(RegExp(r'\s*```$'), '');
+    }
+    final start = text.indexOf('{');
+    final end = text.lastIndexOf('}');
+    if (start < 0 || end <= start) return null;
+    try {
+      final json = jsonDecode(text.substring(start, end + 1));
+      return json is Map<String, dynamic> ? json : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  static num _num(dynamic value, num fallback) {
     if (value is num) return value;
     if (value is String) return num.tryParse(value) ?? fallback;
     return fallback;
   }
 
-  String _dateKey(DateTime date) =>
-      '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
-
   static const _systemPrompt = '''
 你是营养估算助手，只输出一个 JSON 对象，不要 markdown，不要思考过程。
 分析图片中的食物，按菜品拆分，先识别可见食材和烹饪方式，再估算份量。
 输出格式：
-{"dishes":[{"name":"中文菜名","grams":220,"grams_range":[160,300],"calories":420,"calories_range":[320,540],"protein_g":28,"fat_g":26,"carbs_g":18,"sodium_mg":700,"confidence":0.7,"assumptions":["按餐馆做法估算","未包含米饭"]}],"note":"可选说明","image_quality":"good"}
+{"dishes":[{"name":"中文菜名","category":"菜品","grams":220,"grams_range":[160,300],"calories":420,"calories_range":[320,540],"protein_g":28,"fat_g":26,"carbs_g":18,"sodium_mg":700,"confidence":0.7,"bbox":[0.12,0.18,0.42,0.4],"assumptions":["按餐馆做法估算","未包含米饭"]}],"note":"可选说明","image_quality":"good"}
 要求：
 - name 用中文；没有把握时给更宽的区间，并在 assumptions 说明。
+- category 只能是：主食/肉蛋/水产/蔬菜/水果/豆奶/菜品/汤粥/零食/饮品/调味。
 - grams 是可食部分克数；钠是估算值。
+- bbox 是该菜品在图片中的区域，使用 0-1 归一化坐标 [x, y, 宽, 高]；无法确定时省略。
 - 如果图片不是食物，返回 {"dishes":[],"note":"未识别到食物"}。
+- 不要输出任何 JSON 以外的文字。''';
+
+  static const _estimatePrompt = '''
+你是营养估算助手，只输出一个 JSON 对象，不要 markdown，不要思考过程。
+根据用户给出的菜名和份量，按中国常见做法估算可食部分的营养。
+输出格式：
+{"name":"菜名","category":"菜品","grams":170,"calories":260,"protein_g":15,"fat_g":12,"carbs_g":20,"sodium_mg":680,"confidence":0.6,"assumptions":["按家常做法估算"]}
+要求：
+- name 使用用户给出的菜名。
+- category 只能是：主食/肉蛋/水产/蔬菜/水果/豆奶/菜品/汤粥/零食/饮品/调味。
+- grams 与用户给出的份量一致；营养值是这一份的总量，不是每 100g。
+- confidence 在 0-1 之间；没有把握时在 assumptions 说明。
 - 不要输出任何 JSON 以外的文字。''';
 }

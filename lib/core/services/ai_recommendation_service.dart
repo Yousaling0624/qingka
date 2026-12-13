@@ -40,7 +40,6 @@ class AiRecommendationService {
 
   Future<AiRecommendationOutcome> recommend({
     required AiConfig config,
-    required AppDatabase db,
     required List<Food> foods,
     required DayTotals totals,
     required MacroTargets targets,
@@ -73,9 +72,6 @@ class AiRecommendationService {
     if (cached != null) return cached;
 
     try {
-      if (!await ai.hasQuotaRemaining(config, db)) {
-        return const AiRecommendationOutcome();
-      }
       final content = await ai.chatCompletion(
         config: config,
         messages: _messages(
@@ -88,7 +84,6 @@ class AiRecommendationService {
           avoid: avoid,
           candidates: candidates,
         ),
-        db: db,
         maxTokens: 900,
         jsonMode: true,
         timeout: const Duration(seconds: 14),
@@ -99,12 +94,6 @@ class AiRecommendationService {
           key,
           const AiRecommendationOutcome(error: 'AI 返回的推荐无法使用，已使用本地推荐'),
         );
-      }
-      try {
-        await ai.recordAiRequest(db);
-      } catch (e) {
-        // A quota counter write must not throw away an otherwise good result.
-        debugPrint('ai recommendation quota record failed: $e');
       }
       return _remember(
         key,
