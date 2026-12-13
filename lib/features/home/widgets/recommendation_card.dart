@@ -14,7 +14,27 @@ import '../../../core/widgets/app_tag.dart';
 import '../../../core/widgets/bento.dart';
 import '../../../core/widgets/common.dart';
 
-const double _tileHeight = 344;
+/// Card height tuned for two food rows. Every extra ingredient extends the
+/// card, so a recommendation never hides part of its list behind a count hint.
+const double _baseTileHeight = 344;
+const int _compactItemCount = 2;
+
+double _tileHeightFor(BuildContext context, int maxItems) {
+  final t = context.tokens;
+  final scaler = MediaQuery.textScalerOf(context);
+  double lineHeight(TextStyle style) =>
+      scaler.scale(style.fontSize ?? 0) * (style.height ?? 1);
+  final rowExtent =
+      t.space.sm * 2 +
+      t.space.xxxs +
+      lineHeight(t.text.bodyStrong) +
+      lineHeight(t.text.caption) +
+      t.space.hairline;
+  final extraRows = maxItems > _compactItemCount
+      ? maxItems - _compactItemCount
+      : 0;
+  return _baseTileHeight + extraRows * rowExtent;
+}
 
 /// "下一餐" suggestions as a paged carousel. Each page is a bento card with
 /// flat food rows, totals and a primary log action; the header's 换一换 pill
@@ -46,6 +66,11 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
     final result = recsAsync.value ?? RecommendationResult.empty;
     final recs = result.recommendations;
     final loading = recsAsync.isLoading;
+    final maxItems = recs.fold<int>(
+      0,
+      (count, rec) => rec.items.length > count ? rec.items.length : count,
+    );
+    final tileHeight = _tileHeightFor(context, maxItems);
 
     if (result.aiError != null && !_fallbackNoticeShown) {
       _fallbackNoticeShown = true;
@@ -117,7 +142,7 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
           )
         else ...[
           SizedBox(
-            height: _tileHeight,
+            height: tileHeight,
             child: PageView.builder(
               controller: _controller,
               padEnds: false,
@@ -128,6 +153,7 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
                 child: _RecommendationTile(
                   recommendation: recs[index],
                   meal: meal,
+                  height: tileHeight,
                   onLog: () => _log(recs[index], meal),
                   onAlternatives: recs.length > 1
                       ? () => _showAlternatives(recs, meal)
@@ -242,12 +268,14 @@ class _RecommendationTile extends StatelessWidget {
   const _RecommendationTile({
     required this.recommendation,
     required this.meal,
+    required this.height,
     required this.onLog,
     required this.onAlternatives,
   });
 
   final MealRecommendation recommendation;
   final String meal;
+  final double height;
   final VoidCallback onLog;
   final VoidCallback? onAlternatives;
 
@@ -255,10 +283,9 @@ class _RecommendationTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final items = recommendation.items;
-    final visible = items.take(2).toList();
 
     return BentoCard(
-      height: _tileHeight,
+      height: height,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -314,15 +341,10 @@ class _RecommendationTile extends StatelessWidget {
             style: t.text.caption,
           ),
           SizedBox(height: t.space.md),
-          for (var i = 0; i < visible.length; i++) ...[
+          for (var i = 0; i < items.length; i++) ...[
             if (i > 0) Container(height: t.space.hairline, color: t.divider),
-            _RecommendationFoodRow(item: visible[i]),
+            _RecommendationFoodRow(item: items[i]),
           ],
-          if (items.length > visible.length)
-            Text(
-              '还有 ${items.length - visible.length} 种食材',
-              style: t.text.caption,
-            ),
           const Spacer(),
           Text(
             '蛋白 ${recommendation.proteinG.round()}g · '
