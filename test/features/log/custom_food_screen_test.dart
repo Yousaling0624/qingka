@@ -1,0 +1,204 @@
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:qingka/core/db/app_database.dart';
+import 'package:qingka/core/providers.dart';
+import 'package:qingka/core/theme/app_theme.dart';
+import 'package:qingka/features/log/custom_food_screen.dart';
+
+Future<void> _insertFood(
+  AppDatabase db, {
+  required String id,
+  required String name,
+  String category = '菜品',
+  double calories = 180,
+  double protein = 10,
+  double fat = 8,
+  double carbs = 12,
+  double sodium = 300,
+  double portionGrams = 200,
+  String portionLabel = '1 盘',
+  String unitsJson = '[{"label":"盘","grams":200}]',
+  String source = 'custom',
+  bool isCustom = true,
+}) {
+  return db.addCustomFood(
+    FoodsCompanion.insert(
+      id: id,
+      name: name,
+      category: category,
+      caloriesPer100g: calories,
+      proteinPer100g: protein,
+      fatPer100g: fat,
+      carbsPer100g: carbs,
+      sodiumPer100g: sodium,
+      defaultPortionGrams: Value(portionGrams),
+      portionLabel: Value(portionLabel),
+      unitsJson: Value(unitsJson),
+      source: Value(source),
+      isCustom: Value(isCustom),
+    ),
+  );
+}
+
+// Form field order: 0 name, 1 calories, 2 protein, 3 fat, 4 carbs,
+// 5 sodium, 6 portion grams, 7 portion label, then unit drafts.
+Finder _field(int index) => find.byType(TextField).at(index);
+
+String _text(WidgetTester tester, int index) =>
+    tester.widget<TextField>(_field(index)).controller!.text;
+
+void main() {
+  late AppDatabase db;
+
+  setUp(() {
+    db = AppDatabase.forTesting(NativeDatabase.memory());
+  });
+
+  tearDown(() => db.close());
+
+  Widget app(Food? existing) {
+    final router = GoRouter(
+      initialLocation: '/',
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, state) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => context.push('/form'),
+                child: const Text('打开表单'),
+              ),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/form',
+          builder: (context, state) => CustomFoodScreen(existing: existing),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    return ProviderScope(
+      overrides: [databaseProvider.overrideWithValue(db)],
+      child: MaterialApp.router(theme: AppTheme.light(), routerConfig: router),
+    );
+  }
+
+  Future<void> openForm(WidgetTester tester, Food? existing) async {
+    tester.view.physicalSize = const Size(390, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(app(existing));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('打开表单'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('editing prefills fields and preserves ownership on save', (
+    tester,
+  ) async {
+    await _insertFood(
+      db,
+      id: 'custom-1',
+      name: '番茄炒蛋',
+      source: 'custom',
+      calories: 180,
+      protein: 9.5,
+      fat: 11.2,
+      carbs: 7.8,
+      sodium: 410,
+      portionGrams: 220,
+      portionLabel: '1 盘',
+      unitsJson: '[{"label":"盘","grams":220},{"label":"勺","grams":30}]',
+    );
+    final existing = await db.getFoodById('custom-1');
+    expect(existing, isNotNull);
+
+    await openForm(tester, existing);
+
+    expect(find.text('编辑食物'), findsOneWidget);
+    expect(_text(tester, 0), '番茄炒蛋');
+    expect(_text(tester, 1), '180');
+    expect(_text(tester, 2), '9.5');
+    expect(_text(tester, 5), '410');
+    expect(find.text('盘'), findsWidgets);
+    expect(find.text('勺'), findsWidgets);
+
+    await tester.enterText(_field(0), '番茄炒蛋（少油）');
+    await tester.enterText(_field(1), '150');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('打开表单'), findsOneWidget);
+    expect(find.text('已更新自定义食物：番茄炒蛋（少油）'), findsOneWidget);
+    final updated = await db.getFoodById('custom-1');
+    expect(updated, isNotNull);
+    expect(updated!.name, '番茄炒蛋（少油）');
+    expect(updated.caloriesPer100g, 150);
+    expect(updated.proteinPer100g, 9.5);
+    expect(updated.defaultPortionGrams, 220);
+    expect(updated.portionLabel, '1 盘');
+    expect(updated.unitsJson, contains('盘'));
+    expect(updated.source, 'custom');
+    expect(updated.isCustom, isTrue);
+    expect(updated.createdAt, existing!.createdAt);
+  });
+
+  testWidgets('duplicate name is rejected when creating or renaming', (
+    tester,
+  ) async {
+    await _insertFood(db, id: 'custom-1', name: '番茄炒蛋');
+    await _insertFood(db, id: 'custom-2', name: '清炒时蔬');
+    final existing = await db.getFoodById('custom-2');
+
+    await openForm(tester, existing);
+
+    await tester.enterText(_field(0), '番茄炒蛋');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('已有同名食物「番茄炒蛋」，换个名字或直接编辑已有食物'), findsOneWidget);
+    expect(find.text('编辑食物'), findsOneWidget);
+    // The rejected rename leaves the stored row untouched.
+    expect((await db.getFoodById('custom-2'))!.name, '清炒时蔬');
+
+    // Let the duplicate error snackbar dismiss before tapping the bottom bar.
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    // The original row can still be saved under its own name.
+    await tester.enterText(_field(0), '清炒时蔬');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('打开表单'), findsOneWidget);
+  });
+
+  testWidgets('creating a new custom food stores a manageable row', (
+    tester,
+  ) async {
+    await openForm(tester, null);
+
+    expect(find.text('自定义食物'), findsOneWidget);
+    await tester.enterText(_field(0), '妈妈的红烧肉');
+    await tester.enterText(_field(1), '320');
+    await tester.enterText(_field(2), '14');
+    await tester.enterText(_field(5), '520');
+    await tester.enterText(_field(6), '180');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('打开表单'), findsOneWidget);
+    expect(find.text('已创建自定义食物：妈妈的红烧肉'), findsOneWidget);
+    final created = await db.findFoodByName('妈妈的红烧肉');
+    expect(created, isNotNull);
+    expect(created!.source, 'custom');
+    expect(created.isCustom, isTrue);
+    expect(created.caloriesPer100g, 320);
+    expect(created.proteinPer100g, 14);
+    expect(created.defaultPortionGrams, 180);
+  });
+}
