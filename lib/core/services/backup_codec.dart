@@ -42,7 +42,7 @@ class BackupCodec {
   const BackupCodec._();
 
   static const appId = 'qingka';
-  static const version = 1;
+  static const version = 2;
 
   static Map<String, dynamic> encode({
     required List<Profile> profiles,
@@ -99,10 +99,13 @@ class BackupCodec {
     return BackupPayload(
       profiles: profiles,
       targets: _parseList(data['targets'], (json) => Target.fromJson(json)),
-      foods: _parseList(data['foods'], (json) => Food.fromJson(json)),
+      foods: _parseList(
+        data['foods'],
+        (json) => Food.fromJson(_withFoodDefaults(json)),
+      ),
       entries: _parseList(
         data['mealEntries'],
-        (json) => MealEntry.fromJson(json),
+        (json) => MealEntry.fromJson(_withEntryDefaults(json)),
       ),
       weights: _parseList(
         data['weightLogs'],
@@ -136,5 +139,20 @@ class BackupCodec {
       }
     }
     return result;
+  }
+
+  /// v1 backups predate structured units. Defaults keep them importable.
+  static Map<String, dynamic> _withFoodDefaults(Map<String, dynamic> json) {
+    return {...json, 'unitsJson': json['unitsJson'] as String? ?? '[]'};
+  }
+
+  /// v1 entries only stored grams; unit fields are optional snapshots.
+  static Map<String, dynamic> _withEntryDefaults(Map<String, dynamic> json) {
+    return {
+      ...json,
+      'unitLabel': json['unitLabel'] as String? ?? '',
+      'unitGrams': json['unitGrams'],
+      'unitAmount': json['unitAmount'],
+    };
   }
 }

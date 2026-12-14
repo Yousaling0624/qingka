@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import '../data/meal_combos.dart';
 import '../db/app_database.dart';
 import '../models/models.dart';
+import '../utils/number_format.dart';
 import 'ai_service.dart';
 
 /// One dish resolved from the local library or estimated by the model.
@@ -121,7 +122,7 @@ class FoodLibraryService {
         carbsPer100g: item.carbsG * ratio,
         sodiumPer100g: item.sodiumMg * ratio,
         defaultPortionGrams: Value(item.grams),
-        portionLabel: Value('${item.grams.round()} g'),
+        portionLabel: Value('${formatNutrient(item.grams, maxDecimals: 1)} g'),
         source: const Value('ai'),
         isCustom: const Value(false),
       ),

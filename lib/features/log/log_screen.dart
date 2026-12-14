@@ -6,14 +6,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/db/app_database.dart';
+import '../../core/models/food_units.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../core/theme/glass.dart';
 import '../../core/utils/dates.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_page_scaffold.dart';
 import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/number_input_formatter.dart';
 
 part 'widgets/log_widgets.dart';
 
@@ -35,7 +38,7 @@ class LogScreen extends ConsumerWidget {
     // instead of the stored Targets row, which is only a stale snapshot.
     final budget = ref.watch(dailyEnergyBudgetProvider);
     final isToday = isSameDay(selectedDay, DateTime.now());
-    final targetCalories = budget?.calorieBudget.round();
+    final targetCalories = budget?.calorieBudget;
     final remaining = budget?.remainingCalories ?? -totals.calories;
     final progress = budget == null || budget.calorieBudget <= 0
         ? 0.0

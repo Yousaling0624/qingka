@@ -256,6 +256,91 @@ void main() {
     await tester.tap(find.text('编辑'));
     await tester.pumpAndSettle();
 
-    expect(find.text('修改份量'), findsOneWidget);
+    expect(find.text('修改记录'), findsOneWidget);
   });
+
+  testWidgets('edit sheet keeps exact values and supports manual nutrition', (
+    tester,
+  ) async {
+    _useTallViewport(tester);
+
+    await tester.pumpWidget(
+      _app(
+        overrides: _overrides(
+          entries: [
+            makeMealEntry(
+              foodId: null,
+              grams: 150,
+              unitLabel: '个',
+              unitGrams: 50,
+              unitAmount: 3,
+              calories: 174.56,
+              proteinG: 3.94,
+              fatG: 0.45,
+              carbsG: 38.85,
+              sodiumMg: 3.2,
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.longPress(find.text('米饭'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('修改记录'), findsOneWidget);
+    expect(_field(tester, '份量').controller!.text, '3');
+    expect(_field(tester, '热量').controller!.text, '174.56');
+    expect(_field(tester, '蛋白质').controller!.text, '3.94');
+    expect(_field(tester, '脂肪').controller!.text, '0.45');
+    expect(_field(tester, '碳水').controller!.text, '38.85');
+    expect(_field(tester, '钠').controller!.text, '3.2');
+
+    // Unit changes preserve the physical portion; grams mode shows 150 g.
+    await tester.tap(find.text('克'));
+    await tester.pump();
+    expect(_field(tester, '份量').controller!.text, '150');
+    await tester.tap(find.text('个'));
+    await tester.pump();
+    expect(_field(tester, '份量').controller!.text, '3');
+
+    // Changing the portion recalculates with four decimals, not rounded ones.
+    final amount = find.byWidgetPredicate(
+      (widget) => widget is TextField && widget.decoration?.labelText == '份量',
+    );
+    await tester.enterText(amount, '2');
+    await tester.pump();
+    expect(_field(tester, '热量').controller!.text, '116.3733');
+    expect(_field(tester, '蛋白质').controller!.text, '2.6267');
+
+    // A manual nutrition edit is kept when the portion changes again.
+    await tester.enterText(
+      find.byWidgetPredicate(
+        (widget) => widget is TextField && widget.decoration?.labelText == '热量',
+      ),
+      '999',
+    );
+    await tester.pump();
+    expect(find.text('按份量重算'), findsOneWidget);
+    await tester.tap(find.text('克'));
+    await tester.pump();
+    await tester.enterText(amount, '300');
+    await tester.pump();
+    expect(_field(tester, '热量').controller!.text, '999');
+
+    // Explicit recalculation uses the original per-gram baseline.
+    await tester.tap(find.text('按份量重算'));
+    await tester.pump();
+    expect(_field(tester, '热量').controller!.text, '349.12');
+    expect(_field(tester, '蛋白质').controller!.text, '7.88');
+  });
+}
+
+TextField _field(WidgetTester tester, String label) {
+  return tester
+      .widgetList<TextField>(find.byType(TextField))
+      .firstWhere((field) => field.decoration?.labelText == label);
 }

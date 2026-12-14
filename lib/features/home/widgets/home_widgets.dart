@@ -167,7 +167,10 @@ class _EnergyCard extends StatelessWidget {
             children: [
               Expanded(child: Text('今日能量', style: t.text.cardTitle)),
               if (targets != null)
-                Text('目标 ${targetCalories.round()} kcal', style: t.text.caption)
+                Text(
+                  '目标 ${formatNutrient(targetCalories)} kcal',
+                  style: t.text.caption,
+                )
               else
                 TextButton(onPressed: onSetTarget, child: const Text('设置目标')),
             ],
@@ -198,11 +201,14 @@ class _EnergyCard extends StatelessWidget {
                         Flexible(
                           child: AnimatedNumber(
                             value: hasTarget ? remaining.abs() : intake,
+                            fractionDigits: 1,
+                            formatter: formatNutrient,
                             style: t.text.numberLarge.copyWith(
                               color: over ? overColor : t.textPrimary,
                             ),
                             semanticsLabel:
-                                '${hasTarget ? (over ? '已超出' : '还可吃') : '今日已摄入'} ${(hasTarget ? remaining.abs() : intake).round()} 千卡',
+                                '${hasTarget ? (over ? '已超出' : '还可吃') : '今日已摄入'} '
+                                '${formatNutrient(hasTarget ? remaining.abs() : intake)} 千卡',
                           ),
                         ),
                         SizedBox(width: t.space.xs),
@@ -400,7 +406,7 @@ class _TodayHalfCard extends StatelessWidget {
           ),
           SizedBox(height: t.space.xxxs),
           Text(
-            entryCount == 0 ? '点按开始记录' : '共 ${calories.round()} kcal',
+            entryCount == 0 ? '点按开始记录' : '共 ${formatNutrient(calories)} kcal',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: t.text.caption,
@@ -458,8 +464,9 @@ class _SevenDayHalfCard extends StatelessWidget {
             logged.isEmpty
                 ? '记录几天后看趋势'
                 : plannedDeficit > 0
-                ? '日均 ${average >= 0 ? '+' : ''}${average.round()} · 计划 ${plannedDeficit.round()}'
-                : '日均 ${average >= 0 ? '+' : ''}${average.round()} kcal',
+                ? '日均 ${average >= 0 ? '+' : ''}${formatNutrient(average)} · '
+                      '计划 ${formatNutrient(plannedDeficit)}'
+                : '日均 ${average >= 0 ? '+' : ''}${formatNutrient(average)} kcal',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: t.text.caption,

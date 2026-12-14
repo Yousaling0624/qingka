@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/db/app_database.dart';
+import '../../core/models/food_units.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
@@ -13,6 +14,7 @@ import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_detail_scaffold.dart';
 import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/number_input_formatter.dart';
 
 const _categories = [
   '全部',
@@ -29,6 +31,18 @@ const _categories = [
   '饮品',
   '调味',
 ];
+
+DateTime entryTimeFor(DateTime day, String mealType) {
+  final now = DateTime.now();
+  if (isSameDay(day, now)) return now;
+  final hour = switch (mealType) {
+    'breakfast' => 8,
+    'lunch' => 12,
+    'dinner' => 18,
+    _ => 15,
+  };
+  return DateTime(day.year, day.month, day.day, hour);
+}
 
 class AddFoodScreen extends ConsumerStatefulWidget {
   const AddFoodScreen({super.key, required this.mealType, required this.day});
@@ -212,6 +226,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                     widget.mealType,
                     widget.day,
                   ),
+                  onQuickAdd: () => _quickAdd(filtered[index]),
                 ),
               ),
             ];
@@ -225,6 +240,63 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
     final day = Uri.encodeComponent(widget.day.toIso8601String());
     context.push('/photo?meal=${widget.mealType}&day=$day');
   }
+
+  /// Huawei-style "+" on a row: add the default portion immediately, with an
+  /// undo action. Tapping the row still opens the editable portion sheet.
+  Future<void> _quickAdd(Food food) async {
+    final db = ref.read(databaseProvider);
+    final messenger = ScaffoldMessenger.of(context);
+    final units = resolveFoodUnits(
+      unitsJson: food.unitsJson,
+      portionLabel: food.portionLabel,
+      portionGrams: food.defaultPortionGrams,
+    );
+    final unit = preferredUnit(units, food.portionLabel);
+    final amount = unit == null
+        ? null
+        : amountForPortion(portionGrams: food.defaultPortionGrams, unit: unit);
+    final grams = food.defaultPortionGrams;
+    final ratio = grams / 100;
+    final calories = food.caloriesPer100g * ratio;
+    final id = const Uuid().v4();
+    try {
+      await db.addMealEntry(
+        MealEntriesCompanion.insert(
+          id: id,
+          eatenAt: entryTimeFor(widget.day, widget.mealType),
+          mealType: widget.mealType,
+          foodId: Value(food.id),
+          name: food.name,
+          grams: grams,
+          unitLabel: Value(unit?.label ?? ''),
+          unitGrams: Value<double?>(unit?.grams),
+          unitAmount: Value<double?>(amount),
+          calories: calories,
+          proteinG: food.proteinPer100g * ratio,
+          fatG: food.fatPer100g * ratio,
+          carbsG: food.carbsPer100g * ratio,
+          sodiumMg: food.sodiumPer100g * ratio,
+        ),
+      );
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            '已添加 ${food.name} · ${food.portionLabel} · '
+            '${formatNutrient(calories)} kcal',
+          ),
+          duration: const Duration(seconds: 4),
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () => db.deleteMealEntry(id),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      showAppSnack(context, '添加失败：$e', error: true);
+    }
+  }
 }
 
 class _FoodRow extends StatelessWidget {
@@ -233,18 +305,34 @@ class _FoodRow extends StatelessWidget {
     required this.first,
     required this.last,
     required this.onTap,
+    required this.onQuickAdd,
   });
 
   final Food food;
   final bool first;
   final bool last;
   final VoidCallback onTap;
+  final VoidCallback onQuickAdd;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final categoryColor = _categoryColor(food.category, t);
     final radius = Radius.circular(t.radii.card);
+    final units = resolveFoodUnits(
+      unitsJson: food.unitsJson,
+      portionLabel: food.portionLabel,
+      portionGrams: food.defaultPortionGrams,
+    );
+    final unit = preferredUnit(units, food.portionLabel);
+    final portionCalories =
+        food.caloriesPer100g * food.defaultPortionGrams / 100;
+    final portionText = unit == null
+        ? '${formatNutrient(food.caloriesPer100g)} kcal/100g'
+        : '${formatNutrient(portionCalories)} kcal/${food.portionLabel}';
+    final detail = unit == null
+        ? '$portionText · 蛋白 ${formatNutrient(food.proteinPer100g)}g'
+        : '$portionText · 每100g ${formatNutrient(food.caloriesPer100g)} kcal';
     return ClipRRect(
       borderRadius: BorderRadius.vertical(
         top: first ? radius : Radius.zero,
@@ -293,7 +381,7 @@ class _FoodRow extends StatelessWidget {
                         ),
                         SizedBox(height: t.space.xxxs),
                         Text(
-                          '${food.category} · ${food.caloriesPer100g.round()} kcal/100g · 蛋白 ${food.proteinPer100g.round()}g'
+                          '${food.category} · $detail'
                           '${food.source == 'estimate' ? ' · 估算' : ''}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -303,17 +391,24 @@ class _FoodRow extends StatelessWidget {
                     ),
                   ),
                   SizedBox(width: t.space.sm),
-                  Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: t.accentSoft,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      Icons.add_rounded,
-                      size: 20,
-                      color: t.accentStrong,
+                  Tooltip(
+                    message: '快速添加 ${food.portionLabel}',
+                    child: SizedBox(
+                      width: 32,
+                      height: 32,
+                      child: Material(
+                        color: t.accentSoft,
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: onQuickAdd,
+                          child: Icon(
+                            Icons.add_rounded,
+                            size: 20,
+                            color: t.accentStrong,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -370,53 +465,88 @@ class _PortionSheet extends ConsumerStatefulWidget {
 }
 
 class _PortionSheetState extends ConsumerState<_PortionSheet> {
-  late final TextEditingController _grams;
+  late final TextEditingController _amount;
+  late final List<FoodUnit> _units;
+  FoodUnit? _unit;
   late String _meal;
   bool _saving = false;
 
   @override
   void initState() {
     super.initState();
-    _grams = TextEditingController(
-      text: widget.food.defaultPortionGrams.round().toString(),
+    final food = widget.food;
+    _units = resolveFoodUnits(
+      unitsJson: food.unitsJson,
+      portionLabel: food.portionLabel,
+      portionGrams: food.defaultPortionGrams,
     );
+    _unit = preferredUnit(_units, food.portionLabel);
+    final amount = _unit == null
+        ? food.defaultPortionGrams
+        : amountForPortion(portionGrams: food.defaultPortionGrams, unit: _unit);
+    _amount = TextEditingController(text: formatEditableNumber(amount));
     _meal = widget.initialMeal;
   }
 
   @override
   void dispose() {
-    _grams.dispose();
+    _amount.dispose();
     super.dispose();
   }
 
-  double get _gramsValue =>
-      double.tryParse(_grams.text.trim()) ?? widget.food.defaultPortionGrams;
+  double? get _amountValue => parseInputNumber(_amount.text);
 
-  double get _ratio => _gramsValue / 100;
-
-  DateTime get _eatenAt {
-    final now = DateTime.now();
-    if (isSameDay(widget.day, now)) return now;
-    final hour = switch (_meal) {
-      'breakfast' => 8,
-      'lunch' => 12,
-      'dinner' => 18,
-      _ => 15,
-    };
-    return DateTime(widget.day.year, widget.day.month, widget.day.day, hour);
+  double? get _gramsValue {
+    final amount = _amountValue;
+    if (amount == null) return null;
+    final unit = _unit;
+    return unit == null ? amount : amount * unit.grams;
   }
+
+  String? get _error => validatePortionGrams(_gramsValue);
+
+  void _selectUnit(FoodUnit? unit) {
+    final grams = _gramsValue;
+    setState(() {
+      _unit = unit;
+      if (grams != null) {
+        _amount.text = formatEditableNumber(
+          unit == null ? grams : grams / unit.grams,
+        );
+      }
+    });
+  }
+
+  void _setGrams(double grams, {bool preferUnit = true}) {
+    setState(() {
+      final unit = preferUnit
+          ? preferredUnit(_units, widget.food.portionLabel)
+          : null;
+      _unit = unit;
+      _amount.text = formatEditableNumber(
+        unit == null ? grams : grams / unit.grams,
+      );
+    });
+  }
+
+  DateTime get _eatenAt => entryTimeFor(widget.day, _meal);
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final food = widget.food;
+    final grams = _gramsValue;
+    final validGrams = grams != null && validatePortionGrams(grams) == null;
+    final ratio = validGrams ? grams / 100 : null;
+    final unit = _unit;
+    final defaultUnit = preferredUnit(_units, food.portionLabel);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(food.name, style: t.text.section),
         SizedBox(height: t.space.xxxs),
         Text(
-          '${food.category} · 每 100g ${food.caloriesPer100g.round()} kcal'
+          '${food.category} · 每 100g ${formatNutrient(food.caloriesPer100g)} kcal'
           '${food.source == 'estimate' ? ' · 估算值' : ''}',
           style: t.text.caption,
         ),
@@ -436,15 +566,48 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
         SizedBox(height: t.space.md),
         Text('份量', style: t.text.captionStrong),
         SizedBox(height: t.space.xs),
+        Wrap(
+          spacing: t.space.sm,
+          runSpacing: t.space.sm,
+          children: [
+            GlassPill(
+              label: '克',
+              selected: _unit == null,
+              onTap: () => _selectUnit(null),
+            ),
+            for (final option in _units)
+              GlassPill(
+                label: option.label,
+                selected: _unit == option,
+                onTap: () => _selectUnit(option),
+              ),
+          ],
+        ),
+        SizedBox(height: t.space.xs),
         TextField(
-          controller: _grams,
+          controller: _amount,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: const [DecimalTextInputFormatter()],
           decoration: InputDecoration(
-            suffixText: 'g',
-            helperText: '默认一份约 ${food.portionLabel}',
+            labelText: '数量',
+            suffixText: unit?.label ?? 'g',
+            errorText: _amount.text.isEmpty ? null : _error,
+            helperText: unit == null
+                ? '默认 ${food.portionLabel} ≈ '
+                      '${formatGrams(food.defaultPortionGrams)}'
+                : '1${unit.label} ≈ ${formatGrams(unit.grams)}',
+            helperMaxLines: 2,
           ),
           onChanged: (_) => setState(() {}),
         ),
+        if (unit != null && validGrams)
+          Padding(
+            padding: EdgeInsets.only(top: t.space.xxs),
+            child: Text(
+              '≈ ${formatGrams(grams)}',
+              style: t.text.caption.copyWith(color: t.textSecondary),
+            ),
+          ),
         SizedBox(height: t.space.sm),
         Wrap(
           spacing: t.space.sm,
@@ -452,22 +615,21 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
           children: [
             GlassPill(
               label: '一份 ${food.portionLabel}',
-              onTap: () => setState(
-                () => _grams.text = food.defaultPortionGrams.round().toString(),
-              ),
+              onTap: () => _setGrams(food.defaultPortionGrams),
             ),
             GlassPill(
               label: '半份',
-              onTap: () => setState(
-                () => _grams.text = (food.defaultPortionGrams / 2)
-                    .round()
-                    .toString(),
-              ),
+              onTap: () => _setGrams(food.defaultPortionGrams / 2),
             ),
             GlassPill(
               label: '100g',
-              onTap: () => setState(() => _grams.text = '100'),
+              onTap: () => _setGrams(100, preferUnit: false),
             ),
+            if (defaultUnit != null && unit != defaultUnit)
+              GlassPill(
+                label: '1${defaultUnit.label}',
+                onTap: () => _setGrams(defaultUnit.grams),
+              ),
           ],
         ),
         SizedBox(height: t.space.lg),
@@ -484,7 +646,9 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
                   Expanded(
                     child: StatColumn(
                       label: '热量',
-                      value: '${(food.caloriesPer100g * _ratio).round()}',
+                      value: ratio == null
+                          ? '—'
+                          : formatNutrient(food.caloriesPer100g * ratio),
                       unit: 'kcal',
                       color: t.accentStrong,
                     ),
@@ -492,7 +656,9 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
                   Expanded(
                     child: StatColumn(
                       label: '蛋白',
-                      value: '${(food.proteinPer100g * _ratio).round()}',
+                      value: ratio == null
+                          ? '—'
+                          : formatNutrient(food.proteinPer100g * ratio),
                       unit: 'g',
                       color: t.protein,
                     ),
@@ -500,7 +666,9 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
                   Expanded(
                     child: StatColumn(
                       label: '脂肪',
-                      value: '${(food.fatPer100g * _ratio).round()}',
+                      value: ratio == null
+                          ? '—'
+                          : formatNutrient(food.fatPer100g * ratio),
                       unit: 'g',
                       color: t.fat,
                     ),
@@ -508,7 +676,9 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
                   Expanded(
                     child: StatColumn(
                       label: '碳水',
-                      value: '${(food.carbsPer100g * _ratio).round()}',
+                      value: ratio == null
+                          ? '—'
+                          : formatNutrient(food.carbsPer100g * ratio),
                       unit: 'g',
                       color: t.carbs,
                     ),
@@ -519,7 +689,9 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
               Divider(height: 1, color: t.divider),
               SizedBox(height: t.space.xs),
               Text(
-                '钠 ${(food.sodiumPer100g * _ratio).round()} mg',
+                ratio == null
+                    ? '钠 —'
+                    : '钠 ${formatNutrient(food.sodiumPer100g * ratio)} mg',
                 style: t.text.caption,
               ),
             ],
@@ -534,7 +706,7 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
             style: PillButtonStyle.primary,
             expand: true,
             loading: _saving,
-            onPressed: _saving ? null : _save,
+            onPressed: _saving || _error != null ? null : _save,
           ),
         ),
       ],
@@ -543,16 +715,19 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
 
   Future<void> _save() async {
     final grams = _gramsValue;
-    if (grams <= 0 || grams > 3000) {
-      showAppSnack(context, '请输入 1–3000g 的份量', error: true);
+    final error = validatePortionGrams(grams);
+    if (error != null) {
+      showAppSnack(context, error, error: true);
       return;
     }
+    final amount = _amountValue;
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
       final food = widget.food;
-      final ratio = grams / 100;
+      final ratio = grams! / 100;
       final calories = food.caloriesPer100g * ratio;
+      final unit = _unit;
       await ref
           .read(databaseProvider)
           .addMealEntry(
@@ -563,6 +738,9 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
               foodId: Value(food.id),
               name: food.name,
               grams: grams,
+              unitLabel: Value(unit?.label ?? ''),
+              unitGrams: Value<double?>(unit?.grams),
+              unitAmount: Value<double?>(unit == null ? null : amount),
               calories: calories,
               proteinG: food.proteinPer100g * ratio,
               fatG: food.fatPer100g * ratio,
@@ -573,7 +751,13 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
       if (!mounted) return;
       Navigator.of(context).pop();
       messenger.showSnackBar(
-        SnackBar(content: Text('已添加 ${food.name} · ${calories.round()} kcal')),
+        SnackBar(
+          content: Text(
+            '已添加 ${food.name} · '
+            '${formatPortion(grams: grams, unitLabel: unit?.label ?? '', unitAmount: amount)}'
+            ' · ${formatNutrient(calories)} kcal',
+          ),
+        ),
       );
     } catch (e) {
       if (!mounted) return;

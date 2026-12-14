@@ -228,7 +228,8 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            '已保存 ${_items.length} 项 · ${_totalCalories.round()} kcal',
+            '已保存 ${_items.length} 项 · '
+            '${formatNutrient(_totalCalories)} kcal',
           ),
         ),
       );
@@ -245,7 +246,7 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
       context: context,
       builder: (_) => _GramsDialog(
         title: '修改 ${item.name} 的份量',
-        initial: item.grams.round().toString(),
+        initial: formatEditableNumber(item.grams),
       ),
     );
     if (value == null || value <= 0 || value > 3000) return;

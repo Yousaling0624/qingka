@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/db/app_database.dart';
+import '../../core/models/food_units.dart';
 import '../../core/providers.dart';
 import '../../core/services/ai_service.dart';
 import '../../core/theme/app_tokens.dart';
@@ -12,6 +13,7 @@ import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_detail_scaffold.dart';
 import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/number_input_formatter.dart';
 
 const _customCategories = [
   '主食',
@@ -34,6 +36,16 @@ class CustomFoodScreen extends ConsumerStatefulWidget {
   ConsumerState<CustomFoodScreen> createState() => _CustomFoodScreenState();
 }
 
+class _UnitDraft {
+  final label = TextEditingController();
+  final grams = TextEditingController();
+
+  void dispose() {
+    label.dispose();
+    grams.dispose();
+  }
+}
+
 class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
   final _name = TextEditingController();
   final _calories = TextEditingController();
@@ -43,6 +55,7 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
   final _sodium = TextEditingController();
   final _portionGrams = TextEditingController(text: '100');
   final _portionLabel = TextEditingController(text: '1 份');
+  final List<_UnitDraft> _units = [];
 
   String _category = '菜品';
   bool _saving = false;
@@ -58,6 +71,9 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
     _sodium.dispose();
     _portionGrams.dispose();
     _portionLabel.dispose();
+    for (final unit in _units) {
+      unit.dispose();
+    }
     super.dispose();
   }
 
@@ -132,7 +148,40 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
     final fat = _value(_fat);
     final carbs = _value(_carbs);
     final sodium = _value(_sodium);
-    final portion = _value(_portionGrams);
+    final units = <FoodUnit>[];
+    final unitLabels = <String>{};
+    for (final draft in _units) {
+      final label = draft.label.text.trim();
+      final gramsText = draft.grams.text.trim();
+      if (label.isEmpty && gramsText.isEmpty) continue;
+      final grams = double.tryParse(gramsText);
+      if (label.isEmpty) {
+        showAppSnack(context, '给单位起个名字，例如「个」', error: true);
+        return;
+      }
+      if (grams == null || grams < 0.1 || grams > 3000) {
+        showAppSnack(context, '「$label」的克数请在 0.1–3000g 之间', error: true);
+        return;
+      }
+      if (!unitLabels.add(label)) {
+        showAppSnack(context, '单位「$label」重复了', error: true);
+        return;
+      }
+      units.add(FoodUnit(label: label, grams: grams));
+    }
+
+    var portion = _value(_portionGrams);
+    var label = _portionLabel.text.trim().isEmpty
+        ? '1 份'
+        : _portionLabel.text.trim();
+    // The first unit becomes the default serving when the user left the
+    // defaults untouched; otherwise respect the explicit portion fields.
+    if (units.isNotEmpty &&
+        _portionGrams.text.trim() == '100' &&
+        label == '1 份') {
+      portion = units.first.grams;
+      label = '1${units.first.label}';
+    }
 
     if (name.isEmpty) {
       showAppSnack(context, '给食物起个名字', error: true);
@@ -154,9 +203,6 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final label = _portionLabel.text.trim().isEmpty
-          ? '1 份'
-          : _portionLabel.text.trim();
       await ref
           .read(databaseProvider)
           .addCustomFood(
@@ -172,6 +218,7 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
               sodiumPer100g: sodium,
               defaultPortionGrams: Value(portion),
               portionLabel: Value(label),
+              unitsJson: Value(encodeFoodUnits(units)),
               source: const Value('custom'),
               isCustom: const Value(true),
             ),
@@ -303,8 +350,87 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
             ],
           ),
         ),
+        SizedBox(height: t.space.gap),
+        const AppSectionTitle(title: '份量单位（可选）'),
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '例如「个」= 50g。记录时可在克和单位之间切换，第一个单位会作为默认份量。',
+                style: t.text.caption,
+              ),
+              for (var i = 0; i < _units.length; i++) ...[
+                SizedBox(height: t.space.sm),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: _labeledField(
+                        label: '单位',
+                        child: TextField(
+                          controller: _units[i].label,
+                          decoration: const InputDecoration(hintText: '个'),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: t.space.sm),
+                    Expanded(
+                      flex: 3,
+                      child: _labeledField(
+                        label: '每单位克数',
+                        child: TextField(
+                          controller: _units[i].grams,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          inputFormatters: const [
+                            DecimalTextInputFormatter(maxIntegerDigits: 4),
+                          ],
+                          decoration: const InputDecoration(suffixText: 'g'),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: EdgeInsets.only(top: t.space.lg),
+                      child: IconButton(
+                        tooltip: '删除单位',
+                        onPressed: () => _removeUnit(i),
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 20,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              SizedBox(height: t.space.sm),
+              TextButton.icon(
+                onPressed: _addUnit,
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('添加单位'),
+              ),
+            ],
+          ),
+        ),
       ],
     );
+  }
+
+  void _addUnit() {
+    if (_units.length >= 6) {
+      showAppSnack(context, '最多添加 6 个单位', error: true);
+      return;
+    }
+    setState(() => _units.add(_UnitDraft()));
+  }
+
+  void _removeUnit(int index) {
+    setState(() {
+      _units.removeAt(index).dispose();
+    });
   }
 
   Widget _labeledField({required String label, required Widget child}) {
@@ -330,6 +456,7 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
       child: TextField(
         controller: controller,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        inputFormatters: const [DecimalTextInputFormatter(maxIntegerDigits: 6)],
         decoration: InputDecoration(suffixText: suffix),
       ),
     );
