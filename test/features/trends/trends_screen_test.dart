@@ -202,4 +202,141 @@ void main() {
     expect(find.text('AI 建议暂时不可用，已显示本地建议'), findsNothing);
     expect(find.text('AI 未配置，当前显示本地建议'), findsNothing);
   });
+
+  testWidgets('weight card shows projected goal date for a steady trend', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 3200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final day = startOfDay(DateTime.now());
+    final weights = [
+      for (var i = 0; i < 3; i++)
+        WeightLog(
+          id: 'w$i',
+          weightKg: 78.0 - i * 1.0,
+          loggedAt: day.subtract(Duration(days: 13 - i * 6)),
+          note: '',
+          createdAt: day,
+        ),
+    ];
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          daySummariesProvider.overrideWith(
+            (ref) async => const <DaySummary>[],
+          ),
+          weightLogsProvider.overrideWith((ref) => Stream.value(weights)),
+          plannedDeficitProvider.overrideWithValue(500),
+          settingsProvider.overrideWith(
+            (ref) => Stream.value(const <String, String>{}),
+          ),
+          aiConfigProvider.overrideWith((ref) async => AiConfig.defaults),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const Scaffold(body: TrendsScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('kg/周'), findsOneWidget);
+    expect(find.textContaining('预计'), findsOneWidget);
+    expect(find.textContaining('达到目标'), findsOneWidget);
+  });
+
+  testWidgets('weight card flags a trend moving away from the goal', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 3200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final day = startOfDay(DateTime.now());
+    final weights = [
+      for (var i = 0; i < 3; i++)
+        WeightLog(
+          id: 'w$i',
+          weightKg: 70.0 + i * 1.0,
+          loggedAt: day.subtract(Duration(days: 13 - i * 6)),
+          note: '',
+          createdAt: day,
+        ),
+    ];
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          daySummariesProvider.overrideWith(
+            (ref) async => const <DaySummary>[],
+          ),
+          weightLogsProvider.overrideWith((ref) => Stream.value(weights)),
+          plannedDeficitProvider.overrideWithValue(500),
+          settingsProvider.overrideWith(
+            (ref) => Stream.value(const <String, String>{}),
+          ),
+          aiConfigProvider.overrideWith((ref) async => AiConfig.defaults),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const Scaffold(body: TrendsScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('+'), findsWidgets);
+    expect(find.textContaining('与目标方向相反'), findsOneWidget);
+  });
+
+  testWidgets('weight card reports achieved goal within tolerance', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 3200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final day = startOfDay(DateTime.now());
+    final weights = [
+      WeightLog(
+        id: 'w0',
+        weightKg: 65.1,
+        loggedAt: day.subtract(const Duration(days: 1)),
+        note: '',
+        createdAt: day,
+      ),
+    ];
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          daySummariesProvider.overrideWith(
+            (ref) async => const <DaySummary>[],
+          ),
+          weightLogsProvider.overrideWith((ref) => Stream.value(weights)),
+          plannedDeficitProvider.overrideWithValue(500),
+          settingsProvider.overrideWith(
+            (ref) => Stream.value(const <String, String>{}),
+          ),
+          aiConfigProvider.overrideWith((ref) async => AiConfig.defaults),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const Scaffold(body: TrendsScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('已达到目标体重'), findsOneWidget);
+  });
 }

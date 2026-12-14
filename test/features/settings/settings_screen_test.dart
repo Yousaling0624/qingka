@@ -62,4 +62,42 @@ void main() {
     expect(find.text('雾蓝'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('settings lists reminders and 我的食物 entry points', (tester) async {
+    tester.view.physicalSize = const Size(360, 3200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          settingsProvider.overrideWith(
+            (ref) => Stream.value(const <String, String>{}),
+          ),
+          macroTargetsProvider.overrideWithValue(
+            const MacroTargets(
+              calories: 1800,
+              proteinG: 120,
+              fatG: 60,
+              carbsG: 195,
+              sodiumMg: 2000,
+            ),
+          ),
+          aiConfigProvider.overrideWith((ref) async => AiConfig.defaults),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const Scaffold(body: SettingsScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('提醒'), findsOneWidget);
+    expect(find.text('已关闭 · 断食、三餐、称重与周复盘'), findsOneWidget);
+    expect(find.text('我的食物'), findsOneWidget);
+    expect(find.text('管理自定义食物与 AI 识别菜品'), findsOneWidget);
+  });
 }

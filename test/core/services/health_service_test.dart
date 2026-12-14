@@ -1,3 +1,5 @@
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:health/health.dart';
 import 'package:qingka/core/db/app_database.dart';
@@ -303,4 +305,154 @@ void main() {
       expect(average, closeTo(300, 0.01));
     });
   });
+
+  group('Health Connect weight', () {
+    late AppDatabase db;
+
+    setUp(() {
+      db = AppDatabase.forTesting(NativeDatabase.memory());
+    });
+
+    tearDown(() => db.close());
+
+    Future<void> seedProfile() async {
+      await db.saveProfile(
+        ProfilesCompanion.insert(
+          sex: 'male',
+          birthYear: 1996,
+          heightCm: 175,
+          weightKg: 75,
+          goalWeightKg: 65,
+          activityLevel: 'moderate',
+          weeklyRateKg: -0.5,
+          onboardingDone: const Value(true),
+        ),
+      );
+    }
+
+    test(
+      'authorized weight is imported once per day and updates profile',
+      () async {
+        await seedProfile();
+        final at = DateTime.now().subtract(const Duration(hours: 2));
+        final adapter = _FakeHealthAdapter(
+          sdkStatus: HealthConnectSdkStatus.sdkAvailable,
+          granted: {
+            HealthDataType.STEPS,
+            HealthDataType.ACTIVE_ENERGY_BURNED,
+            HealthDataType.BASAL_ENERGY_BURNED,
+            HealthDataType.WEIGHT,
+          },
+          points: {
+            HealthDataType.WEIGHT: [
+              _weightPoint(74.2, at),
+              _weightPoint(74.4, at.add(const Duration(minutes: 10))),
+            ],
+          },
+        );
+        final service = HealthService(db, adapter: adapter);
+
+        final summary = await service.fetchHealthConnectStatus();
+
+        expect(summary.weightGranted, isTrue);
+        expect(summary.hasWeight, isTrue);
+        expect(summary.latestWeightKg, 74.4);
+        expect(summary.weightAt, at.add(const Duration(minutes: 10)));
+        final logs = await db.getWeightLogs();
+        expect(logs, hasLength(1));
+        expect(logs.single.weightKg, 74.4);
+        expect(logs.single.note, 'Health Connect');
+        final profile = await db.getProfile();
+        expect(profile!.weightKg, 74.4);
+        expect(
+          await db.getSetting(SettingsKeys.healthWeightSyncedAt),
+          isNotNull,
+        );
+
+        // A second sync the same day must not insert a duplicate log.
+        await service.fetchHealthConnectStatus();
+        expect(await db.getWeightLogs(), hasLength(1));
+      },
+    );
+
+    test(
+      'missing weight permission is reported in the summary message',
+      () async {
+        await seedProfile();
+        final adapter = _FakeHealthAdapter(
+          sdkStatus: HealthConnectSdkStatus.sdkAvailable,
+          granted: {
+            HealthDataType.STEPS,
+            HealthDataType.ACTIVE_ENERGY_BURNED,
+            HealthDataType.BASAL_ENERGY_BURNED,
+          },
+        );
+        final service = HealthService(db, adapter: adapter);
+
+        final summary = await service.fetchHealthConnectStatus();
+
+        expect(summary.weightGranted, isFalse);
+        expect(summary.hasWeight, isFalse);
+        expect(summary.message, contains('体重'));
+        expect(await db.getWeightLogs(), isEmpty);
+      },
+    );
+  });
+}
+
+class _FakeHealthAdapter implements HealthAdapter {
+  _FakeHealthAdapter({
+    required this.sdkStatus,
+    required this.granted,
+    this.points = const {},
+  });
+
+  final HealthConnectSdkStatus sdkStatus;
+  final Set<HealthDataType> granted;
+  final Map<HealthDataType, List<HealthDataPoint>> points;
+
+  @override
+  Future<void> configure() async {}
+
+  @override
+  Future<HealthConnectSdkStatus?> status() async => sdkStatus;
+
+  @override
+  Future<bool?> hasPermissions(
+    List<HealthDataType> types, {
+    List<HealthDataAccess>? permissions,
+  }) async => types.every(granted.contains);
+
+  @override
+  Future<bool> requestAuthorization(
+    List<HealthDataType> types, {
+    List<HealthDataAccess>? permissions,
+  }) async => true;
+
+  @override
+  Future<void> installHealthConnect() async {}
+
+  @override
+  Future<List<HealthDataPoint>> readPoints({
+    required DateTime start,
+    required DateTime end,
+    required List<HealthDataType> types,
+  }) async {
+    return [for (final type in types) ...?points[type]];
+  }
+}
+
+HealthDataPoint _weightPoint(double kg, DateTime at) {
+  return HealthDataPoint(
+    uuid: 'weight-${at.millisecondsSinceEpoch}',
+    value: NumericHealthValue(numericValue: kg),
+    type: HealthDataType.WEIGHT,
+    unit: HealthDataUnit.KILOGRAM,
+    dateFrom: at,
+    dateTo: at,
+    sourcePlatform: HealthPlatformType.googleHealthConnect,
+    sourceDeviceId: 'test-device',
+    sourceId: 'test-source',
+    sourceName: 'test',
+  );
 }
