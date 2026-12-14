@@ -47,7 +47,7 @@ void main() {
   setUp(() => reduceGlassNotifier.value = false);
   tearDown(() => reduceGlassNotifier.value = false);
 
-  testWidgets('blur spans from the top and centers the title block', (
+  testWidgets('blur leaves equal gaps above and below the title block', (
     tester,
   ) async {
     const statusTop = 24.0;
@@ -69,7 +69,12 @@ void main() {
     final edge = blur.edges.single;
     expect(edge.type, EdgeType.topEdge);
     final titleRect = tester.getRect(find.byKey(const Key('page-large-title')));
-    expect(edge.size, closeTo(titleRect.center.dy * 2, 0.01));
+    // The gap from the status bar to the text equals the gap from the text to
+    // the bottom of the blur.
+    expect(
+      edge.size,
+      closeTo(titleRect.bottom + (titleRect.top - statusTop), 0.01),
+    );
     expect(edge.size, greaterThan(titleRect.bottom));
     expect(edge.sigma, AppMetrics.headerBlurSigma);
     expect(edge.controlPoints.map((p) => p.position), [
@@ -106,11 +111,11 @@ void main() {
     final blur = tester.widget<SoftEdgeBlur>(find.byType(SoftEdgeBlur));
     final titleRect = tester.getRect(find.byKey(const Key('page-large-title')));
     final subtitleRect = tester.getRect(find.text('近 7 天'));
-    // Text block center sits at half the blur height, and the blur extends
-    // below the last line of text.
+    // The gap from the status bar to the text equals the gap from the text to
+    // the bottom of the blur.
     expect(
       blur.edges.single.size,
-      closeTo(titleRect.top + subtitleRect.bottom, 0.01),
+      closeTo(subtitleRect.bottom + (titleRect.top - 0), 0.01),
     );
     expect(blur.edges.single.size, greaterThan(subtitleRect.bottom));
     expect(blur.edges.single.sigma, AppMetrics.headerBlurSigma);
@@ -132,6 +137,53 @@ void main() {
     );
     expect(gradient.stops, AppMetrics.headerScrimStops);
     expect(gradient.colors.last.a, 0);
+  });
+
+  testWidgets('blur collapses to the compact bar when scrolled', (
+    tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(_host(controller: controller));
+    final expandedHeight = tester
+        .widget<SoftEdgeBlur>(find.byType(SoftEdgeBlur))
+        .edges
+        .single
+        .size;
+
+    controller.jumpTo(40);
+    await tester.pump();
+    final midHeight = tester
+        .widget<SoftEdgeBlur>(find.byType(SoftEdgeBlur))
+        .edges
+        .single
+        .size;
+    expect(midHeight, lessThan(expandedHeight));
+    expect(
+      midHeight,
+      greaterThan(AppMetrics.collapsedBarHeight + AppMetrics.headerBlurFade),
+    );
+
+    controller.jumpTo(400);
+    await tester.pump();
+    final edge = tester
+        .widget<SoftEdgeBlur>(find.byType(SoftEdgeBlur))
+        .edges
+        .single;
+    expect(
+      edge.size,
+      closeTo(AppMetrics.collapsedBarHeight + AppMetrics.headerBlurFade, 0.01),
+    );
+    expect(edge.size, lessThan(expandedHeight));
+    expect(
+      tester.getSize(find.byKey(const Key('header-blur-scrim'))).height,
+      closeTo(edge.size, 0.01),
+    );
+    final collapsedTitleRect = tester.getRect(
+      find.byKey(const Key('page-large-title')),
+    );
+    expect(edge.size, greaterThan(collapsedTitleRect.bottom));
   });
 
   testWidgets('blur-off removes the soft edge and strengthens the scrim', (
