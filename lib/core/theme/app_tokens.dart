@@ -724,16 +724,18 @@ abstract final class AppMetrics {
 
   /// Progressive header blur used by the four root tabs.
   ///
-  /// [headerBlurSigma] is the blur radius at the top edge; it eases down to
-  /// zero towards the bottom of the header. [headerBlurFade] is the clear
-  /// transition band below the collapsed bar that lets content dissolve into
-  /// sharp focus. The scrim keeps status bar icons and the collapsed title
-  /// legible over blurred content.
-  static const int headerBlurLayers = 12;
-  static const double headerBlurSigma = 24;
-  static const double headerBlurMinSigma = 0.5;
-  static const double headerBlurFalloff = 1.6;
-  static const double headerBlurFade = 44;
+  /// The soft edge comes from the `soft_edge_blur` package: the scrolling
+  /// content is captured and a fixed top-edge Gaussian blur is masked along a
+  /// vertical gradient, strongest at the top edge and fading to sharp content
+  /// at the bottom of the header. The header height is derived from the
+  /// measured title block so the text sits at the vertical midpoint of the
+  /// blur, with the fade extending below the text. [headerBlurSigma] is the
+  /// Gaussian sigma at the top edge; [headerBlurFadeStart] keeps that top
+  /// portion fully blurred before the edge fades over the remaining height.
+  /// The scrim keeps status bar icons and the collapsed title legible over
+  /// blurred content.
+  static const double headerBlurSigma = 36;
+  static const double headerBlurFadeStart = 0.2;
 
   /// Five-stop readability scrim. Colours come from the current page
   /// background; only the alpha values are listed here. The last stop is fully

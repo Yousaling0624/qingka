@@ -297,7 +297,9 @@ class _FloatingNavBarState extends State<FloatingNavBar>
       settings: LiquidGlassSettings(
         refractionHeight: GlassTokens.capsuleRefractionHeight,
         refractionAmount: GlassTokens.capsuleRefractionAmount,
-        frost: GlassTokens.capsuleFrostSigma,
+        frost: dark
+            ? GlassTokens.capsuleFrostSigmaDark
+            : GlassTokens.capsuleFrostSigmaLight,
         dispersion: GlassTokens.capsuleDispersion,
         highlight: dark
             ? GlassTokens.capsuleHighlightDark

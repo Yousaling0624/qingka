@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qingka/core/theme/app_theme.dart';
+import 'package:qingka/core/theme/glass.dart';
 import 'package:qingka/core/widgets/app_page_scaffold.dart';
 import 'package:qingka/core/widgets/app_tag.dart';
-import 'package:qingka/core/widgets/progressive_blur.dart';
+import 'package:soft_edge_blur/soft_edge_blur.dart';
 
 Widget _host({
   bool withActions = false,
@@ -12,6 +13,7 @@ Widget _host({
   String title = '趋势',
   String? subtitle = '近 7 天',
   String? subtitleSecondary,
+  Future<void> Function()? onRefresh,
 }) {
   return MaterialApp(
     theme: AppTheme.light(),
@@ -20,6 +22,7 @@ Widget _host({
       title: title,
       subtitle: subtitle,
       subtitleSecondary: subtitleSecondary,
+      onRefresh: onRefresh,
       actions: withActions
           ? [
               const AppTag(
@@ -41,7 +44,10 @@ Widget _host({
 }
 
 void main() {
-  testWidgets('blur covers the status bar, title bar and fade band', (
+  setUp(() => reduceGlassNotifier.value = false);
+  tearDown(() => reduceGlassNotifier.value = false);
+
+  testWidgets('blur spans from the top and centers the title block', (
     tester,
   ) async {
     const statusTop = 24.0;
@@ -58,11 +64,30 @@ void main() {
       ),
     );
 
-    final rect = tester.getRect(find.byType(ProgressiveBlur));
-    expect(rect.top, 0);
+    final blur = tester.widget<SoftEdgeBlur>(find.byType(SoftEdgeBlur));
+    expect(blur.edges, hasLength(1));
+    final edge = blur.edges.single;
+    expect(edge.type, EdgeType.topEdge);
+    final titleRect = tester.getRect(find.byKey(const Key('page-large-title')));
+    expect(edge.size, closeTo(titleRect.center.dy * 2, 0.01));
+    expect(edge.size, greaterThan(titleRect.bottom));
+    expect(edge.sigma, AppMetrics.headerBlurSigma);
+    expect(edge.controlPoints.map((p) => p.position), [
+      0,
+      AppMetrics.headerBlurFadeStart,
+      1,
+    ]);
+    expect(edge.controlPoints.map((p) => p.type), [
+      ControlPointType.visible,
+      ControlPointType.visible,
+      ControlPointType.transparent,
+    ]);
     expect(
-      rect.height,
-      statusTop + AppMetrics.collapsedBarHeight + AppMetrics.headerBlurFade,
+      find.descendant(
+        of: find.byType(SoftEdgeBlur),
+        matching: find.byType(CustomScrollView),
+      ),
+      findsOneWidget,
     );
   });
 
@@ -78,24 +103,24 @@ void main() {
     expect(large.style?.fontSize, 40);
     expect(find.text('近 7 天'), findsOneWidget);
 
-    final header = tester.widget<ProgressiveBlur>(find.byType(ProgressiveBlur));
+    final blur = tester.widget<SoftEdgeBlur>(find.byType(SoftEdgeBlur));
+    final titleRect = tester.getRect(find.byKey(const Key('page-large-title')));
+    final subtitleRect = tester.getRect(find.text('近 7 天'));
+    // Text block center sits at half the blur height, and the blur extends
+    // below the last line of text.
     expect(
-      header.height,
-      AppMetrics.collapsedBarHeight + AppMetrics.headerBlurFade,
+      blur.edges.single.size,
+      closeTo(titleRect.top + subtitleRect.bottom, 0.01),
     );
-    expect(header.layers, AppMetrics.headerBlurLayers);
-    expect(header.sigma, AppMetrics.headerBlurSigma);
-    expect(
-      find.byKey(const ValueKey('progressive-blur-layer-0')),
-      findsOneWidget,
-    );
-    expect(find.byKey(const Key('progressive-blur-scrim')), findsOneWidget);
+    expect(blur.edges.single.size, greaterThan(subtitleRect.bottom));
+    expect(blur.edges.single.sigma, AppMetrics.headerBlurSigma);
+    expect(find.byKey(const Key('header-blur-scrim')), findsOneWidget);
 
     // The scrim uses the current theme background, not a literal colour, and
     // its last stop is fully transparent.
     final tokens = AppTheme.light().extension<AppTokens>()!;
     final scrim = tester.widget<DecoratedBox>(
-      find.byKey(const Key('progressive-blur-scrim')),
+      find.byKey(const Key('header-blur-scrim')),
     );
     final gradient =
         (scrim.decoration as BoxDecoration).gradient! as LinearGradient;
@@ -106,6 +131,31 @@ void main() {
       ),
     );
     expect(gradient.stops, AppMetrics.headerScrimStops);
+    expect(gradient.colors.last.a, 0);
+  });
+
+  testWidgets('blur-off removes the soft edge and strengthens the scrim', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_host());
+    expect(find.byType(SoftEdgeBlur), findsOneWidget);
+
+    reduceGlassNotifier.value = true;
+    await tester.pump();
+
+    expect(find.byType(SoftEdgeBlur), findsNothing);
+    expect(find.byType(CustomScrollView), findsOneWidget);
+    final tokens = AppTheme.light().extension<AppTokens>()!;
+    final scrim = tester.widget<DecoratedBox>(
+      find.byKey(const Key('header-blur-scrim')),
+    );
+    final gradient =
+        (scrim.decoration as BoxDecoration).gradient! as LinearGradient;
+    expect(gradient.colors, [
+      for (final opacity in AppMetrics.headerScrimFallbackOpacities)
+        tokens.background.withValues(alpha: opacity),
+    ]);
+    expect(gradient.colors.first.a, greaterThan(0.9));
     expect(gradient.colors.last.a, 0);
   });
 
@@ -191,6 +241,39 @@ void main() {
 
     expect(find.byKey(const Key('header-tag')), findsOneWidget);
     expect(find.text('第 2 天'), findsOneWidget);
+  });
+
+  testWidgets('refresh indicator paints above the blur, scrim and title', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_host(onRefresh: () async {}));
+
+    final refreshFinder = find.byType(RefreshIndicator);
+    expect(refreshFinder, findsOneWidget);
+    expect(
+      find.descendant(of: refreshFinder, matching: find.byType(SoftEdgeBlur)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: refreshFinder,
+        matching: find.byKey(const Key('page-large-title')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: find.byType(SoftEdgeBlur), matching: refreshFinder),
+      findsNothing,
+    );
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 200));
+    await tester.pump();
+    final progressFinder = find.byType(RefreshProgressIndicator);
+    expect(progressFinder, findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(SoftEdgeBlur), matching: progressFinder),
+      findsNothing,
+    );
   });
 
   testWidgets('renders an optional title suffix and second subtitle line', (
@@ -317,7 +400,7 @@ void main() {
       );
       expect(find.byKey(const Key('page-large-title')), findsOneWidget);
       expect(find.byKey(const Key('header-tag')), findsOneWidget);
-      expect(find.byType(ProgressiveBlur), findsOneWidget);
+      expect(find.byType(SoftEdgeBlur), findsOneWidget);
     }
   });
 
@@ -341,6 +424,6 @@ void main() {
       tester.getRect(find.text('区块 0')).top,
       closeTo(firstBlockTop - 40, 0.5),
     );
-    expect(find.byType(ProgressiveBlur), findsOneWidget);
+    expect(find.byType(SoftEdgeBlur), findsOneWidget);
   });
 }

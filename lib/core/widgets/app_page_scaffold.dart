@@ -2,18 +2,21 @@ import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
+import 'package:soft_edge_blur/soft_edge_blur.dart';
 
 import '../theme/app_motion.dart';
 import '../theme/app_tokens.dart';
-import 'progressive_blur.dart';
+import '../theme/glass.dart';
 
 /// Root-tab page frame with a collapsing large title.
 ///
-/// Content scrolls edge-to-edge behind a [ProgressiveBlur]. A single title
-/// layer floats above the blur and interpolates from the 40sp large title to
-/// the 20sp left-aligned bar title, so the expanded and collapsed states never
-/// render two titles at once. Subtitles fade out before the title reaches the
-/// bar and leave the layout at the halfway point.
+/// Content scrolls edge-to-edge and gets a soft top-edge blur (via the
+/// `soft_edge_blur` package) that is strongest at the top and fades to sharp
+/// content at the bottom of the header. A single title layer floats above it
+/// and interpolates from the 40sp large title to the 20sp left-aligned bar
+/// title, so the expanded and collapsed states never render two titles at
+/// once. Subtitles fade out before the title reaches the bar and leave the
+/// layout at the halfway point.
 class AppPageScaffold extends StatefulWidget {
   const AppPageScaffold({
     super.key,
@@ -198,8 +201,14 @@ class _AppPageScaffoldState extends State<AppPageScaffold> {
     );
     final collapsedTitleTop =
         statusTop + (AppMetrics.collapsedBarHeight - collapsedTitleHeight) / 2;
-    final headerHeight =
-        statusTop + AppMetrics.collapsedBarHeight + AppMetrics.headerBlurFade;
+    // The blur spans from the very top of the screen to below the title block,
+    // with the text centred between the two edges: the bottom edge extends the
+    // same distance below the text as the top edge sits above it.
+    final titleBlockCenterY = expandedTitleTop + titleBlockHeight / 2;
+    final headerHeight = math.max(
+      titleBlockCenterY * 2,
+      statusTop + AppMetrics.collapsedBarHeight,
+    );
 
     Widget scrollView = CustomScrollView(
       controller: _controller,
@@ -223,26 +232,71 @@ class _AppPageScaffoldState extends State<AppPageScaffold> {
     );
 
     final onRefresh = widget.onRefresh;
-    if (onRefresh != null) {
-      scrollView = RefreshIndicator(
-        color: t.accentStrong,
-        backgroundColor: t.card,
-        edgeOffset: statusTop + t.space.sm,
-        onRefresh: onRefresh,
-        child: scrollView,
-      );
-    }
-
-    return Stack(
+    Widget page = Stack(
       children: [
-        Positioned.fill(child: scrollView),
+        Positioned.fill(
+          child: ValueListenableBuilder<bool>(
+            valueListenable: reduceGlassNotifier,
+            builder: (context, blurDisabled, child) {
+              if (blurDisabled || AppMetrics.headerBlurSigma <= 0) {
+                return child!;
+              }
+              return SoftEdgeBlur(
+                key: const Key('header-soft-edge-blur'),
+                edges: [
+                  EdgeBlur(
+                    type: EdgeType.topEdge,
+                    size: headerHeight,
+                    sigma: AppMetrics.headerBlurSigma,
+                    controlPoints: [
+                      ControlPoint(position: 0, type: ControlPointType.visible),
+                      ControlPoint(
+                        position: AppMetrics.headerBlurFadeStart,
+                        type: ControlPointType.visible,
+                      ),
+                      ControlPoint(
+                        position: 1,
+                        type: ControlPointType.transparent,
+                      ),
+                    ],
+                  ),
+                ],
+                child: child!,
+              );
+            },
+            child: scrollView,
+          ),
+        ),
         Positioned(
           top: 0,
           left: 0,
           right: 0,
-          child: ProgressiveBlur(
-            height: headerHeight,
-            scrimColor: t.background,
+          child: IgnorePointer(
+            child: SizedBox(
+              height: headerHeight,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: reduceGlassNotifier,
+                builder: (context, blurDisabled, _) {
+                  final blur = !blurDisabled && AppMetrics.headerBlurSigma > 0;
+                  final scrim = LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      for (final opacity
+                          in blur
+                              ? AppMetrics.headerScrimOpacities
+                              : AppMetrics.headerScrimFallbackOpacities)
+                        t.background.withValues(alpha: opacity),
+                    ],
+                    stops: AppMetrics.headerScrimStops,
+                  );
+                  return DecoratedBox(
+                    key: const Key('header-blur-scrim'),
+                    decoration: BoxDecoration(gradient: scrim),
+                  );
+                },
+              ),
+            ),
           ),
         ),
         _PageHeader(
@@ -264,6 +318,19 @@ class _AppPageScaffoldState extends State<AppPageScaffold> {
         ),
       ],
     );
+
+    // The refresh indicator sits outside the blur, scrim and title layers so
+    // its spinner is painted on top of the header while pulling to refresh.
+    if (onRefresh != null) {
+      page = RefreshIndicator(
+        color: t.accentStrong,
+        backgroundColor: t.card,
+        edgeOffset: statusTop + t.space.sm,
+        onRefresh: onRefresh,
+        child: page,
+      );
+    }
+    return page;
   }
 
   static double _measureText(
