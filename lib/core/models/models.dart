@@ -54,6 +54,7 @@ class DaySummary {
     this.fatG = 0,
     this.carbsG = 0,
     this.entryCount = 0,
+    this.caloriesByMeal = const {},
   });
 
   final DateTime day;
@@ -70,6 +71,11 @@ class DaySummary {
 
   /// Number of logged meal entries; zero means the day was not recorded.
   final int entryCount;
+
+  /// Calories grouped by meal type (breakfast / lunch / dinner / snack).
+  /// Used by the weekly and monthly reports; defaults to empty so older
+  /// call sites and fixtures keep working.
+  final Map<String, double> caloriesByMeal;
 
   bool get isLogged => intake > 0 || entryCount > 0;
 }

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'data/meal_combos.dart';
 import 'db/app_database.dart';
 import 'models/models.dart';
+import 'models/period_report.dart';
 import 'models/reminders.dart';
 import 'models/trend_advice.dart';
 import 'services/ai_recommendation_service.dart';
@@ -833,9 +834,10 @@ final daySummariesProvider = FutureProvider<List<DaySummary>>((ref) async {
   final now = DateTime.now();
   final today = startOfDay(now);
   final end = today.add(const Duration(days: 1));
-  // 30 days so the trends page can switch between 7 / 14 / 30 without a
-  // second query. UI slices the tail; other consumers keep their own windows.
-  final start = end.subtract(const Duration(days: 30));
+  // 31 days so the trends page can switch between 7 / 14 / 30 and the monthly
+  // report still covers a full 31-day month. UI slices the tail; other
+  // consumers keep their own windows.
+  final start = end.subtract(const Duration(days: 31));
   final entries = await db.getEntriesBetween(start, end);
   final samples = await db.getHealthSamplesBetween(start, end);
 
@@ -863,13 +865,14 @@ final daySummariesProvider = FutureProvider<List<DaySummary>>((ref) async {
       (sevenDayAverage > 0 ? sevenDayAverage : fallbackActive);
 
   final result = <DaySummary>[];
-  for (var i = 0; i < 30; i++) {
+  for (var i = 0; i < 31; i++) {
     final day = start.add(Duration(days: i));
     var intake = 0.0;
     var protein = 0.0;
     var fat = 0.0;
     var carbs = 0.0;
     var entryCount = 0;
+    final caloriesByMeal = <String, double>{};
     for (final entry in entries) {
       if (isSameDay(entry.eatenAt, day)) {
         intake += entry.calories;
@@ -877,6 +880,11 @@ final daySummariesProvider = FutureProvider<List<DaySummary>>((ref) async {
         fat += entry.fatG;
         carbs += entry.carbsG;
         entryCount++;
+        caloriesByMeal.update(
+          entry.mealType,
+          (value) => value + entry.calories,
+          ifAbsent: () => entry.calories,
+        );
       }
     }
     var active = fallbackActive;
@@ -902,10 +910,38 @@ final daySummariesProvider = FutureProvider<List<DaySummary>>((ref) async {
         fatG: fat,
         carbsG: carbs,
         entryCount: entryCount,
+        caloriesByMeal: caloriesByMeal,
       ),
     );
   }
   return result;
+});
+
+/// Weekly / monthly summary computed from the same day summaries as the
+/// trends charts, plus the latest macro target and full weight history.
+final periodReportProvider = Provider.family<PeriodReport, ReportPeriod>((
+  ref,
+  period,
+) {
+  final summaries =
+      ref.watch(daySummariesProvider).value ?? const <DaySummary>[];
+  final weights = ref.watch(weightLogsProvider).value ?? const <WeightLog>[];
+  final targets = ref.watch(macroTargetsProvider);
+  final plannedDeficit = ref.watch(plannedDeficitProvider);
+  final profile = ref.watch(profileProvider).value;
+  final safeMin = profile == null
+      ? NutritionMath.calorieFloor('female')
+      : NutritionMath.calorieFloor(profile.sex);
+  return PeriodReport.fromData(
+    period: period,
+    now: DateTime.now(),
+    summaries: summaries,
+    weights: weights,
+    calorieTarget: targets?.calories.toDouble(),
+    proteinTargetG: targets?.proteinG,
+    plannedDeficit: plannedDeficit,
+    safeMinCalories: safeMin,
+  );
 });
 
 final trendAdviceServiceProvider = Provider<TrendAdviceService>((ref) {

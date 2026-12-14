@@ -9,10 +9,17 @@ import 'ai_service.dart';
 
 /// One dish resolved from the local library or estimated by the model.
 class DishLookupResult {
-  const DishLookupResult({required this.item, required this.fromLibrary});
+  const DishLookupResult({
+    required this.item,
+    required this.fromLibrary,
+    this.source = '',
+  });
 
   final AiFoodItem item;
   final bool fromLibrary;
+
+  /// Stored `Foods.source` when [fromLibrary] is true; empty for AI results.
+  final String source;
 }
 
 /// Resolves dish names to nutrition and keeps AI-recognized dishes in the
@@ -55,6 +62,7 @@ class FoodLibraryService {
       return DishLookupResult(
         item: itemFromFood(local, grams),
         fromLibrary: true,
+        source: local.source,
       );
     }
 
@@ -67,6 +75,7 @@ class FoodLibraryService {
         return DishLookupResult(
           item: itemFromFood(comboFood, grams),
           fromLibrary: true,
+          source: comboFood.source,
         );
       }
     }

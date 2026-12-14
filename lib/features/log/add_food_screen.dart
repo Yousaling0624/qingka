@@ -11,6 +11,7 @@ import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/food_history.dart';
+import '../../core/utils/food_source.dart';
 import '../../core/utils/meal_copy.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_detail_scaffold.dart';
@@ -563,10 +564,10 @@ class _FoodRow extends StatelessWidget {
     final detail = unit == null
         ? '$portionText · 蛋白 ${formatNutrient(food.proteinPer100g)}g'
         : '$portionText · 每100g ${formatNutrient(food.caloriesPer100g)} kcal';
-    final subtitle =
-        subtitleOverride ??
-        '${food.category} · $detail'
-            '${food.source == 'estimate' ? ' · 估算' : ''}';
+    final source = foodSourceInfo(food.source);
+    final subtitle = subtitleOverride != null
+        ? '$subtitleOverride · ${source.shortLabel}'
+        : '${food.category} · $detail · ${source.shortLabel}';
     return ClipRRect(
       borderRadius: BorderRadius.vertical(
         top: first ? radius : Radius.zero,
@@ -773,16 +774,19 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
     final ratio = validGrams ? grams / 100 : null;
     final unit = _unit;
     final defaultUnit = preferredUnit(_units, food.portionLabel);
+    final source = foodSourceInfo(food.source);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(food.name, style: t.text.section),
         SizedBox(height: t.space.xxxs),
         Text(
-          '${food.category} · 每 100g ${formatNutrient(food.caloriesPer100g)} kcal'
-          '${food.source == 'estimate' ? ' · 估算值' : ''}',
+          '${food.category} · 每 100g ${formatNutrient(food.caloriesPer100g)} kcal · '
+          '营养来源：${source.label}',
           style: t.text.caption,
         ),
+        SizedBox(height: t.space.xxxs),
+        Text(source.description, style: t.text.caption),
         SizedBox(height: t.space.lg),
         Wrap(
           spacing: t.space.sm,
