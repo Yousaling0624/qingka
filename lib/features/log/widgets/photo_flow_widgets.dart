@@ -737,12 +737,15 @@ class _EditItemSheetState extends ConsumerState<_EditItemSheet> {
   late final TextEditingController _fat;
   late final TextEditingController _carbs;
   late final TextEditingController _sodium;
+  late AiFoodItem _baseItem;
+  bool _manualNutrition = false;
   String? _error;
   bool _loading = false;
 
   @override
   void initState() {
     super.initState();
+    _baseItem = widget.item;
     _name = TextEditingController(text: widget.item.name);
     _grams = TextEditingController(
       text: formatEditableNumber(widget.item.grams),
@@ -774,8 +777,39 @@ class _EditItemSheetState extends ConsumerState<_EditItemSheet> {
     super.dispose();
   }
 
-  double _value(TextEditingController controller) =>
-      double.tryParse(controller.text.trim()) ?? 0;
+  double _scaleForGrams(double grams) {
+    if (_baseItem.grams <= 0) return 1;
+    final scale = grams / _baseItem.grams;
+    return scale.isFinite && scale > 0 ? scale : 1;
+  }
+
+  void _recalculateFromPortion() {
+    final grams = parseInputNumber(_grams.text);
+    if (grams == null || grams <= 0 || grams > 3000) return;
+    final scale = _scaleForGrams(grams);
+    _calories.text = formatEditableNumber(_baseItem.calories * scale);
+    _protein.text = formatEditableNumber(_baseItem.proteinG * scale);
+    _fat.text = formatEditableNumber(_baseItem.fatG * scale);
+    _carbs.text = formatEditableNumber(_baseItem.carbsG * scale);
+    _sodium.text = formatEditableNumber(_baseItem.sodiumMg * scale);
+  }
+
+  void _onPortionChanged(String _) {
+    setState(() {
+      if (!_manualNutrition) _recalculateFromPortion();
+    });
+  }
+
+  void _onNutritionChanged(String _) {
+    setState(() => _manualNutrition = true);
+  }
+
+  void _resetNutrition() {
+    setState(() {
+      _manualNutrition = false;
+      _recalculateFromPortion();
+    });
+  }
 
   Future<void> _reestimate() async {
     if (_loading) return;
@@ -809,6 +843,8 @@ class _EditItemSheetState extends ConsumerState<_EditItemSheet> {
       final item = result.item;
       setState(() {
         _loading = false;
+        _baseItem = item;
+        _manualNutrition = false;
         _calories.text = formatEditableNumber(item.calories);
         _protein.text = formatEditableNumber(item.proteinG);
         _fat.text = formatEditableNumber(item.fatG);
@@ -832,20 +868,29 @@ class _EditItemSheetState extends ConsumerState<_EditItemSheet> {
 
   void _submit() {
     final name = _name.text.trim();
-    final grams = _value(_grams);
-    final calories = _value(_calories);
-    final protein = _value(_protein);
-    final fat = _value(_fat);
-    final carbs = _value(_carbs);
-    final sodium = _value(_sodium);
-    if (name.isEmpty || grams <= 0 || grams > 3000) {
+    final grams = parseInputNumber(_grams.text);
+    final calories = parseInputNumber(_calories.text);
+    final protein = parseInputNumber(_protein.text);
+    final fat = parseInputNumber(_fat.text);
+    final carbs = parseInputNumber(_carbs.text);
+    final sodium = parseInputNumber(_sodium.text);
+    if (name.isEmpty || grams == null || grams <= 0 || grams > 3000) {
       setState(() => _error = '请填写名称和 1–3000g 的份量');
       return;
     }
-    if (calories <= 0 || [protein, fat, carbs, sodium].any((v) => v < 0)) {
+    if (calories == null ||
+        protein == null ||
+        fat == null ||
+        carbs == null ||
+        sodium == null) {
       setState(() => _error = '营养值需要是正数，热量必须大于 0');
       return;
     }
+    if (calories <= 0 || protein < 0 || fat < 0 || carbs < 0 || sodium < 0) {
+      setState(() => _error = '营养值需要是正数，热量必须大于 0');
+      return;
+    }
+    final scale = _scaleForGrams(grams);
     Navigator.pop(
       context,
       AiFoodItem(
@@ -857,11 +902,26 @@ class _EditItemSheetState extends ConsumerState<_EditItemSheet> {
         carbsG: carbs,
         sodiumMg: sodium,
         confidence: widget.item.confidence,
+        gramsMin: _baseItem.gramsMin == null
+            ? null
+            : _baseItem.gramsMin! * scale,
+        gramsMax: _baseItem.gramsMax == null
+            ? null
+            : _baseItem.gramsMax! * scale,
+        caloriesMin: _baseItem.caloriesMin == null
+            ? null
+            : _baseItem.caloriesMin! * scale,
+        caloriesMax: _baseItem.caloriesMax == null
+            ? null
+            : _baseItem.caloriesMax! * scale,
         assumptions: widget.item.assumptions,
         category: widget.item.category,
         bbox: widget.item.bbox,
         photoPath: widget.item.photoPath,
-        components: widget.item.components,
+        components: [
+          for (final component in _baseItem.components)
+            component.scaledTo(component.grams * scale),
+        ],
       ),
     );
   }
@@ -883,59 +943,54 @@ class _EditItemSheetState extends ConsumerState<_EditItemSheet> {
           decoration: const InputDecoration(labelText: '食物名称'),
         ),
         SizedBox(height: t.space.md),
+        TextField(
+          controller: _grams,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          onChanged: _onPortionChanged,
+          decoration: const InputDecoration(labelText: '份量', suffixText: 'g'),
+        ),
+        SizedBox(height: t.space.md),
         Row(
           children: [
-            Expanded(
-              child: TextField(
-                controller: _grams,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
+            Text('营养', style: t.text.captionStrong),
+            const Spacer(),
+            if (_manualNutrition)
+              TextButton(
+                onPressed: _loading ? null : _resetNutrition,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 30),
+                  padding: EdgeInsets.symmetric(horizontal: t.space.xs),
                 ),
-                decoration: const InputDecoration(
-                  labelText: '份量',
-                  suffixText: 'g',
-                ),
+                child: const Text('按份量重算'),
               ),
-            ),
-            SizedBox(width: t.space.sm),
+          ],
+        ),
+        SizedBox(height: t.space.xs),
+        Row(
+          children: [
             Expanded(
               child: TextField(
                 controller: _calories,
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
+                onChanged: _onNutritionChanged,
                 decoration: const InputDecoration(
                   labelText: '热量',
                   suffixText: 'kcal',
                 ),
               ),
             ),
-          ],
-        ),
-        SizedBox(height: t.space.md),
-        Row(
-          children: [
+            SizedBox(width: t.space.sm),
             Expanded(
               child: TextField(
                 controller: _protein,
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
+                onChanged: _onNutritionChanged,
                 decoration: const InputDecoration(
                   labelText: '蛋白',
-                  suffixText: 'g',
-                ),
-              ),
-            ),
-            SizedBox(width: t.space.sm),
-            Expanded(
-              child: TextField(
-                controller: _fat,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: const InputDecoration(
-                  labelText: '脂肪',
                   suffixText: 'g',
                 ),
               ),
@@ -947,12 +1002,13 @@ class _EditItemSheetState extends ConsumerState<_EditItemSheet> {
           children: [
             Expanded(
               child: TextField(
-                controller: _carbs,
+                controller: _fat,
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
+                onChanged: _onNutritionChanged,
                 decoration: const InputDecoration(
-                  labelText: '碳水',
+                  labelText: '脂肪',
                   suffixText: 'g',
                 ),
               ),
@@ -960,17 +1016,32 @@ class _EditItemSheetState extends ConsumerState<_EditItemSheet> {
             SizedBox(width: t.space.sm),
             Expanded(
               child: TextField(
-                controller: _sodium,
+                controller: _carbs,
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
+                onChanged: _onNutritionChanged,
                 decoration: const InputDecoration(
-                  labelText: '钠',
-                  suffixText: 'mg',
+                  labelText: '碳水',
+                  suffixText: 'g',
                 ),
               ),
             ),
           ],
+        ),
+        SizedBox(height: t.space.md),
+        TextField(
+          controller: _sodium,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          onChanged: _onNutritionChanged,
+          decoration: const InputDecoration(labelText: '钠', suffixText: 'mg'),
+        ),
+        SizedBox(height: t.space.xs),
+        Text(
+          _manualNutrition
+              ? '营养已手动调整；改份量不会覆盖，可点「按份量重算」恢复。'
+              : '改份量会自动按比例重算营养，也可以直接改营养数值。',
+          style: t.text.caption,
         ),
         if (_error != null) ...[
           SizedBox(height: t.space.sm),
