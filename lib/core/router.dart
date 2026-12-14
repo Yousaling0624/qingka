@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../features/log/add_food_screen.dart';
 import '../features/log/custom_food_list_screen.dart';
 import '../features/log/custom_food_screen.dart';
+import '../features/log/describe_log_screen.dart';
 import '../features/log/photo_flow_screen.dart';
 import '../features/settings/ai_settings_screen.dart';
 import '../features/settings/backup_screen.dart';
@@ -33,6 +34,11 @@ final routerProvider = Provider<GoRouter>((ref) {
           day: _dayFrom(state),
           initialSource: _sourceFrom(state),
         ),
+      ),
+      GoRoute(
+        path: '/describe',
+        builder: (context, state) =>
+            DescribeLogScreen(mealType: _mealFrom(state), day: _dayFrom(state)),
       ),
       GoRoute(
         path: '/food/new',

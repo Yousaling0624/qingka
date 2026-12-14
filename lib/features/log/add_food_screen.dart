@@ -14,6 +14,7 @@ import '../../core/utils/food_history.dart';
 import '../../core/utils/meal_copy.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_detail_scaffold.dart';
+import '../../core/widgets/app_tag.dart';
 import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/number_input_formatter.dart';
@@ -153,6 +154,63 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                 ),
               ),
             ),
+            SizedBox(height: t.space.sm),
+            BentoCard(
+              padding: EdgeInsets.all(t.space.md),
+              onTap: _openDescribe,
+              semanticLabel: '一句话记录',
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: t.accentSoft,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.auto_awesome_rounded,
+                      size: 20,
+                      color: t.accentStrong,
+                    ),
+                  ),
+                  SizedBox(width: t.space.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                '一句话记录',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: t.text.bodyStrong,
+                              ),
+                            ),
+                            SizedBox(width: t.space.xs),
+                            AppTag(
+                              label: 'AI',
+                              foreground: t.accentStrong,
+                              background: t.accentSoft,
+                            ),
+                          ],
+                        ),
+                        SizedBox(height: t.space.xxxs),
+                        Text('说说吃了什么，自动拆成食物和份量', style: t.text.caption),
+                      ],
+                    ),
+                  ),
+                  SizedBox(width: t.space.xs),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: t.textTertiary,
+                  ),
+                ],
+              ),
+            ),
             SizedBox(height: t.space.gap),
             SizedBox(
               height: 36,
@@ -269,6 +327,11 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
   void _openPhoto() {
     final day = Uri.encodeComponent(widget.day.toIso8601String());
     context.push('/photo?meal=${widget.mealType}&day=$day');
+  }
+
+  void _openDescribe() {
+    final day = Uri.encodeComponent(widget.day.toIso8601String());
+    context.push('/describe?meal=${widget.mealType}&day=$day');
   }
 
   List<FoodHistoryItem> _historyItems(FoodHistory? history) {

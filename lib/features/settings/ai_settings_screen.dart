@@ -333,7 +333,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
               icon: Icons.auto_awesome_rounded,
               iconColor: t.featureAi,
               title: '启用 AI 功能',
-              subtitle: '用于拍照识别、下一餐推荐和每日文案',
+              subtitle: '用于拍照识别、一句话记录、推荐和每日文案',
               trailing: FeatureSwitch(
                 value: _enabled,
                 color: t.featureAi,

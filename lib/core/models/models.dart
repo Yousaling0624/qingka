@@ -294,6 +294,9 @@ class AiFoodItem {
     this.bbox,
     this.photoPath,
     this.components = const [],
+    this.quantity,
+    this.unit,
+    this.fromLibrary = false,
   });
 
   final String name;
@@ -324,6 +327,17 @@ class AiFoodItem {
   /// detail view and the "拆分为明细" action.
   final List<AiFoodItem> components;
 
+  /// Amount in [unit] as the user described it (e.g. 2 for "两碗"). Null when
+  /// the portion is gram-only.
+  final double? quantity;
+
+  /// Household unit label the user described (e.g. "碗"); null for grams.
+  final String? unit;
+
+  /// True when nutrition was taken from the local food library rather than
+  /// estimated by the model.
+  final bool fromLibrary;
+
   AiFoodItem copyWith({
     String? name,
     double? grams,
@@ -342,6 +356,9 @@ class AiFoodItem {
     List<double>? bbox,
     String? photoPath,
     List<AiFoodItem>? components,
+    double? quantity,
+    String? unit,
+    bool? fromLibrary,
   }) => AiFoodItem(
     name: name ?? this.name,
     grams: grams ?? this.grams,
@@ -360,6 +377,9 @@ class AiFoodItem {
     bbox: bbox ?? this.bbox,
     photoPath: photoPath ?? this.photoPath,
     components: components ?? this.components,
+    quantity: quantity ?? this.quantity,
+    unit: unit ?? this.unit,
+    fromLibrary: fromLibrary ?? this.fromLibrary,
   );
 
   AiFoodItem scaledTo(double newGrams) {
@@ -385,6 +405,9 @@ class AiFoodItem {
         for (final component in components)
           component.scaledTo(component.grams * ratio),
       ],
+      quantity: quantity == null ? null : quantity! * ratio,
+      unit: unit,
+      fromLibrary: fromLibrary,
     );
   }
 }
@@ -400,6 +423,33 @@ class AiFoodResult {
   final List<AiFoodItem> items;
   final String? note;
   final String? imageQuality;
+  final bool mock;
+
+  double get totalCalories =>
+      items.fold(0.0, (sum, item) => sum + item.calories);
+}
+
+/// Result of parsing one conversational meal description.
+class AiDescribeResult {
+  const AiDescribeResult({
+    required this.items,
+    this.reply,
+    this.mealType,
+    this.note,
+    this.mock = false,
+  });
+
+  /// Complete updated draft list after applying the user's latest message.
+  final List<AiFoodItem> items;
+
+  /// Short assistant reply explaining how the message was understood.
+  final String? reply;
+
+  /// Explicit meal slot mentioned by the user
+  /// (`breakfast`/`lunch`/`dinner`/`snack`), when any.
+  final String? mealType;
+
+  final String? note;
   final bool mock;
 
   double get totalCalories =>

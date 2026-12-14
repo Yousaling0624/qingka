@@ -2,6 +2,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:qingka/core/db/app_database.dart';
 import 'package:qingka/core/providers.dart';
 import 'package:qingka/core/theme/app_theme.dart';
@@ -277,5 +278,56 @@ void main() {
     await tester.tap(find.text('撤销'));
     await tester.pumpAndSettle();
     expect(await db.select(db.mealEntries).get(), isEmpty);
+  });
+
+  testWidgets('一句话记录 entry opens the describe route for this meal and day', (
+    tester,
+  ) async {
+    _useViewport(tester, const Size(390, 1400));
+    final router = GoRouter(
+      initialLocation: '/',
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, state) =>
+              AddFoodScreen(mealType: 'lunch', day: _day),
+        ),
+        GoRoute(
+          path: '/describe',
+          builder: (context, state) => Scaffold(
+            body: Text(
+              'describe:${state.uri.queryParameters['meal']}:'
+              '${state.uri.queryParameters['day']}',
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          foodSearchResultsProvider.overrideWith(
+            (ref) => Stream.value(const <Food>[]),
+          ),
+          foodHistoryProvider.overrideWith(
+            (ref) => Stream.value(FoodHistory.empty),
+          ),
+        ],
+        child: MaterialApp.router(
+          theme: AppTheme.light(),
+          routerConfig: router,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('一句话记录'), findsOneWidget);
+    await tester.tap(find.text('一句话记录'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('describe:lunch:${_day.toIso8601String()}'),
+      findsOneWidget,
+    );
   });
 }
