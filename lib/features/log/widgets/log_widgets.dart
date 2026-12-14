@@ -58,9 +58,18 @@ class _WeekPagerState extends State<_WeekPager> {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     final today = startOfDay(DateTime.now());
+    final caption = t.text.caption;
+    final weekdayHeight =
+        MediaQuery.textScalerOf(context).scale(caption.fontSize ?? 0) *
+        (caption.height ?? 1);
+    // Grow with the caption line at large text scales; the extra xxs keeps
+    // the original 78dp breathing room at 1.0 scale.
+    final height =
+        AppSpacing.s44 + AppSpacing.s4 + t.space.xxs * 3 + weekdayHeight;
     return SizedBox(
-      height: 78,
+      height: height.ceilToDouble(),
       child: PageView.builder(
         controller: _controller,
         itemCount: _weekCount,
@@ -129,8 +138,8 @@ class _DayCell extends StatelessWidget {
               child: AnimatedContainer(
                 duration: duration,
                 curve: AppMotion.easeOut,
-                width: 44,
-                height: 44,
+                width: AppSpacing.s44,
+                height: AppSpacing.s44,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: selected ? t.accentStrong : Colors.transparent,
@@ -151,8 +160,8 @@ class _DayCell extends StatelessWidget {
             AnimatedContainer(
               duration: duration,
               curve: AppMotion.easeOut,
-              width: 4,
-              height: 4,
+              width: AppSpacing.s4,
+              height: AppSpacing.s4,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: isToday ? t.accentStrong : Colors.transparent,

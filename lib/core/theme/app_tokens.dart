@@ -895,6 +895,7 @@ abstract final class AppSpacing {
   static const s32 = 32.0;
   static const s34 = 34.0;
   static const s40 = 40.0;
+  static const s44 = 44.0;
   static const s132 = 132.0;
 }
 
