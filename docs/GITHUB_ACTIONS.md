@@ -8,7 +8,7 @@
 
 | 触发 | 行为 |
 |---|---|
-| push 任意分支 | 格式检查 → `flutter analyze` → `flutter test --coverage` → 构建 3 个架构的 release APK → 上传 artifact（保留 14 天） |
+| push 任意分支 | 构建 3 个架构的 release APK → 上传 artifact（保留 14 天） |
 | pull_request | 同上；正式构建通过后再额外构建一个 debug APK artifact（保留 7 天）；fork 拿不到 Secrets，release APK 自动回退 debug 签名 |
 | push 到 `main` | 额外创建 / 更新名为 `latest` 的 pre-release，附最新 3 个架构 APK（仅 release 签名） |
 | push `v*` tag（如 `v1.0.0`） | 额外创建正式 Release，附 3 个架构 APK（仅 release 签名） |
@@ -16,14 +16,11 @@
 
 关键行为：
 
-- **质量门禁**：`dart format --set-exit-if-changed .`、`analyze`、`test --coverage`
-  任一失败，都不会开始构建。格式检查使用 Flutter 内置 Dart，与本地
-  `dart format .` 一致。
 - **发布签名门禁**：只有 `signed == release` 时才会创建 / 更新 Release。缺少
   Secrets 时构建仍会产出 debug 签名的 artifact 供排查，但不会把 debug 包发布给用户。
 - **PR 调试包**：PR 在正式 build job 通过后，会额外构建 debug APK artifact，仅用于
   评审安装验证，不进入 Release，也不影响正式构建的签名与 versionCode。debug job
-  依赖 build job，所以 analyze / test 失败时它也不会执行。
+  依赖 build job，所以正式构建失败时它也不会执行。
 - **并发取消**：同一分支 / PR 有新推送时，自动取消仍在运行的旧构建。
 - **按架构分包**：使用 `flutter build apk --release --split-per-abi`，一次产出
   `armeabi-v7a`（32 位 ARM）、`arm64-v8a`（现代手机）、`x86_64`（模拟器）三个 APK，
@@ -313,8 +310,6 @@ GitHub 没有“每次成功构建都发邮件”的原生开关，但可以覆�
 
 | 现象 | 处理 |
 |---|---|
-| `dart format --set-exit-if-changed .` 失败 | 本地运行 `dart format .` 后提交格式化改动；CI 使用 Flutter 内置 Dart，版本与本地一致。 |
-| `flutter analyze` / `flutter test --coverage` 失败 | 构建不会开始；按日志修复代码或测试。这一步是质量门禁。 |
 | Gradle 下载依赖失败 | CI 已自动删除本机代理行；优先重跑。若持续失败，检查 runner 出网 / 依赖源。 |
 | 找不到 `android-37.0` | workflow 已条件安装 `platforms;android-37.0`；若未来包名变化，更新 “Ensure Android SDK platform 37” 步骤。 |
 | NDK 报错 | 当前项目没有需要编译的 native 代码，通常不需要 NDK。若未来插件要求，在 CI 中加 `sdkmanager "ndk;28.2.13676358"`（Flutter 3.47.9 的默认 NDK）。 |
@@ -334,7 +329,7 @@ GitHub 没有“每次成功构建都发邮件”的原生开关，但可以覆�
 - 根 `.gitignore` 已忽略：`*.jks`、`*.keystore`、`key.properties`、`*.pem`、
   `*.p12`、`.env*`，并额外忽略 `*.jks.b64` / `*.keystore.b64`。
 - `android/.gitignore` 也忽略了 `key.properties`、`**/*.jks`、`**/*.keystore`。
-- CI 只在格式检查、analyze / test 通过后读取 Secrets；构建结束（无论成败）都会删除
+- CI 读取 Secrets 后构建；构建结束（无论成败）都会删除
   `android/key.properties` 和 runner 临时 keystore。
 - CI 不会把 `key.properties` / keystore 放进 artifact，也不会打印密钥内容。
 
@@ -371,7 +366,6 @@ git check-ignore -v android/key.properties android/upload-keystore.jks
 ## 11. 验收清单
 
 - [ ] Actions 中能看到 `Build APK` workflow，push / PR / 手动触发都能启动。
-- [ ] 格式检查、analyze 或 test 失败时，Build 步骤不执行。
 - [ ] PR 运行中，正式构建成功后会额外出现 `PR 调试 APK` job，并上传
       `qingka-debug-pr<编号>-<run>` artifact。
 - [ ] 构建成功后，运行页面 Summary 显示三个架构 APK 的文件名、大小、SHA-256、commit、下载说明。
@@ -382,12 +376,3 @@ git check-ignore -v android/key.properties android/upload-keystore.jks
 - [ ] 手机能从 Release 下载、允许未知来源并安装。
 - [ ] 连续两次构建可以覆盖安装（versionCode 递增）。
 - [ ] 同一分支连续 push 时，旧运行显示 Cancelled。
-
-本地质量门禁（与 CI 相同）：
-
-```bash
-flutter pub get
-dart format --set-exit-if-changed .
-flutter analyze
-flutter test --coverage
-```

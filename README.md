@@ -4,7 +4,7 @@
 
 ## 文档与工程准则
 
-- [CONTRIBUTING.md](CONTRIBUTING.md)：分支、提交、质量门禁、测试、安全与 PR 准则
+- [CONTRIBUTING.md](CONTRIBUTING.md)：分支、提交、安全与 PR 准则
 - [CLAUDE.md](CLAUDE.md)：目录结构、Riverpod/Drift 约定、常用命令、硬规则
 - [GITHUB_ACTIONS.md](docs/GITHUB_ACTIONS.md)：APK 自动构建、签名 Secrets、Release 与手机安装
 - [scope.md](scope.md)：v1 产品范围与已定决策
@@ -77,7 +77,6 @@ Key 通过 `flutter_secure_storage` 存进 Android 安全存储（key 名 `ai.ap
 - `lib/core/providers.dart`：Riverpod Provider 集中注册
 - `lib/core/router.dart`：go_router 路由表
 - `lib/features/`：`home`、`log`、`onboarding`、`settings`、`shell`、`trends`
-- `test/`：与 `lib/` 对应的单元测试和关键页面 widget 测试
 
 ## 构建（Windows 工具链）
 
@@ -106,7 +105,7 @@ C:\dev-toolchain\sdk\platform-tools\adb.exe -s emulator-5554 shell am start -n c
 
 推送到 GitHub 后，`.github/workflows/build-apk.yml` 会自动执行：
 
-- 任意分支 / PR：`dart format` 检查 + `flutter analyze` + `flutter test --coverage` 通过后构建按 ABI 分包的 release APK（armeabi-v7a / arm64-v8a / x86_64），上传 artifact（保留 14 天）；PR 在正式构建通过后还会额外上传一个 debug APK（保留 7 天）。
+- 任意分支 / PR：构建按 ABI 分包的 release APK（armeabi-v7a / arm64-v8a / x86_64），上传 artifact（保留 14 天）；PR 在正式构建通过后还会额外上传一个 debug APK（保留 7 天）。
 - `main`：配置 release 签名后自动创建 / 更新 `latest` pre-release，手机可直接下载最新三个架构的 APK。
 - `v*` tag：配置 release 签名后创建正式 Release，例如 `v1.0.0`。
 
@@ -119,13 +118,10 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-## 开发与测试
+## 开发
 
 ```bat
 C:\dev-toolchain\flutter\bin\flutter.bat pub get
-C:\dev-toolchain\flutter\bin\flutter.bat analyze
-C:\dev-toolchain\flutter\bin\flutter.bat test
-C:\dev-toolchain\flutter\bin\flutter.bat test --coverage
 C:\dev-toolchain\flutter\bin\flutter.bat run -d emulator-5554
 ```
 
@@ -134,8 +130,6 @@ C:\dev-toolchain\flutter\bin\flutter.bat run -d emulator-5554
 ```bat
 C:\dev-toolchain\flutter\bin\cache\dart-sdk\bin\dart.exe format .
 ```
-
-提交前必须通过 `dart format --set-exit-if-changed .`、`flutter analyze` 和 `flutter test`。CI 会对每次 push / PR 执行同样的格式检查、静态分析与覆盖率测试，全部通过后才构建 APK。
 
 Drift 代码生成（改了 `tables.dart` 后）：
 

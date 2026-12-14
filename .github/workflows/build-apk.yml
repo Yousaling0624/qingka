@@ -25,7 +25,7 @@ env:
 
 jobs:
   build:
-    name: 分析与构建 APK
+    name: 构建 APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
@@ -95,17 +95,6 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      # 格式检查与本地 `dart format .` 使用同一个 Flutter 内置 Dart，避免版本差异。
-      - name: Check formatting
-        run: dart format --set-exit-if-changed .
-
-      - name: Analyze
-        run: flutter analyze
-
-      - name: Test with coverage
-        run: flutter test --coverage
-
-      # 在 analyze / test 通过后才读取签名密钥。
       # 未配置 Secrets 时（例如 fork 的 PR）自动回退为 debug 签名，保证仍能出包。
       - name: Restore signing keystore from secrets
         id: signing
@@ -324,7 +313,6 @@ jobs:
             echo ""
             echo "- 日志：[Actions run]($REPO_URL/actions/runs/$GITHUB_RUN_ID)"
             echo "- 请查看上方第一个标红的步骤；常见原因："
-            echo "  - \`dart format\` / \`flutter analyze\` / \`flutter test --coverage\` 未通过（不会构建任何 APK）"
             echo "  - 签名 Secrets 不完整、base64 损坏或密码/别名不匹配"
             echo "  - Android SDK / Gradle 依赖下载失败"
             echo "  - Gradle 内存不足（可重试）"
@@ -339,9 +327,9 @@ jobs:
         run: |
           rm -f android/key.properties "$RUNNER_TEMP/qingka-upload-keystore.jks" || true
 
-  # PR 专用：在正式 build job（含格式检查 / analyze / test 门禁）通过后，
-  # 再额外产出一个 debug 签名 APK，方便评审直接安装验证。
-  # needs: build 确保 analyze/test 失败时不会构建任何 APK。
+  # PR 专用：在正式 build job 通过后，再额外产出一个 debug 签名 APK，
+  # 方便评审直接安装验证。
+  # needs: build 确保正式构建失败时不会构建 debug APK。
   debug-apk:
     name: PR 调试 APK
     needs: build

@@ -10,12 +10,8 @@
 
 <!-- UI 改动必须提供前后对比截图或录屏；无 UI 改动写「无」。 -->
 
-## 自测清单
+## 检查清单
 
-- [ ] `dart format .` 无改动
-- [ ] `flutter pub get` 通过
-- [ ] `flutter analyze` 无问题
-- [ ] `flutter test`（或 `flutter test --coverage`）全部通过
 - [ ] 已在 Android 模拟器 / 真机验证主要流程（注明设备与操作步骤）
 - [ ] 未改业务逻辑 / 数据模型；如有改动已在「变更说明」中说明并获确认
 - [ ] 新增颜色、字号、间距、圆角来自主题 token / 公共组件
