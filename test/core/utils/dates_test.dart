@@ -70,4 +70,20 @@ void main() {
       expect(formatSigned(0), '0');
     });
   });
+
+  test('formatRelativeDay names nearby calendar days and falls back', () {
+    final now = DateTime(2026, 12, 14, 9);
+    expect(formatRelativeDay(DateTime(2026, 12, 14), now: now), '今天');
+    expect(formatRelativeDay(DateTime(2026, 12, 13), now: now), '昨天');
+    expect(formatRelativeDay(DateTime(2026, 12, 12), now: now), '前天');
+    expect(formatRelativeDay(DateTime(2026, 12, 10), now: now), '4天前');
+    expect(formatRelativeDay(DateTime(2026, 12, 15), now: now), '明天');
+    expect(formatRelativeDay(DateTime(2026, 12, 16), now: now), '后天');
+    expect(formatRelativeDay(DateTime(2026, 12, 17), now: now), '3天后');
+    // Cross-month / cross-year calendar arithmetic still works.
+    expect(
+      formatRelativeDay(DateTime(2026, 12, 31), now: DateTime(2027, 1, 1, 1)),
+      '昨天',
+    );
+  });
 }
