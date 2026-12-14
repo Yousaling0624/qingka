@@ -99,6 +99,23 @@ void main() {
       expect(sample!.activeCalories, 320);
     });
 
+    test('parses a compact Huawei steps title with bare calories', () {
+      final sample = _parse('47步\n3千卡');
+      expect(sample!.steps, 47);
+      expect(sample.activeCalories, 3);
+    });
+
+    test('parses calories with thousands separators', () {
+      final sample = _parse('活动热量 1,200 千卡');
+      expect(sample!.activeCalories, 1200);
+    });
+
+    test('ignores bare target or intake calories', () {
+      expect(_parse('目标 500 千卡'), isNull);
+      expect(_parse('今日摄入 1,500 千卡'), isNull);
+      expect(_parse('还需 300 千卡'), isNull);
+    });
+
     test('ignores the target figure and keeps the completed figure', () {
       final sample = _parse('目标 10,000 步，已完成 8,532 步');
       expect(sample!.steps, 8532);
