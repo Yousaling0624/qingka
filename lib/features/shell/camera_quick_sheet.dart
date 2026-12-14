@@ -14,6 +14,7 @@ class CameraQuickSheet extends StatelessWidget {
     required this.onGallery,
     required this.onText,
     required this.onScan,
+    required this.onDescribe,
     required this.onManual,
   });
 
@@ -22,6 +23,7 @@ class CameraQuickSheet extends StatelessWidget {
   final VoidCallback onGallery;
   final VoidCallback onText;
   final VoidCallback onScan;
+  final VoidCallback onDescribe;
   final VoidCallback onManual;
 
   @override
@@ -81,49 +83,22 @@ class CameraQuickSheet extends StatelessWidget {
           ],
         ),
         SizedBox(height: t.space.md),
-        PressableScale(
+        _QuickActionCard(
+          icon: Icons.auto_awesome_rounded,
+          iconColor: t.accentStrong,
+          iconBackground: t.accentSoft,
+          title: '一句话记录',
+          subtitle: '说说吃了什么，AI 拆成食物，确认后记入',
+          onTap: () => _run(context, onDescribe),
+        ),
+        SizedBox(height: t.space.sm),
+        _QuickActionCard(
+          icon: Icons.edit_note_rounded,
+          iconColor: t.textSecondary,
+          iconBackground: t.cardMuted,
+          title: '手动添加食物',
+          subtitle: '先创建食物，再去记录页加入某一餐',
           onTap: () => _run(context, onManual),
-          child: Container(
-            padding: EdgeInsets.all(t.space.md),
-            decoration: BoxDecoration(
-              color: t.card,
-              borderRadius: BorderRadius.circular(t.radii.button),
-              boxShadow: t.shadows.soft,
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: t.cardMuted,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.edit_note_rounded,
-                    size: 20,
-                    color: t.textSecondary,
-                  ),
-                ),
-                SizedBox(width: t.space.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('手动添加食物', style: t.text.bodyStrong),
-                      SizedBox(height: t.space.xxxs),
-                      Text('先创建食物，再去记录页加入某一餐', style: t.text.caption),
-                    ],
-                  ),
-                ),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 20,
-                  color: t.textTertiary,
-                ),
-              ],
-            ),
-          ),
         ),
       ],
     );
@@ -132,6 +107,65 @@ class CameraQuickSheet extends StatelessWidget {
   void _run(BuildContext context, VoidCallback action) {
     Navigator.of(context).pop();
     action();
+  }
+}
+
+class _QuickActionCard extends StatelessWidget {
+  const _QuickActionCard({
+    required this.icon,
+    required this.iconColor,
+    required this.iconBackground,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final Color iconBackground;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return PressableScale(
+      onTap: onTap,
+      child: Container(
+        padding: EdgeInsets.all(t.space.md),
+        decoration: BoxDecoration(
+          color: t.card,
+          borderRadius: BorderRadius.circular(t.radii.button),
+          boxShadow: t.shadows.soft,
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: iconBackground,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, size: 20, color: iconColor),
+            ),
+            SizedBox(width: t.space.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: t.text.bodyStrong),
+                  SizedBox(height: t.space.xxxs),
+                  Text(subtitle, style: t.text.caption),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, size: 20, color: t.textTertiary),
+          ],
+        ),
+      ),
+    );
   }
 }
 

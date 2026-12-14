@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qingka/core/models/models.dart';
 import 'package:qingka/core/services/ai_service.dart';
 
 void main() {
@@ -210,6 +211,140 @@ void main() {
           '{"protein_g":5}',
           fallbackName: '米饭',
           fallbackGrams: 100,
+        ),
+        throwsA(isA<AiException>()),
+      );
+    });
+  });
+
+  group('parseDescribeResult', () {
+    test('parses fenced JSON with portions, meal slot and reply', () {
+      const content = '''```json
+{"items":[{"name":"米饭","quantity":2,"unit":"碗","grams":300,"calories":348,"protein_g":7.8,"fat_g":0.9,"carbs_g":77.7,"sodium_mg":6,"category":"主食","confidence":0.85,"assumptions":["按一碗150g估算"]}],"meal_type":"lunch","reply":"已记下 2 碗米饭。","note":"备注"}
+```''';
+
+      final result = AiService.parseDescribeResult(content);
+
+      expect(result.items, hasLength(1));
+      final item = result.items.single;
+      expect(item.name, '米饭');
+      expect(item.quantity, 2);
+      expect(item.unit, '碗');
+      expect(item.grams, 300);
+      expect(item.calories, 348);
+      expect(item.proteinG, 7.8);
+      expect(item.fatG, 0.9);
+      expect(item.carbsG, 77.7);
+      expect(item.sodiumMg, 6);
+      expect(item.category, '主食');
+      expect(item.confidence, 0.85);
+      expect(item.assumptions, ['按一碗150g估算']);
+      expect(item.fromLibrary, isFalse);
+      expect(result.mealType, 'lunch');
+      expect(result.reply, '已记下 2 碗米饭。');
+      expect(result.note, '备注');
+      expect(result.mock, isFalse);
+      expect(result.totalCalories, 348);
+    });
+
+    test('drops a quantity without a unit and clamps unsafe values', () {
+      const content =
+          '{"items":[{"name":"米饭","quantity":2,"grams":99999,"calories":99999,'
+          '"protein_g":-1,"fat_g":900,"carbs_g":900,"sodium_mg":999999,'
+          '"confidence":3},{"name":"  ","grams":100,"calories":100}],'
+          '"meal_type":"brunch","reply":" "}';
+
+      final result = AiService.parseDescribeResult(content);
+
+      expect(result.items, hasLength(1));
+      final item = result.items.single;
+      expect(item.quantity, isNull);
+      expect(item.unit, isNull);
+      expect(item.grams, 3000);
+      expect(item.calories, 5000);
+      expect(item.proteinG, 0);
+      expect(item.fatG, 500);
+      expect(item.carbsG, 500);
+      expect(item.sodiumMg, 20000);
+      expect(item.confidence, 1);
+      expect(result.mealType, isNull);
+      expect(result.reply, isNull);
+      expect(result.note, isNull);
+    });
+
+    test('clamps an oversized quantity and clamps grams to at least 1', () {
+      const content =
+          '{"items":[{"name":"小番茄","quantity":500,"unit":"个","grams":0,'
+          '"calories":5}]}';
+
+      final result = AiService.parseDescribeResult(content);
+
+      final item = result.items.single;
+      expect(item.quantity, 100);
+      expect(item.unit, '个');
+      expect(item.grams, 1);
+    });
+
+    test('accepts an empty list when the reply explains it', () {
+      final result = AiService.parseDescribeResult(
+        '{"items":[],"reply":"没有听出食物，可以换个说法。"}',
+      );
+
+      expect(result.items, isEmpty);
+      expect(result.reply, '没有听出食物，可以换个说法。');
+    });
+
+    test('rejects malformed payloads instead of wiping the draft', () {
+      const invalid = [
+        '不是 JSON',
+        '{"reply":"hi"}',
+        '{"items":"nope","reply":"hi"}',
+        '{"items":[]}',
+      ];
+      for (final content in invalid) {
+        expect(
+          () => AiService.parseDescribeResult(content),
+          throwsA(isA<AiException>()),
+        );
+      }
+    });
+  });
+
+  group('describeMeal', () {
+    const noKey = AiConfig(
+      baseUrl: 'https://example.com/v1',
+      model: 'test-model',
+      apiKey: '',
+      enabled: true,
+    );
+
+    test('returns the demo parse without an API key', () async {
+      final result = await AiService().describeMeal(
+        message: '两碗米饭',
+        draft: const [],
+        config: noKey,
+      );
+
+      expect(result.mock, isTrue);
+      expect(result.items, isNotEmpty);
+      expect(result.items.first.name, '米饭');
+      expect(result.reply, isNotEmpty);
+    });
+
+    test('rejects empty messages and disabled AI', () async {
+      await expectLater(
+        AiService().describeMeal(
+          message: '   ',
+          draft: const [],
+          config: noKey,
+        ),
+        throwsA(isA<AiException>()),
+      );
+      await expectLater(
+        AiService().describeMeal(
+          message: '米饭',
+          draft: const [],
+          config: noKey.copyWith(enabled: false),
         ),
         throwsA(isA<AiException>()),
       );

@@ -58,7 +58,7 @@ void main() {
 
     expect(find.text('AI 功能'), findsOneWidget);
     expect(find.text('启用 AI 功能'), findsOneWidget);
-    expect(find.text('用于拍照识别、下一餐推荐和每日文案'), findsOneWidget);
+    expect(find.text('用于拍照识别、一句话记录、推荐和每日文案'), findsOneWidget);
     expect(find.text('DeepSeek'), findsOneWidget);
     expect(find.text('OpenAI'), findsOneWidget);
     expect(find.text('自定义'), findsOneWidget);

@@ -189,7 +189,7 @@ UI 开发与调整**禁止默认走「编译 APK → 安装模拟器/真机 → 
 - 预设：DeepSeek（默认 `https://api.deepseek.com/v1` + `deepseek-chat`）、OpenAI（`https://api.openai.com/v1`）、自定义；旧 Qwen/DashScope 配置按「自定义」继续可用。
 - Base URL 规范：支持 `http://` 与 `https://`（本机/可信局域网可用 http，界面提示密钥明文传输）；用户输入裸域名或 `/v1` 都统一为单个 `/v1`；模型列表 `GET {base}/models`，对话 `POST {base}/chat/completions`，Header 为 Bearer Key。
 - 不设置 App 侧调用上限：额度与限流由服务商负责；`/models` 与失败请求都不计数。避免本地计数阻塞记录流程。
-- 能力：拍照识别（结果可改菜名、份量、营养；按模型返回的 bbox 裁切菜品缩略图）、按菜名查本地食物库或让 AI 估算营养、AI 下一餐推荐（失败回退 `RecommendationEngine`）、首页每日问候与提示（按日期、时段与当日记录缓存 `ai.copy.*`，记录变化后自动刷新，失败用确定性兜底）。
+- 能力：拍照识别（结果可改菜名、份量、营养；按模型返回的 bbox 裁切菜品缩略图）、一句话记录（自由描述 → AI 解析成食物/份量/餐次，支持多轮增删改；营养优先查本地食物库及家常单位换算，查不到才用 AI 估算，无 Key 返回演示结果）、按菜名查本地食物库或让 AI 估算营养、AI 下一餐推荐（失败回退 `RecommendationEngine`）、首页每日问候与提示（按日期、时段与当日记录缓存 `ai.copy.*`，记录变化后自动刷新，失败用确定性兜底）。
 - 识别成功的菜品以 `source = 'ai'` 写入 `foods`，同名时复用已有记录、不覆盖 curated 食物；拍照保存时同时写入 `food_id`，之后可在食物库中直接搜索。
 - Key 使用 `flutter_secure_storage` 存储（key 名 `ai.apiKey`），不写入 SQLite、源码、日志或备份文件；UI 掩码显示。
 - 没有 Key 时拍照识别返回演示结果，推荐走本地引擎，每日文案用兜底，不阻塞记录流程。

@@ -366,6 +366,147 @@ class AiService {
     );
   }
 
+  /// Parses a free-form meal description such as "中午吃了两碗米饭和番茄炒蛋".
+  ///
+  /// [draft] is the current pending list; follow-up messages can add, change
+  /// or remove entries, and the model returns the complete updated list.
+  /// Without an API key a fixed demo result is returned like [analyzeImage].
+  Future<AiDescribeResult> describeMeal({
+    required String message,
+    required List<AiFoodItem> draft,
+    required AiConfig config,
+  }) async {
+    final text = message.trim();
+    if (text.isEmpty) throw AiException('先说说你吃了什么');
+    if (!config.enabled) {
+      throw AiException('AI 功能已在设置中关闭');
+    }
+    if (!config.hasKey) {
+      await Future<void>.delayed(const Duration(milliseconds: 650));
+      return mockDescribe();
+    }
+    final draftJson = jsonEncode([
+      for (final item in draft)
+        {
+          'name': item.name,
+          if (item.quantity != null) 'quantity': item.quantity,
+          if (item.unit != null && item.unit!.isNotEmpty) 'unit': item.unit,
+          'grams': item.grams,
+        },
+    ]);
+    final content = await chatCompletion(
+      config: config,
+      maxTokens: 1200,
+      temperature: 0.1,
+      jsonMode: true,
+      timeout: const Duration(seconds: 45),
+      messages: <Map<String, dynamic>>[
+        {'role': 'system', 'content': _describePrompt},
+        {'role': 'user', 'content': '当前待记录清单：$draftJson\n最新一句话：$text'},
+      ],
+    );
+    return parseDescribeResult(content);
+  }
+
+  /// Parses the JSON returned by [describeMeal]. Kept static for unit tests.
+  ///
+  /// A missing or non-list `items` field is treated as a malformed response so
+  /// the caller never wipes the pending draft on an unexpected payload. An
+  /// empty list is valid (the user may have deleted everything or only asked
+  /// a question) as long as the model explains it in `reply`.
+  static AiDescribeResult parseDescribeResult(String content) {
+    final json = decodeJsonObject(content);
+    if (json == null) {
+      throw AiException('无法解析记录内容，请稍后重试');
+    }
+    final rawItems = json['items'];
+    if (rawItems is! List) {
+      throw AiException('无法解析记录内容，请稍后重试');
+    }
+    final items = <AiFoodItem>[];
+    for (final raw in rawItems) {
+      if (raw is! Map) continue;
+      final name = raw['name']?.toString().trim() ?? '';
+      if (name.isEmpty) continue;
+      final grams = _num(raw['grams'], 100).clamp(1, 3000).toDouble();
+      final unitText = raw['unit']?.toString().trim() ?? '';
+      final unit = unitText.isEmpty ? null : unitText;
+      final rawQuantity = _num(raw['quantity'], 0).toDouble();
+      final quantity = unit != null && rawQuantity.isFinite && rawQuantity > 0
+          ? rawQuantity.clamp(0.01, 100.0).toDouble()
+          : null;
+      final category = raw['category']?.toString().trim();
+      items.add(
+        AiFoodItem(
+          name: name,
+          grams: grams,
+          calories: _num(raw['calories'], 0).clamp(0, 5000).toDouble(),
+          proteinG: _num(raw['protein_g'], 0).clamp(0, 500).toDouble(),
+          fatG: _num(raw['fat_g'], 0).clamp(0, 500).toDouble(),
+          carbsG: _num(raw['carbs_g'], 0).clamp(0, 500).toDouble(),
+          sodiumMg: _num(raw['sodium_mg'], 0).clamp(0, 20000).toDouble(),
+          confidence: _num(raw['confidence'], 0.6).clamp(0.0, 1.0).toDouble(),
+          assumptions: (raw['assumptions'] is List)
+              ? (raw['assumptions'] as List).map((e) => e.toString()).toList()
+              : const [],
+          category: category == null || category.isEmpty ? null : category,
+          quantity: quantity,
+          unit: unit,
+        ),
+      );
+    }
+    final mealRaw = json['meal_type']?.toString().trim();
+    final mealType =
+        const {'breakfast', 'lunch', 'dinner', 'snack'}.contains(mealRaw)
+        ? mealRaw
+        : null;
+    final replyText = json['reply']?.toString().trim() ?? '';
+    final noteText = json['note']?.toString().trim() ?? '';
+    if (items.isEmpty && replyText.isEmpty) {
+      throw AiException('没有听懂你吃了什么，请换个说法再试一次');
+    }
+    return AiDescribeResult(
+      items: items,
+      mealType: mealType,
+      reply: replyText.isEmpty ? null : replyText,
+      note: noteText.isEmpty ? null : noteText,
+    );
+  }
+
+  AiDescribeResult mockDescribe() => const AiDescribeResult(
+    mock: true,
+    reply: '演示解析：已理解成 2 项食物，可以改份量或继续补充。',
+    note: '演示结果：配置 API Key 后会解析你的真实描述。',
+    items: [
+      AiFoodItem(
+        name: '米饭',
+        grams: 300,
+        quantity: 2,
+        unit: '碗',
+        calories: 348,
+        proteinG: 7.8,
+        fatG: 0.9,
+        carbsG: 77.7,
+        sodiumMg: 6,
+        confidence: 0.9,
+        assumptions: ['按一碗 150g 估算'],
+        category: '主食',
+      ),
+      AiFoodItem(
+        name: '番茄炒蛋',
+        grams: 200,
+        calories: 270,
+        proteinG: 12.4,
+        fatG: 19.6,
+        carbsG: 11.2,
+        sodiumMg: 680,
+        confidence: 0.7,
+        assumptions: ['按家常做法估算'],
+        category: '菜品',
+      ),
+    ],
+  );
+
   AiFoodResult mockResult() {
     const kungPao = AiFoodItem(
       name: '宫保鸡丁',
@@ -701,5 +842,22 @@ class AiService {
 - category 只能是：主食/肉蛋/水产/蔬菜/水果/豆奶/菜品/套餐/汤粥/零食/饮品/调味。
 - grams 与用户给出的份量一致；营养值是这一份的总量，不是每 100g。
 - confidence 在 0-1 之间；没有把握时在 assumptions 说明。
+- 不要输出任何 JSON 以外的文字。''';
+
+  static const _describePrompt = '''
+你是饮食记录助手，把用户的中文饮食描述解析成结构化的食物清单，只输出一个 JSON 对象，不要 markdown，不要思考过程。
+用户消息会给出「当前待记录清单」draft 和「最新一句话」message。请结合两者，返回更新后的完整清单：
+- 用户新增食物时追加到清单末尾；
+- 用户修改份量、做法或删除某项时，直接改对应条目或移除；
+- 未改动的条目必须原样保留，不能遗漏；
+- 如果这句话没有可记录的食物（如闲聊、提问），items 必须原样返回 draft，并在 reply 里简短说明，不要编造食物。
+输出格式：
+{"items":[{"name":"米饭","quantity":2,"unit":"碗","grams":300,"calories":348,"protein_g":7.8,"fat_g":0.9,"carbs_g":77.7,"sodium_mg":6,"category":"主食","confidence":0.85,"assumptions":["按一碗150g估算"]}],"meal_type":"lunch","reply":"已记下 2 碗米饭。","note":"可选说明"}
+要求：
+- name 用中文；quantity 与 unit 尽量保留用户说法（如 2 碗、半杯、1 份）；grams 是可食部分的估算克数，范围 1–3000。
+- category 只能是：主食/肉蛋/水产/蔬菜/水果/豆奶/菜品/套餐/汤粥/零食/饮品/调味。
+- calories/protein_g/fat_g/carbs_g/sodium_mg 是这一份的总量估算，不是每 100g；钠为估算值。
+- meal_type 仅在用户这句话明确提到餐次时给出：breakfast/lunch/dinner/snack，否则省略或 null。
+- reply 用一句简短中文说明这次怎么理解（新增、修改或删除了什么），不要重复营养表。
 - 不要输出任何 JSON 以外的文字。''';
 }

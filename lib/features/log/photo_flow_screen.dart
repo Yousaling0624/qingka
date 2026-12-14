@@ -20,6 +20,7 @@ import '../../core/widgets/app_detail_scaffold.dart';
 import '../../core/widgets/app_tag.dart';
 import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
+import 'widgets/ai_item_edit_sheet.dart';
 
 part 'widgets/photo_flow_sections.dart';
 
@@ -244,7 +245,7 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
     final item = _items[index];
     final value = await showDialog<double>(
       context: context,
-      builder: (_) => _GramsDialog(
+      builder: (_) => PortionGramsDialog(
         title: '修改 ${item.name} 的份量',
         initial: formatEditableNumber(item.grams),
       ),
@@ -257,7 +258,7 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
     final item = _items[index];
     final edited = await showAppSheet<AiFoodItem>(
       context,
-      _EditItemSheet(item: item),
+      AiItemEditSheet(item: item),
     );
     if (edited == null) return;
     setState(() => _items[index] = edited);

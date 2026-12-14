@@ -94,6 +94,7 @@ class FoodLibraryService {
       confidence: 1,
       assumptions: const ['来自本地食物库'],
       category: food.category,
+      fromLibrary: true,
     );
   }
 

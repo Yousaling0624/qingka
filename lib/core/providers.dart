@@ -14,6 +14,7 @@ import 'services/ai_service.dart';
 import 'services/ai_target_service.dart';
 import 'services/backup_service.dart';
 import 'services/daily_copy_service.dart';
+import 'services/describe_log_service.dart';
 import 'services/food_library_service.dart';
 import 'services/health_service.dart';
 import 'services/home_widget_service.dart';
@@ -65,6 +66,13 @@ final aiServiceProvider = Provider<AiService>((ref) => AiService());
 
 final foodLibraryServiceProvider = Provider<FoodLibraryService>((ref) {
   return FoodLibraryService(
+    ref.watch(databaseProvider),
+    ref.watch(aiServiceProvider),
+  );
+});
+
+final describeLogServiceProvider = Provider<DescribeLogService>((ref) {
+  return DescribeLogService(
     ref.watch(databaseProvider),
     ref.watch(aiServiceProvider),
   );
