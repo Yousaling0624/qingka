@@ -28,7 +28,10 @@ abstract final class GlassTokens {
   /// capsule, which is as thick a rim as the selection lens.
   static const double capsuleRefractionHeight = 20;
   static const double capsuleRefractionAmount = 60;
-  static const double capsuleDispersion = -0.12;
+
+  /// Kept at 0: splitting the RGB channels in the refracting rim paints
+  /// coloured fringes along the capsule's top and bottom edges.
+  static const double capsuleDispersion = 0;
 
   /// Glint strength along the light axis. Dark mode keeps the softer default
   /// so the rim does not read as a bright white outline.
@@ -51,9 +54,9 @@ abstract final class GlassTokens {
   /// [lensRefractionHeight] the rim folds content, which reads as real glass.
   static const double lensRefractionAmount = 16;
 
-  /// RGB split along the refracted rim. Negative bends blue more than red,
-  /// like real glass.
-  static const double lensDispersion = -0.2;
+  /// Kept at 0: RGB split along the refracted rim showed up as coloured
+  /// fringes on the lens's top and bottom edges.
+  static const double lensDispersion = 0;
 
   /// The lens face is clear; the selected label stays crisp in the centre.
   static const double lensFrostSigma = 0;
