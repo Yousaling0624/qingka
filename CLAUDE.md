@@ -82,7 +82,11 @@ flutter analyze
 flutter test
 flutter test --coverage
 dart format .
+flutter test --update-goldens          # 生成 / 更新 Golden 截图（本地自查用）
 flutter run -d emulator-5554
+flutter run -d chrome                  # Web 预览（需先启用 web 平台）
+flutter run -d web-server              # 无浏览器 Web 预览
+flutter widget-preview start           # 组件预览（若当前 Flutter 版本支持）
 flutter build apk --debug
 dart run build_runner build --delete-conflicting-outputs
 ```
@@ -97,6 +101,8 @@ C:\dev-toolchain\flutter\bin\flutter.bat test
 C:\dev-toolchain\flutter\bin\flutter.bat build apk --debug
 ```
 
+Web 预览与 Widget Previewer 同样通过 Windows 侧 Flutter 运行；不要在 WSL 内启动 Linux Flutter。
+
 从 WSL 调用时：
 
 ```bash
@@ -109,6 +115,61 @@ C:\dev-toolchain\flutter\bin\flutter.bat build apk --debug
 /mnt/c/Windows/System32/cmd.exe /c "cd /d C:\dev-toolchain\projects\qingka && C:\dev-toolchain\flutter\bin\cache\dart-sdk\bin\dart.exe format ."
 ```
 
+## UI 预览与验证流程
+
+UI 开发与调整**禁止默认走「编译 APK → 安装模拟器/真机 → 查看」的慢流程**。优先使用热重载、Widget Previewer、Golden Test 或截图自查；只有满足「必须上真机」的条件时才构建原生包。
+
+### 核心原则
+
+- 先预览、后编译：能用热重载 / widget 测试 / Golden 验证的改动，不构建 APK。
+- 验证要有证据：没有预览截图、Golden 图片或 widget 测试结果，不得声称「UI 已完成」。
+- 预览隔离：为预览新增的 mock、条件导入或测试壳不得改变 Android 正式逻辑，也不得删除原生功能代码。
+
+### 按场景选择预览方式
+
+1. **日常 UI 调整（布局、颜色、间距、文案）**
+   - 本仓库当前默认：用 Golden Test / widget 测试截图自查，辅以 Widget Previewer（需当前 Flutter 版本支持）。
+   - 启用 Web 平台并经用户同意后：优先使用 `flutter run -d chrome` 或 `flutter run -d web-server`，保持进程常驻；改完代码用热重载（`r`）或热重启（`R`），不要每次改动都重新 `run`。
+   - 本仓库当前未启用 Web 平台（无 `web/`），且健康、通知、安全存储等插件不支持 Web。启用 `web/`、为预览做条件导入或 mock 属于工程变更，需先说明并取得用户同意，不得擅自执行。
+2. **单个组件 / 单个页面**
+   - 优先使用 Widget Previewer：给组件添加 `@Preview()` 注解，运行 `flutter widget-preview start`（需当前 Flutter 版本支持）。
+   - 组件需覆盖：正常、空数据、加载中、错误、超长文本、深色模式。
+   - 若项目已引入 Widgetbook，则在其中为组件新增对应 use case；新增预览类依赖需说明用途。
+3. **AI 自行确认视觉效果**
+   - 编写 Golden Test（`matchesGoldenFile`），运行 `flutter test --update-goldens` 生成 PNG，再用 Read 工具查看是否溢出、对齐、遮挡、颜色、文字截断。发现问题继续修改并重新生成，直到符合预期再汇报。
+   - 也可用 Chrome / Playwright 对 Web 运行结果截图自查。
+   - 测试环境默认字体不含中文字形，中文可能显示为方块。仓库目前只有 Manrope，没有 CJK 字体资源；`FontLoader` 需要先有可用的中文字体文件。确需在 Golden 中检查中文排版时，先说明并取得同意再引入中文字体资源或预览依赖；否则改用 Web / 真机截图确认中文排版。
+   - 一次性自查截图放 `build/`（不入库）；长期回归 Golden 放 `test/**/goldens/` 并入库。
+   - Golden 产物与宿主平台、Flutter 版本相关：仓库 CI 在 Linux 跑 `flutter test`，本机在 Windows。仅用于本地自查的 Golden 应通过平台条件跳过或单独命令运行，避免跨平台像素差异卡住门禁；若要纳入 CI，必须在 CI 同环境生成并比对。
+4. **适配性检查**
+   - 至少检查：小屏 360×640、常规屏 390×844、平板/大屏、字体缩放 1.0 / 1.5、浅色 / 深色模式。
+   - 可用 Golden / widget 测试参数化（`tester.view.physicalSize`、`MediaQuery` textScaler）或 `device_preview`（引入需说明用途）。
+5. **只有以下情况才允许构建 Android/iOS 包并在模拟器/真机验证**
+   - 涉及原生插件或平台通道（相机、定位、推送、蓝牙、通知、权限、支付等）
+   - 涉及平台特有行为（状态栏、手势导航、键盘行为、后台保活等）
+   - 性能、动画流畅度需在真机确认
+   - 发版前的最终验收
+
+   构建前必须先说明为什么 Web / 桌面 / widget 测试无法验证该改动。
+
+### 工作流程
+
+1. 改代码 → 2. 热重载或截图自查 → 3. 修正问题 → 4. 通过 `flutter analyze`、格式化与相关测试（最终提交仍需完整质量门禁） → 5. 汇报。
+
+### 禁止事项
+
+- 禁止为了看一个样式改动而完整编译安装 APK。
+- 禁止在没有任何预览或截图的情况下声称「UI 已完成」。
+- 禁止为了让 Web 预览能跑而删除或破坏原生功能代码；插件在 Web 不可用时用条件导入或 mock 隔离，不要改动正式逻辑。
+
+### 完成汇报格式
+
+每次 UI 改动完成后说明：
+
+- 使用了哪种预览方式
+- 检查了哪些状态 / 尺寸 / 主题
+- 是否需要用户在真机上再确认（以及原因）
+
 ## 硬规则
 
 1. **主题 token 优先**：新增或修改代码中的颜色、字号、间距、圆角必须来自主题 token / 公共组件，禁止硬编码。存量代码仍有字面量，这是已知技术债；不要借无关改动做全量重构。
@@ -120,6 +181,7 @@ C:\dev-toolchain\flutter\bin\flutter.bat build apk --debug
 7. **依赖克制**：不引入未使用的依赖；新增依赖需说明用途，Dependabot 每周检查。
 8. **提交纪律**：一个阶段一个提交，格式化单独提交；提交信息使用 `docs:` / `chore:` / `test:` / `ci:` / `style:` 等前缀。
 9. **自动推送与 CI**：代码改动通过质量门禁后，自动提交、推送当前分支与 `main`，触发 GitHub Actions 后直接回复用户；不要监听、等待或轮询构建结果，构建与 `latest` Release 由用户自行查看。仅文档/规则变更不单独触发发布构建，留到下一次代码推送一起发。
+10. **UI 预览先行**：UI 改动必须按「UI 预览与验证流程」先做快速预览 / 截图自查并提供预览证据，禁止为了查看样式改动而编译安装 APK；只有原生插件、平台特有行为、真机性能或发版验收才构建真机包。
 
 ## AI 功能与 API Key
 
