@@ -10,6 +10,7 @@ import 'models/models.dart';
 import 'models/trend_advice.dart';
 import 'services/ai_recommendation_service.dart';
 import 'services/ai_service.dart';
+import 'services/ai_target_service.dart';
 import 'services/backup_service.dart';
 import 'services/daily_copy_service.dart';
 import 'services/food_library_service.dart';
@@ -73,12 +74,55 @@ final seedProvider = FutureProvider<void>((ref) async {
   final db = ref.watch(databaseProvider);
   await db.seedIfNeeded();
 
+  final profile = await db.getProfile();
+  if (profile == null) return;
+  // Repair targets produced by the old macro split. Manual targets are
+  // normally left untouched, but a saved row whose protein/fat exactly match
+  // the legacy 1.6/0.8 g/kg formula came from the auto-calculator before the
+  // macro rebalancing fix, so it is safe to repair in place.
+  final latest = await db.getLatestTarget();
+  if (latest != null) {
+    final macroCalories = latest.proteinG * 4 + latest.fatG * 9;
+    final pathological =
+        latest.carbsG < 50 && macroCalories >= latest.calories - 40;
+    final legacyAuto =
+        (latest.proteinG - 1.6 * profile.weightKg).abs() <= 1.5 &&
+        (latest.fatG - 0.8 * profile.weightKg).abs() <= 1.5;
+    if (pathological && (!latest.manual || legacyAuto)) {
+      // The old split could also sit below BMR. Lift the repaired target to
+      // the formula BMR; the next AI/local estimate can still use the
+      // measured Health Connect BMR.
+      final formulaBmr = NutritionMath.bmr(
+        sex: profile.sex,
+        weightKg: profile.weightKg,
+        heightCm: profile.heightCm,
+        age: NutritionMath.ageFromBirthYear(profile.birthYear),
+      );
+      final repairedCalories = latest.calories < formulaBmr
+          ? formulaBmr.round()
+          : latest.calories;
+      final macros = NutritionMath.macrosFor(
+        calories: repairedCalories,
+        weightKg: profile.weightKg,
+      );
+      if (macros.carbsG >= 50) {
+        await db.addTarget(
+          TargetsCompanion.insert(
+            calories: repairedCalories,
+            proteinG: macros.proteinG,
+            fatG: macros.fatG,
+            carbsG: macros.carbsG,
+            sodiumMg: latest.sodiumMg,
+          ),
+        );
+      }
+    }
+  }
+
   // Installs created before the plan-deficit field get it backfilled once
   // from their existing weekly rate. An explicit saved 0 is left untouched.
   final stored = await db.getSetting(SettingsKeys.fixedDeficit);
   if (stored != null && stored.trim().isNotEmpty) return;
-  final profile = await db.getProfile();
-  if (profile == null) return;
   final deficit = NutritionMath.dailyDeficitFromWeeklyRate(
     profile.weeklyRateKg,
   );
@@ -210,12 +254,17 @@ final dailyEnergyBudgetProvider = Provider<DailyEnergyBudget?>((ref) {
   final fallbackActive = average > 0
       ? average
       : NutritionMath.estimatedActiveCalories(profile.activityLevel);
-  final bmr = NutritionMath.bmr(
+  final formulaBmr = NutritionMath.bmr(
     sex: profile.sex,
     weightKg: profile.weightKg,
     heightCm: profile.heightCm,
     age: NutritionMath.ageFromBirthYear(profile.birthYear),
   );
+  // Health Connect's BMR record (when the user has granted it) is the best
+  // available measurement; fall back to Mifflin-St Jeor otherwise.
+  final bmr = health?.hasBasalCalories == true
+      ? health!.basalCalories!
+      : formulaBmr;
   return DailyEnergyBudget(
     bmr: bmr,
     activeCalories: health?.activeCalories ?? fallbackActive,
@@ -364,6 +413,13 @@ final aiRecommendationServiceProvider = Provider<AiRecommendationService>((
   ref,
 ) {
   return AiRecommendationService(ref.watch(aiServiceProvider));
+});
+
+final targetPlanServiceProvider = Provider<TargetPlanService>((ref) {
+  return TargetPlanService(
+    cache: SettingsTargetCache(ref.watch(databaseProvider)),
+    ai: ref.watch(aiServiceProvider),
+  );
 });
 
 final recommendationsProvider = FutureProvider<RecommendationResult>((
@@ -614,12 +670,18 @@ final daySummariesProvider = FutureProvider<List<DaySummary>>((ref) async {
   final entries = await db.getEntriesBetween(start, end);
   final samples = await db.getHealthSamplesBetween(start, end);
 
-  final bmr = NutritionMath.bmr(
+  final formulaBmr = NutritionMath.bmr(
     sex: profile.sex,
     weightKg: profile.weightKg,
     heightCm: profile.heightCm,
     age: NutritionMath.ageFromBirthYear(profile.birthYear),
   );
+  // Today's burn must match the home card. Use the Health Connect BMR when
+  // available; historical days keep the profile-based estimate because the
+  // app does not store past BMR samples.
+  final todayBmr = todayHealth?.hasBasalCalories == true
+      ? todayHealth!.basalCalories!
+      : formulaBmr;
 
   var activeSum = 0.0;
   var activeCount = 0;
@@ -664,7 +726,7 @@ final daySummariesProvider = FutureProvider<List<DaySummary>>((ref) async {
         }
       }
     }
-    final burn = bmr + active;
+    final burn = (isSameDay(day, today) ? todayBmr : formulaBmr) + active;
     result.add(
       DaySummary(
         day: day,
