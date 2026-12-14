@@ -141,7 +141,11 @@ void main() {
       expect(find.text('番茄炒蛋'), findsOneWidget);
       expect(find.text('清蒸鲈鱼'), findsOneWidget);
       expect(
-        find.textContaining('菜品 · 180 kcal/100g · 默认 1 盘'),
+        find.textContaining('菜品 · 180 kcal/100g · 默认 1 盘 · 自定义'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('菜品 · 126 kcal/100g · 默认 1 份 · AI 估算'),
         findsOneWidget,
       );
       expect(find.byIcon(Icons.restaurant_rounded), findsOneWidget);

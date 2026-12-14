@@ -6,6 +6,7 @@ import 'package:qingka/core/models/models.dart';
 import 'package:qingka/core/providers.dart';
 import 'package:qingka/core/theme/app_theme.dart';
 import 'package:qingka/core/utils/dates.dart';
+import 'package:qingka/core/utils/nutrition.dart';
 import 'package:qingka/features/trends/trends_screen.dart';
 
 import '../../support/fixtures.dart';
@@ -54,6 +55,15 @@ void main() {
           daySummariesProvider.overrideWith((ref) async => summaries),
           weightLogsProvider.overrideWith((ref) => Stream.value(weights)),
           plannedDeficitProvider.overrideWithValue(500),
+          macroTargetsProvider.overrideWith(
+            (ref) => const MacroTargets(
+              calories: 1800,
+              proteinG: 120,
+              fatG: 60,
+              carbsG: 195,
+              sodiumMg: 2000,
+            ),
+          ),
           settingsProvider.overrideWith(
             (ref) => Stream.value(const <String, String>{}),
           ),
@@ -93,7 +103,8 @@ void main() {
     await tester.pump();
     expect(find.text('近 7 天 · 实际缺口 = 消耗 − 摄入'), findsOneWidget);
     expect(find.text('1800'), findsOneWidget);
-    expect(find.text('700'), findsOneWidget);
+    // 700 appears in both the average card and the weekly summary.
+    expect(find.text('700'), findsNWidgets(2));
     expect(find.text('—'), findsNothing);
     await tester.pumpAndSettle();
 
@@ -125,6 +136,15 @@ void main() {
             (ref) => Stream.value(const <WeightLog>[]),
           ),
           plannedDeficitProvider.overrideWithValue(0),
+          macroTargetsProvider.overrideWith(
+            (ref) => const MacroTargets(
+              calories: 1800,
+              proteinG: 120,
+              fatG: 60,
+              carbsG: 195,
+              sodiumMg: 2000,
+            ),
+          ),
           settingsProvider.overrideWith(
             (ref) => Stream.value(const <String, String>{}),
           ),
@@ -177,6 +197,15 @@ void main() {
             (ref) => Stream.value(const <WeightLog>[]),
           ),
           plannedDeficitProvider.overrideWithValue(500),
+          macroTargetsProvider.overrideWith(
+            (ref) => const MacroTargets(
+              calories: 1800,
+              proteinG: 120,
+              fatG: 60,
+              carbsG: 195,
+              sodiumMg: 2000,
+            ),
+          ),
           settingsProvider.overrideWith(
             (ref) => Stream.value(const <String, String>{}),
           ),
@@ -232,6 +261,15 @@ void main() {
           ),
           weightLogsProvider.overrideWith((ref) => Stream.value(weights)),
           plannedDeficitProvider.overrideWithValue(500),
+          macroTargetsProvider.overrideWith(
+            (ref) => const MacroTargets(
+              calories: 1800,
+              proteinG: 120,
+              fatG: 60,
+              carbsG: 195,
+              sodiumMg: 2000,
+            ),
+          ),
           settingsProvider.overrideWith(
             (ref) => Stream.value(const <String, String>{}),
           ),
@@ -279,6 +317,15 @@ void main() {
           ),
           weightLogsProvider.overrideWith((ref) => Stream.value(weights)),
           plannedDeficitProvider.overrideWithValue(500),
+          macroTargetsProvider.overrideWith(
+            (ref) => const MacroTargets(
+              calories: 1800,
+              proteinG: 120,
+              fatG: 60,
+              carbsG: 195,
+              sodiumMg: 2000,
+            ),
+          ),
           settingsProvider.overrideWith(
             (ref) => Stream.value(const <String, String>{}),
           ),
@@ -324,6 +371,15 @@ void main() {
           ),
           weightLogsProvider.overrideWith((ref) => Stream.value(weights)),
           plannedDeficitProvider.overrideWithValue(500),
+          macroTargetsProvider.overrideWith(
+            (ref) => const MacroTargets(
+              calories: 1800,
+              proteinG: 120,
+              fatG: 60,
+              carbsG: 195,
+              sodiumMg: 2000,
+            ),
+          ),
           settingsProvider.overrideWith(
             (ref) => Stream.value(const <String, String>{}),
           ),
@@ -338,5 +394,97 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('已达到目标体重'), findsOneWidget);
+  });
+
+  testWidgets('period report summarises the week and switches to month', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 3600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final today = startOfDay(DateTime.now());
+    final summaries = [
+      DaySummary(
+        day: today,
+        intake: 1400,
+        burn: 2200,
+        deficit: 800,
+        activeCalories: 300,
+        proteinG: 130,
+        fatG: 50,
+        carbsG: 150,
+        entryCount: 2,
+        caloriesByMeal: const {'lunch': 500, 'dinner': 900},
+      ),
+    ];
+    final weights = [
+      WeightLog(
+        id: 'w0',
+        weightKg: 70.0,
+        loggedAt: today.subtract(const Duration(days: 2)),
+        note: '',
+        createdAt: today,
+      ),
+      WeightLog(
+        id: 'w1',
+        weightKg: 69.4,
+        loggedAt: today,
+        note: '',
+        createdAt: today,
+      ),
+    ];
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          daySummariesProvider.overrideWith((ref) async => summaries),
+          weightLogsProvider.overrideWith((ref) => Stream.value(weights)),
+          plannedDeficitProvider.overrideWithValue(500),
+          macroTargetsProvider.overrideWith(
+            (ref) => const MacroTargets(
+              calories: 1800,
+              proteinG: 120,
+              fatG: 60,
+              carbsG: 195,
+              sodiumMg: 2000,
+            ),
+          ),
+          settingsProvider.overrideWith(
+            (ref) => Stream.value(const <String, String>{}),
+          ),
+          aiConfigProvider.overrideWith((ref) async => AiConfig.defaults),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const Scaffold(body: TrendsScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('周期总结'), findsOneWidget);
+    expect(find.text('周报'), findsOneWidget);
+    expect(find.text('月报'), findsOneWidget);
+    expect(find.text('平均缺口'), findsOneWidget);
+    expect(find.text('体重变化'), findsOneWidget);
+    expect(find.text('蛋白质达标'), findsOneWidget);
+    expect(find.text('最容易超标的一餐'), findsOneWidget);
+    expect(find.text('-0.6'), findsOneWidget);
+    expect(find.text('晚餐'), findsOneWidget);
+    expect(find.textContaining('蛋白质达标 1/1 天'), findsOneWidget);
+    expect(find.textContaining('晚餐最容易超标（1 天）'), findsOneWidget);
+    expect(find.text('下阶段建议'), findsOneWidget);
+    expect(find.textContaining('本周还只记录了 1 天'), findsOneWidget);
+    expect(find.textContaining('平均多 360 kcal'), findsOneWidget);
+
+    await tester.tap(find.text('月报'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('月报 ·'), findsOneWidget);
+    expect(find.textContaining('本月还只记录了 1 天'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
