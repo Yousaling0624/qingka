@@ -143,15 +143,19 @@ class SettingsScreen extends ConsumerWidget {
             SettingsTile(
               icon: Icons.blur_on_rounded,
               iconColor: t.accentStrong,
-              title: '关闭底栏模糊',
-              subtitle: '底栏改为不透明，提升低端机流畅度',
+              title: '玻璃/模糊效果',
+              subtitle: reduce ? '已关闭 · 顶部与底栏使用纯色渐变' : '顶部与底栏使用背景模糊',
               trailing: Switch(
-                value: reduce,
+                value: !reduce,
                 onChanged: (value) async {
-                  reduceGlassNotifier.value = value;
+                  final disabled = !value;
+                  reduceGlassNotifier.value = disabled;
                   await ref
                       .read(databaseProvider)
-                      .setSetting(SettingsKeys.reduceGlass, value.toString());
+                      .setSetting(
+                        SettingsKeys.reduceGlass,
+                        disabled.toString(),
+                      );
                 },
               ),
             ),
