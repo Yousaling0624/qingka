@@ -237,7 +237,7 @@ extension on _OnboardingScreenState {
                 ),
                 SizedBox(height: t.space.md),
                 Text(
-                  '按活动量 ${_activityLabel(_activity)}、每周 ${_weeklyRate.abs().toStringAsFixed(2)} kg 估算；不会低于基础代谢和安全下限。',
+                  '按活动量 ${_activityLabel(_activity)}、每周 ${_weeklyRate.abs().toStringAsFixed(2)} kg 估算；不会低于 1200/1500 kcal 的绝对安全下限。',
                   textAlign: TextAlign.center,
                   style: t.text.caption,
                 ),

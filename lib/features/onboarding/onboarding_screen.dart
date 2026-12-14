@@ -72,7 +72,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       tdee: tdee,
       deficit: deficit,
       sex: _sex,
-      bmr: bmr,
     );
     return NutritionPreview(
       bmr: bmr,
@@ -156,8 +155,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       await db.setSetting(SettingsKeys.fastingEndHour, '20');
       await db.setSetting(SettingsKeys.fastingProtocol, '16:8');
       // Save the effective deficit, not the requested weekly-rate deficit:
-      // when the BMR floor raises the calorie target, the plan's real deficit
-      // is smaller and the home "计划缺口" label must match it.
+      // when the absolute safety floor raises the calorie target, the plan's
+      // real deficit is smaller and the home "计划缺口" label must match it.
       final effectiveDeficit = (preview.tdee - preview.calories)
           .clamp(0.0, 1000.0)
           .toDouble();

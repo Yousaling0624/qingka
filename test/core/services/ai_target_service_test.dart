@@ -77,12 +77,12 @@ Target _target() => Target(
   updatedAt: DateTime(2026, 1, 1),
 );
 
-Target _bmrTarget() => Target(
+Target _belowBmrTarget() => Target(
   id: 3,
-  calories: 2504,
+  calories: 2404,
   proteinG: 176,
   fatG: 88,
-  carbsG: 252,
+  carbsG: 227,
   sodiumMg: 2000,
   manual: false,
   effectiveFrom: DateTime(2026, 1, 1),
@@ -172,7 +172,6 @@ void main() {
         '```json\n$_validResponse\n```',
         sex: 'male',
         weightKg: 110,
-        bmr: 2504,
         tdee: 2954,
       );
       expect(parsed.calories, 2504);
@@ -184,17 +183,15 @@ void main() {
       expect(parsed.reason, contains('Health Connect'));
     });
 
-    test('rejects calories below the measured BMR', () {
-      expect(
-        () => AiTargetSuggestion.parse(
-          '{"calories":2404,"protein_g":176,"fat_g":88,"carbs_g":227,'
-          '"sodium_mg":2000,"deficit_kcal":550,"reason":"x"}',
-          sex: 'male',
-          weightKg: 110,
-          bmr: 2504,
-        ),
-        throwsA(isA<AiException>()),
+    test('accepts calories below BMR when above the absolute floor', () {
+      final parsed = AiTargetSuggestion.parse(
+        '{"calories":2404,"protein_g":176,"fat_g":88,"carbs_g":227,'
+        '"sodium_mg":2000,"deficit_kcal":550,"reason":"x"}',
+        sex: 'male',
+        weightKg: 110,
       );
+      expect(parsed.calories, 2404);
+      expect(parsed.deficit, 550);
     });
 
     test('rejects the one-gram-carb split', () {
@@ -240,7 +237,6 @@ void main() {
           '"sodium_mg":2000,"deficit_kcal":800,"reason":"x"}',
           sex: 'male',
           weightKg: 110,
-          bmr: 2504,
           tdee: 2954,
         ),
         throwsA(isA<AiException>()),
@@ -279,7 +275,9 @@ void main() {
       expect(prompt, contains('2504'));
       expect(prompt, contains('Health Connect 完整日均'));
       expect(prompt, contains('每周目标对应缺口：550'));
-      expect(prompt, contains('可执行缺口上限：450'));
+      expect(prompt, contains('可执行缺口上限：1454'));
+      expect(prompt, contains('最低摄入：1500'));
+      expect(prompt, contains('可以低于 BMR'));
       expect(prompt, contains('当前目标：2704'));
       expect(prompt, contains('2026-12-13'));
       expect(prompt, contains('体重变化'));
@@ -304,7 +302,7 @@ void main() {
       expect(prompt, isNot(contains('Health Connect 完整日均')));
     });
 
-    test('does not anchor the AI to a target at the BMR floor', () {
+    test('accepts a current target below BMR', () {
       final now = DateTime(2026, 12, 14, 10);
       final prompt = AiTargetContext(
         profile: _profile(),
@@ -312,15 +310,15 @@ void main() {
         bmrFromHealth: true,
         activeCalories: 450,
         activeFromHealth: true,
-        currentTarget: _bmrTarget(),
+        currentTarget: _belowBmrTarget(),
         currentDeficit: 550,
         history: _history(now),
         weights: _weights(now),
         now: now,
       ).toPrompt();
 
-      expect(prompt, contains('当前目标数值异常'));
-      expect(prompt, isNot(contains('当前目标：2504')));
+      expect(prompt, contains('当前目标：2404'));
+      expect(prompt, isNot(contains('当前目标数值异常')));
     });
 
     test('does not anchor the AI to a pathological current target', () {
@@ -383,13 +381,14 @@ void main() {
       expect(plan.bmr, 2504);
       expect(plan.bmrFromHealth, isTrue);
       expect(plan.activeFromHealth, isTrue);
-      expect(plan.calories, 2504);
-      expect(plan.deficit, 450);
+      expect(plan.calories, 2404);
+      expect(plan.calories, lessThan(plan.bmr));
+      expect(plan.deficit, 550);
       expect(plan.requestedDeficit, 550);
-      expect(plan.deficitAdjusted, isTrue);
+      expect(plan.deficitAdjusted, isFalse);
       expect(plan.proteinG, closeTo(176, 0.01));
       expect(plan.fatG, closeTo(88, 0.01));
-      expect(plan.carbsG, closeTo(252, 0.01));
+      expect(plan.carbsG, closeTo(227, 0.01));
       expect(plan.carbsG, greaterThanOrEqualTo(80));
     });
 
@@ -442,7 +441,8 @@ void main() {
 
       expect(plan.source, TargetPlanSource.local);
       expect(plan.error, contains('缺口'));
-      expect(plan.deficit, 450);
+      expect(plan.calories, 2404);
+      expect(plan.deficit, 550);
     });
 
     test('AI failure falls back to local with a readable error', () async {

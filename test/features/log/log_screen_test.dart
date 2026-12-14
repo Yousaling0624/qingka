@@ -98,9 +98,8 @@ void main() {
     expect(find.text('摄入'), findsOneWidget);
     expect(find.text('目标'), findsOneWidget);
     expect(find.text('剩余'), findsOneWidget);
-    // 1900 BMR + 400 active - 500 deficit would be 1800, but the BMR floor
-    // keeps the budget at 1900.
-    expect(find.textContaining('1900'), findsNWidgets(2));
+    // 1900 BMR + 400 active - 500 deficit = 1800; BMR is not a floor.
+    expect(find.textContaining('1800'), findsNWidgets(2));
   });
 
   testWidgets('log summary shows 暂无 when no budget is available', (
@@ -114,7 +113,7 @@ void main() {
     expect(find.text('暂无'), findsNWidgets(2));
   });
 
-  testWidgets('log summary applies the BMR floor to the intake budget', (
+  testWidgets('log summary applies the absolute floor to the intake budget', (
     tester,
   ) async {
     _useTallViewport(tester);
@@ -137,11 +136,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 2049 BMR - 549 planned deficit = 1500 kcal, which is below BMR, so the
-    // budget stays at 2049; 2049 - 1456 = 593.
-    expect(find.text('2049'), findsOneWidget);
-    expect(find.text('593'), findsOneWidget);
-    expect(find.text('1500'), findsNothing);
+    // 2049 BMR - 549 planned deficit = 1500 kcal, the male absolute floor;
+    // 1500 - 1456 = 44. Intake is allowed to sit below BMR.
+    expect(find.text('1500'), findsOneWidget);
+    expect(find.text('44'), findsOneWidget);
+    expect(find.text('2049'), findsNothing);
   });
 
   testWidgets('horizontal flick over meal cards moves one day forward', (

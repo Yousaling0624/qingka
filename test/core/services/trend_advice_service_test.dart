@@ -233,7 +233,6 @@ void main() {
       final cases = <String, String>{
         'medical': adviceJson(encouragement: '建议就医诊断。'),
         'shaming': adviceJson(encouragement: '太胖了要少吃。'),
-        'below bmr': adviceJson(suggestions: ['每天摄入低于基础代谢也能瘦。']),
         'skip dinner': adviceJson(suggestions: ['不吃晚饭，第二天会轻一点。']),
         'purge': adviceJson(suggestions: ['吃完可以催吐，避免吸收。']),
         'low calories': adviceJson(suggestions: ['每天只吃 1000 kcal 就够了。']),

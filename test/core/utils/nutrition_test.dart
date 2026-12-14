@@ -79,24 +79,10 @@ void main() {
       );
     });
 
-    test('never goes below BMR when a BMR is provided', () {
+    test('allows a target below BMR when the absolute floor holds', () {
       expect(
-        NutritionMath.safeCalorieTarget(
-          tdee: 2400,
-          deficit: 600,
-          sex: 'male',
-          bmr: 2049,
-        ),
-        2049,
-      );
-      expect(
-        NutritionMath.safeCalorieTarget(
-          tdee: 2400,
-          deficit: 600,
-          sex: 'male',
-          bmr: 1500,
-        ),
-        1800,
+        NutritionMath.safeCalorieTarget(tdee: 3000, deficit: 700, sex: 'male'),
+        2300,
       );
     });
   });
@@ -118,7 +104,7 @@ void main() {
       expect(budget.actualDeficit, 200);
     });
 
-    test('normal deficit reduces the remaining budget', () {
+    test('normal deficit reduces the remaining budget below BMR', () {
       const budget = DailyEnergyBudget(
         bmr: 1800,
         activeCalories: 400,
@@ -127,10 +113,10 @@ void main() {
         sex: 'male',
       );
 
-      expect(budget.calorieBudget, 1800);
-      expect(budget.remainingCalories, 800);
+      expect(budget.calorieBudget, 1700);
+      expect(budget.remainingCalories, 700);
       expect(budget.actualDeficit, 1200);
-      expect(budget.floorApplied, isTrue);
+      expect(budget.floorApplied, isFalse);
     });
 
     test('intake over the planned budget reports the overshoot', () {
@@ -142,13 +128,13 @@ void main() {
         sex: 'male',
       );
 
-      expect(budget.calorieBudget, 1800);
-      expect(budget.remainingCalories, -200);
+      expect(budget.calorieBudget, 1700);
+      expect(budget.remainingCalories, -300);
       expect(budget.isOver, isTrue);
-      expect(budget.overCalories, 200);
+      expect(budget.overCalories, 300);
     });
 
-    test('zero activity still applies the plan, subject to the BMR floor', () {
+    test('zero activity still applies the plan up to the absolute floor', () {
       const budget = DailyEnergyBudget(
         bmr: 2049,
         activeCalories: 0,
@@ -158,9 +144,9 @@ void main() {
       );
 
       expect(budget.burn, 2049);
-      expect(budget.calorieBudget, 2049);
-      expect(budget.remainingCalories, 593);
-      expect(budget.floorApplied, isTrue);
+      expect(budget.calorieBudget, 1549);
+      expect(budget.remainingCalories, 93);
+      expect(budget.floorApplied, isFalse);
 
       const belowFloor = DailyEnergyBudget(
         bmr: 1000,

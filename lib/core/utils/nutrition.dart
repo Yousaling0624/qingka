@@ -41,16 +41,15 @@ class DailyEnergyBudget {
   /// Total daily expenditure (BMR + active calories).
   double get burn => bmr + activeCalories;
 
-  /// Intake budget after the planned deficit and the safety floor.
+  /// Intake budget after the planned deficit and the absolute safety floor.
   double get calorieBudget => NutritionMath.calorieBudget(
     tdee: burn,
     deficit: plannedDeficit,
     sex: sex,
-    bmr: bmr,
   );
 
-  /// True when the BMR/sex floor raised the budget above expenditure minus
-  /// the planned deficit.
+  /// True when the sex-specific absolute floor raised the budget above
+  /// expenditure minus the planned deficit.
   bool get floorApplied =>
       plannedDeficit > 0 && calorieBudget > burn - plannedDeficit;
 
@@ -100,44 +99,30 @@ class NutritionMath {
     required double tdee,
     required double deficit,
     required String sex,
-    double? bmr,
   }) {
-    return calorieBudget(
-      tdee: tdee,
-      deficit: deficit,
-      sex: sex,
-      bmr: bmr,
-    ).round();
+    return calorieBudget(tdee: tdee, deficit: deficit, sex: sex).round();
   }
 
   /// Absolute daily intake floor used by the plan and by AI advice.
   static double calorieFloor(String sex) => sex == 'male' ? 1500.0 : 1200.0;
 
-  /// Daily intake budget = expenditure - planned deficit, never below BMR or
-  /// the sex-specific absolute floor.
+  /// Daily intake budget = expenditure - planned deficit, never below the
+  /// sex-specific absolute floor.
   ///
   /// A zero/absent deficit returns expenditure unchanged, which keeps the old
   /// "burn - intake" behavior. With a positive deficit the result is capped at
-  /// [safeMinIntake] so the plan never asks the user to eat below BMR.
+  /// [calorieFloor] only; intake may go below BMR, with the deficit then coming
+  /// from both food and activity.
   static double calorieBudget({
     required double tdee,
     required double deficit,
     required String sex,
-    double? bmr,
   }) {
     final planned = deficit.isFinite && deficit > 0 ? deficit : 0.0;
     final target = tdee - planned;
     if (planned == 0) return target;
-    final floor = bmr != null && bmr.isFinite && bmr > 0
-        ? safeMinIntake(bmr: bmr, sex: sex)
-        : calorieFloor(sex);
-    return math.max(floor, target);
+    return math.max(calorieFloor(sex), target);
   }
-
-  /// Stricter floor for generated advice: never suggest eating below BMR or
-  /// the absolute floor, whichever is higher.
-  static double safeMinIntake({required double bmr, required String sex}) =>
-      math.max(bmr, calorieFloor(sex));
 
   /// Target grams of carbs kept free when calories are tight.
   ///
