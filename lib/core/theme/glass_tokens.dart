@@ -82,27 +82,34 @@ abstract final class GlassTokens {
   /// this room so their lens is not clipped by the capsule.
   static const double capsuleContentInset = 9;
 
-  /// Resting selection: an opaque rounded block tucked inside the capsule.
-  /// It stays clear of the capsule wall by [lensRestInset] on every side so
-  /// the plate keeps a visible rim around it.
-  static const double lensRestInset = 5;
+  /// Resting selection: an opaque stadium tucked inside the capsule, inset
+  /// from the capsule wall by [lensRestInset] on every side so the plate
+  /// keeps a visible rim around it. Its corners are a full half-height
+  /// radius, matching the reference.
+  static const double lensRestInset = 4;
   static const double lensRestHeight =
       AppMetrics.bottomNavBarHeight - lensRestInset * 2;
 
   /// Rest horizontal outset from the tab slot. Together with
-  /// [lensRestInset] inside [capsuleContentInset] this puts the block 5dp
+  /// [lensRestInset] inside [capsuleContentInset] this puts the block 4dp
   /// from the capsule wall, matching the vertical gap.
   static const double lensRestHorizontalOutset =
       capsuleContentInset - lensRestInset;
-  static const double lensRestRadius = 22;
+  static const double lensRestRadius = lensRestHeight / 2;
 
   /// Moving lens: the glass bulb swells past the capsule edge so its
   /// refraction and rim read as a floating bubble while it travels.
   static const double lensActiveHeight = AppMetrics.bottomNavBarHeight + 12;
 
-  /// Morph timing between the resting block and the moving glass lens.
-  static const Duration lensMorphIn = Duration(milliseconds: 140);
-  static const Duration lensMorphOut = Duration(milliseconds: 220);
+  /// Morph timing between the resting block and the moving glass lens. Both
+  /// are short so a tap hands over to the new tab almost immediately.
+  static const Duration lensMorphIn = Duration(milliseconds: 90);
+  static const Duration lensMorphOut = Duration(milliseconds: 100);
+
+  /// Fixed travel time for a tap-driven selection change. The reference
+  /// settles in roughly 200–330ms instead of a long spring oscillation.
+  static const Duration lensTravelDuration = Duration(milliseconds: 240);
+  static const Curve lensTravelCurve = Curves.easeOutCubic;
 
   /// Scale applied to the selected icon and label at rest.
   static const double lensContentScale = 1.10;
@@ -129,10 +136,11 @@ abstract final class GlassTokens {
   // ---------------------------------------------------------------------------
 
   static const double springMass = 1;
-  static const double springStiffness = 280;
+  static const double springStiffness = 420;
 
-  /// Slightly under 1, so the lens passes its tab once and settles back.
-  static const double springDampingRatio = 0.62;
+  /// Slightly under 1, so a dragged lens settles into its tab quickly with
+  /// only a hint of overshoot.
+  static const double springDampingRatio = 0.8;
 
   // ---------------------------------------------------------------------------
   // Painted rims
