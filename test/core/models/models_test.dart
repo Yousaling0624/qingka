@@ -133,7 +133,7 @@ void main() {
       assumptions: ['按餐馆做法估算'],
     );
 
-    test('scaledTo scales nutrition but keeps ranges and metadata', () {
+    test('scaledTo scales nutrition and ranges but keeps metadata', () {
       final scaled = item.scaledTo(300);
       expect(scaled.grams, 300);
       expect(scaled.calories, closeTo(600, 0.01));
@@ -142,7 +142,10 @@ void main() {
       expect(scaled.carbsG, closeTo(24, 0.01));
       expect(scaled.sodiumMg, closeTo(2100, 0.01));
       expect(scaled.confidence, item.confidence);
-      expect(scaled.gramsMin, item.gramsMin);
+      expect(scaled.gramsMin, closeTo(240, 0.01));
+      expect(scaled.gramsMax, closeTo(390, 0.01));
+      expect(scaled.caloriesMin, closeTo(480, 0.01));
+      expect(scaled.caloriesMax, closeTo(720, 0.01));
       expect(scaled.assumptions, item.assumptions);
     });
 
