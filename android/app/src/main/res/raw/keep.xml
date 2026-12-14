@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- flutter_local_notifications resolves the small icon by name at runtime;
+     release resource shrinking cannot see that reference, so keep it. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_qingka" />

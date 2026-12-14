@@ -14,6 +14,7 @@ import 'package:qingka/features/settings/reminders_screen.dart';
 
 class _FakeBackend implements ReminderBackend {
   int initializeCalls = 0;
+  int requestPermissionCalls = 0;
   bool enabled = true;
   bool permissionResult = true;
   int openSettingsCalls = 0;
@@ -31,6 +32,7 @@ class _FakeBackend implements ReminderBackend {
 
   @override
   Future<bool> requestPermission() async {
+    requestPermissionCalls++;
     enabled = permissionResult;
     return permissionResult;
   }
@@ -190,9 +192,23 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('系统通知权限未开启，无法启用提醒'), findsOneWidget);
+    expect(find.text('系统通知权限未开启，开启提醒前请先允许通知。'), findsOneWidget);
+    expect(find.text('去设置'), findsOneWidget);
     expect(denied.backend.initializeCalls, 1);
+    expect(denied.backend.requestPermissionCalls, 1);
     expect(denied.store.saved, isEmpty);
     expect(_switch(tester, 'reminder-master-switch').value, isFalse);
+  });
+
+  testWidgets('denied permission offers settings link before enabling', (
+    tester,
+  ) async {
+    final denied = await _pump(tester, permissionEnabled: false);
+
+    expect(find.text('系统通知权限未开启，开启提醒前请先允许通知。'), findsOneWidget);
+    await tester.tap(find.text('去设置'));
+    await tester.pumpAndSettle();
+    expect(denied.backend.openSettingsCalls, 1);
   });
 
   testWidgets('master switch enables reminders after permission is granted', (
@@ -206,6 +222,40 @@ void main() {
     expect(allowed.store.saved, [
       {SettingsKeys.remindersEnabled: 'true'},
     ]);
+    expect(allowed.backend.requestPermissionCalls, 0);
+    expect(_switch(tester, 'reminder-master-switch').value, isTrue);
+  });
+
+  testWidgets('master switch enables when permission was granted in settings', (
+    tester,
+  ) async {
+    final harness = await _pump(tester, permissionEnabled: false);
+    // User granted notifications in system settings without returning first.
+    harness.backend.enabled = true;
+
+    await tester.tap(find.byKey(const Key('reminder-master-switch')));
+    await tester.pumpAndSettle();
+
+    expect(harness.store.saved, [
+      {SettingsKeys.remindersEnabled: 'true'},
+    ]);
+    expect(harness.backend.requestPermissionCalls, 0);
+    expect(_switch(tester, 'reminder-master-switch').value, isTrue);
+  });
+
+  testWidgets('resuming refreshes notification permission state', (
+    tester,
+  ) async {
+    final harness = await _pump(tester, permissionEnabled: false);
+    expect(find.text('系统通知权限未开启，开启提醒前请先允许通知。'), findsOneWidget);
+
+    harness.backend.enabled = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(find.text('系统通知权限未开启，开启提醒前请先允许通知。'), findsNothing);
+    await tester.tap(find.byKey(const Key('reminder-master-switch')));
+    await tester.pumpAndSettle();
     expect(_switch(tester, 'reminder-master-switch').value, isTrue);
   });
 
