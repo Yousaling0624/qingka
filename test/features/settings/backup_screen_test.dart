@@ -30,11 +30,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('备份与恢复'), findsOneWidget);
-    expect(find.text('数据只保存在你的手机，不上云'), findsOneWidget);
+    expect(find.text('数据默认只保存在本机，可选备份到你自己的 WebDAV'), findsOneWidget);
     expect(find.text('导出 JSON 备份'), findsOneWidget);
-    expect(find.text('含记录、体重、目标，不含 API Key'), findsOneWidget);
+    expect(find.text('含记录、体重、目标、食谱，不含 API Key'), findsOneWidget);
     expect(find.text('从备份恢复'), findsOneWidget);
     expect(find.text('会覆盖现有数据'), findsOneWidget);
+    expect(find.text('WebDAV 备份'), findsOneWidget);
     expect(find.text('最近备份：1月15日 17:09'), findsOneWidget);
   });
 

@@ -20,6 +20,8 @@ class BackupPayload {
     required this.health,
     required this.settings,
     required this.fasting,
+    this.recipes = const [],
+    this.recipeIngredients = const [],
     this.exportedAt,
   });
 
@@ -31,6 +33,8 @@ class BackupPayload {
   final List<HealthSample> health;
   final List<AppSetting> settings;
   final List<FastingSession> fasting;
+  final List<Recipe> recipes;
+  final List<RecipeIngredient> recipeIngredients;
   final DateTime? exportedAt;
 }
 
@@ -42,7 +46,7 @@ class BackupCodec {
   const BackupCodec._();
 
   static const appId = 'qingka';
-  static const version = 2;
+  static const version = 3;
 
   static Map<String, dynamic> encode({
     required List<Profile> profiles,
@@ -53,6 +57,8 @@ class BackupCodec {
     required List<HealthSample> health,
     required List<AppSetting> settings,
     required List<FastingSession> fasting,
+    List<Recipe> recipes = const [],
+    List<RecipeIngredient> recipeIngredients = const [],
     DateTime? exportedAt,
   }) {
     return {
@@ -67,6 +73,10 @@ class BackupCodec {
       'healthSamples': health.map((row) => row.toJson()).toList(),
       'settings': settings.map((row) => row.toJson()).toList(),
       'fastingSessions': fasting.map((row) => row.toJson()).toList(),
+      'recipes': recipes.map((row) => row.toJson()).toList(),
+      'recipeIngredients': recipeIngredients
+          .map((row) => row.toJson())
+          .toList(),
     };
   }
 
@@ -122,6 +132,11 @@ class BackupCodec {
       fasting: _parseList(
         data['fastingSessions'],
         (json) => FastingSession.fromJson(json),
+      ),
+      recipes: _parseList(data['recipes'], (json) => Recipe.fromJson(json)),
+      recipeIngredients: _parseList(
+        data['recipeIngredients'],
+        (json) => RecipeIngredient.fromJson(json),
       ),
       exportedAt: DateTime.tryParse('${data['exportedAt'] ?? ''}'),
     );

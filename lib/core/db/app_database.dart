@@ -22,6 +22,8 @@ part 'app_database.g.dart';
     HealthSamples,
     AppSettings,
     FastingSessions,
+    Recipes,
+    RecipeIngredients,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -31,7 +33,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.e);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -46,7 +48,13 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(mealEntries, mealEntries.unitGrams);
         await m.addColumn(mealEntries, mealEntries.unitAmount);
       }
-      if (from > 2) {
+      if (from < 3) {
+        // v3 adds barcode scanning and multi-ingredient recipes.
+        await m.addColumn(foods, foods.barcode);
+        await m.createTable(recipes);
+        await m.createTable(recipeIngredients);
+      }
+      if (from > 3) {
         // 抛错比静默使用缺少列的旧库更安全。
         throw UnsupportedError('缺少数据库迁移：v$from -> v$to');
       }
@@ -278,6 +286,14 @@ class AppDatabase extends _$AppDatabase {
   Future<Food?> getFoodById(String id) =>
       (select(foods)..where((f) => f.id.equals(id))).getSingleOrNull();
 
+  Future<Food?> findFoodByBarcode(String barcode) {
+    final query = barcode.trim();
+    if (query.isEmpty) return Future.value(null);
+    final statement = select(foods)..where((f) => f.barcode.equals(query));
+    statement.limit(1);
+    return statement.getSingleOrNull();
+  }
+
   Future<void> addCustomFood(FoodsCompanion food) => into(foods).insert(food);
 
   Future<void> updateFood(FoodsCompanion food) =>
@@ -483,6 +499,72 @@ class AppDatabase extends _$AppDatabase {
         FastingSessionsCompanion(endAt: Value(DateTime.now())),
       );
 
+  // ---------- recipes ----------
+
+  Stream<List<Recipe>> watchRecipes() =>
+      (select(recipes)..orderBy([
+            (r) => OrderingTerm.desc(r.updatedAt),
+            (r) => OrderingTerm.asc(r.name),
+          ]))
+          .watch();
+
+  Future<List<Recipe>> getRecipes() =>
+      (select(recipes)..orderBy([
+            (r) => OrderingTerm.desc(r.updatedAt),
+            (r) => OrderingTerm.asc(r.name),
+          ]))
+          .get();
+
+  Future<Recipe?> getRecipeById(String id) =>
+      (select(recipes)..where((r) => r.id.equals(id))).getSingleOrNull();
+
+  Stream<List<RecipeIngredient>> watchRecipeIngredients(String recipeId) =>
+      (select(recipeIngredients)
+            ..where((i) => i.recipeId.equals(recipeId))
+            ..orderBy([
+              (i) => OrderingTerm.asc(i.sortOrder),
+              (i) => OrderingTerm.asc(i.createdAt),
+            ]))
+          .watch();
+
+  Future<List<RecipeIngredient>> getRecipeIngredients(String recipeId) =>
+      (select(recipeIngredients)
+            ..where((i) => i.recipeId.equals(recipeId))
+            ..orderBy([
+              (i) => OrderingTerm.asc(i.sortOrder),
+              (i) => OrderingTerm.asc(i.createdAt),
+            ]))
+          .get();
+
+  Future<List<RecipeIngredient>> getAllRecipeIngredients() =>
+      select(recipeIngredients).get();
+
+  /// Inserts or replaces a recipe together with its ingredient lines.
+  Future<void> saveRecipe(
+    RecipesCompanion recipe,
+    List<RecipeIngredientsCompanion> ingredients,
+  ) async {
+    final id = recipe.id.value;
+    await transaction(() async {
+      await into(recipes).insertOnConflictUpdate(recipe);
+      await (delete(
+        recipeIngredients,
+      )..where((i) => i.recipeId.equals(id))).go();
+      if (ingredients.isNotEmpty) {
+        await batch((batch) => batch.insertAll(recipeIngredients, ingredients));
+      }
+    });
+  }
+
+  Future<void> deleteRecipe(String id) async {
+    await transaction(() async {
+      await (delete(
+        recipeIngredients,
+      )..where((i) => i.recipeId.equals(id))).go();
+      await (delete(recipes)..where((r) => r.id.equals(id))).go();
+    });
+  }
+
   // ---------- maintenance ----------
 
   Future<void> clearAllData() => transaction(_deleteAllRows);
@@ -492,6 +574,8 @@ class AppDatabase extends _$AppDatabase {
     await delete(weightLogs).go();
     await delete(healthSamples).go();
     await delete(fastingSessions).go();
+    await delete(recipeIngredients).go();
+    await delete(recipes).go();
     await delete(appSettings).go();
     await delete(targets).go();
     await delete(profiles).go();
@@ -512,6 +596,8 @@ class AppDatabase extends _$AppDatabase {
     required List<HealthSample> healthRows,
     required List<AppSetting> settingRows,
     required List<FastingSession> fastingRows,
+    List<Recipe> recipeRows = const [],
+    List<RecipeIngredient> recipeIngredientRows = const [],
   }) async {
     await transaction(() async {
       await _deleteAllRows();
@@ -524,6 +610,8 @@ class AppDatabase extends _$AppDatabase {
         batch.insertAll(healthSamples, healthRows);
         batch.insertAll(appSettings, settingRows);
         batch.insertAll(fastingSessions, fastingRows);
+        batch.insertAll(recipes, recipeRows);
+        batch.insertAll(recipeIngredients, recipeIngredientRows);
       });
     });
   }

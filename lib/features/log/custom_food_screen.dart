@@ -31,10 +31,19 @@ const _customCategories = [
 ];
 
 class CustomFoodScreen extends ConsumerStatefulWidget {
-  const CustomFoodScreen({super.key, this.existing});
+  const CustomFoodScreen({
+    super.key,
+    this.existing,
+    this.initialName = '',
+    this.barcode,
+  });
 
   /// When set, the form edits this food in place instead of creating a new one.
   final Food? existing;
+
+  /// Prefill used when the barcode scanner falls back to manual creation.
+  final String initialName;
+  final String? barcode;
 
   @override
   ConsumerState<CustomFoodScreen> createState() => _CustomFoodScreenState();
@@ -62,14 +71,19 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
   final List<_UnitDraft> _units = [];
 
   String _category = '菜品';
+  String? _barcode;
   bool _saving = false;
   bool _estimating = false;
 
   @override
   void initState() {
     super.initState();
+    _barcode = widget.existing?.barcode ?? widget.barcode;
     final existing = widget.existing;
-    if (existing == null) return;
+    if (existing == null) {
+      _name.text = widget.initialName;
+      return;
+    }
     _name.text = existing.name;
     _category = existing.category;
     _calories.text = formatEditableNumber(existing.caloriesPer100g);
@@ -260,6 +274,7 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
             unitsJson: Value(encodeFoodUnits(units)),
             source: const Value('custom'),
             isCustom: const Value(true),
+            barcode: Value(_barcode),
           ),
         );
       } else {
@@ -276,6 +291,7 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
             defaultPortionGrams: Value(portion),
             portionLabel: Value(label),
             unitsJson: Value(encodeFoodUnits(units)),
+            barcode: _barcode == null ? const Value.absent() : Value(_barcode),
             updatedAt: Value(DateTime.now()),
           ),
         );
@@ -328,6 +344,10 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
                   decoration: const InputDecoration(hintText: '例如：妈妈做的番茄炒蛋'),
                 ),
               ),
+              if (_barcode != null) ...[
+                SizedBox(height: t.space.xs),
+                Text('条码：$_barcode', style: t.text.caption),
+              ],
               SizedBox(height: t.space.md),
               _labeledField(
                 label: '分类',

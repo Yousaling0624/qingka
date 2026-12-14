@@ -167,3 +167,60 @@ FastingSession makeFastingSession({String id = 'fasting-1'}) {
     createdAt: testDateTime,
   );
 }
+
+Recipe makeRecipe({
+  String id = 'recipe-1',
+  String name = '番茄炒蛋',
+  String description = '家常做法',
+  int servings = 2,
+  double caloriesPerServing = 180,
+  double proteinPerServing = 10,
+  double fatPerServing = 12,
+  double carbsPerServing = 8,
+  double sodiumPerServing = 400,
+  String source = 'custom',
+}) {
+  return Recipe(
+    id: id,
+    name: name,
+    description: description,
+    servings: servings,
+    caloriesPerServing: caloriesPerServing,
+    proteinPerServing: proteinPerServing,
+    fatPerServing: fatPerServing,
+    carbsPerServing: carbsPerServing,
+    sodiumPerServing: sodiumPerServing,
+    source: source,
+    createdAt: testDateTime,
+    updatedAt: testDateTime,
+  );
+}
+
+RecipeIngredient makeRecipeIngredient({
+  String id = 'ingredient-1',
+  String recipeId = 'recipe-1',
+  String? foodId = 'food-1',
+  String name = '番茄',
+  double grams = 300,
+  double calories = 54,
+  double proteinG = 2.7,
+  double fatG = 0.6,
+  double carbsG = 11.4,
+  double sodiumMg = 15,
+  int sortOrder = 0,
+}) {
+  return RecipeIngredient(
+    id: id,
+    recipeId: recipeId,
+    foodId: foodId,
+    name: name,
+    grams: grams,
+    calories: calories,
+    proteinG: proteinG,
+    fatG: fatG,
+    carbsG: carbsG,
+    sodiumMg: sodiumMg,
+    sortOrder: sortOrder,
+    createdAt: testDateTime,
+  );
+}

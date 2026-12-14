@@ -23,6 +23,8 @@ class BackupService {
     final health = await db.select(db.healthSamples).get();
     final settings = await db.select(db.appSettings).get();
     final fasting = await db.select(db.fastingSessions).get();
+    final recipes = await db.getRecipes();
+    final recipeIngredients = await db.getAllRecipeIngredients();
 
     return BackupCodec.encode(
       profiles: profiles,
@@ -33,6 +35,8 @@ class BackupService {
       health: health,
       settings: settings,
       fasting: fasting,
+      recipes: recipes,
+      recipeIngredients: recipeIngredients,
     );
   }
 
@@ -60,6 +64,8 @@ class BackupService {
       healthRows: payload.health,
       settingRows: payload.settings,
       fastingRows: payload.fasting,
+      recipeRows: payload.recipes,
+      recipeIngredientRows: payload.recipeIngredients,
     );
     if (payload.foods.isEmpty) {
       await db.seedIfNeeded();

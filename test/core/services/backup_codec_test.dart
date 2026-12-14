@@ -16,6 +16,8 @@ void main() {
       health: [makeHealthSample()],
       settings: [makeSetting(key: 'ai.model', value: 'qwen3-vl-plus')],
       fasting: [makeFastingSession()],
+      recipes: [makeRecipe()],
+      recipeIngredients: [makeRecipeIngredient()],
     );
   }
 
@@ -29,6 +31,8 @@ void main() {
       health: payload.health,
       settings: payload.settings,
       fasting: payload.fasting,
+      recipes: payload.recipes,
+      recipeIngredients: payload.recipeIngredients,
       exportedAt: exportedAt,
     );
   }
@@ -38,7 +42,7 @@ void main() {
     final data = encodeFull(fullPayload(), exportedAt);
 
     expect(data['app'], 'qingka');
-    expect(data['version'], 2);
+    expect(data['version'], 3);
     expect(data['exportedAt'], exportedAt.toIso8601String());
     expect(data['profile'], isA<List<dynamic>>());
     expect(data['targets'], isA<List<dynamic>>());
@@ -48,6 +52,8 @@ void main() {
     expect(data['healthSamples'], isA<List<dynamic>>());
     expect(data['settings'], isA<List<dynamic>>());
     expect(data['fastingSessions'], isA<List<dynamic>>());
+    expect(data['recipes'], isA<List<dynamic>>());
+    expect(data['recipeIngredients'], isA<List<dynamic>>());
   });
 
   test('round-trips all backup rows through JSON', () {
@@ -63,6 +69,11 @@ void main() {
     expect(decoded.health.single.toJson(), payload.health.single.toJson());
     expect(decoded.settings.single.toJson(), payload.settings.single.toJson());
     expect(decoded.fasting.single.toJson(), payload.fasting.single.toJson());
+    expect(decoded.recipes.single.toJson(), payload.recipes.single.toJson());
+    expect(
+      decoded.recipeIngredients.single.toJson(),
+      payload.recipeIngredients.single.toJson(),
+    );
     expect(decoded.exportedAt, DateTime(2026, 1, 2));
   });
 
@@ -105,6 +116,8 @@ void main() {
     expect(payload.health, isEmpty);
     expect(payload.settings, isEmpty);
     expect(payload.fasting, isEmpty);
+    expect(payload.recipes, isEmpty);
+    expect(payload.recipeIngredients, isEmpty);
   });
 
   test('ignores non-map items in a collection', () {
@@ -162,7 +175,7 @@ void main() {
   test('rejects a newer backup version', () {
     final content = jsonEncode({
       'app': 'qingka',
-      'version': 3,
+      'version': 4,
       'profile': [makeProfile().toJson()],
     });
     expect(
@@ -171,10 +184,21 @@ void main() {
         isA<BackupException>().having(
           (error) => error.message,
           'message',
-          '备份版本过新（v3），请升级 App',
+          '备份版本过新（v4），请升级 App',
         ),
       ),
     );
+  });
+
+  test('imports a v2 backup without recipe collections', () {
+    final content = jsonEncode({
+      'app': 'qingka',
+      'version': 2,
+      'profile': [makeProfile().toJson()],
+    });
+    final payload = BackupCodec.decode(content);
+    expect(payload.recipes, isEmpty);
+    expect(payload.recipeIngredients, isEmpty);
   });
 
   test('imports a v1 backup without units columns', () {

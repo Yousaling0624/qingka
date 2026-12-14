@@ -13,15 +13,18 @@ import 'services/ai_recommendation_service.dart';
 import 'services/ai_service.dart';
 import 'services/ai_target_service.dart';
 import 'services/backup_service.dart';
+import 'services/barcode_service.dart';
 import 'services/daily_copy_service.dart';
 import 'services/food_library_service.dart';
 import 'services/health_service.dart';
 import 'services/home_widget_service.dart';
 import 'services/notification_health_service.dart';
 import 'services/photo_crop_service.dart';
+import 'services/recipe_service.dart';
 import 'services/recommendation_engine.dart';
 import 'services/reminder_service.dart';
 import 'services/trend_advice_service.dart';
+import 'services/webdav_service.dart';
 import 'theme/ui_preferences.dart';
 import 'utils/dates.dart';
 import 'utils/food_history.dart';
@@ -651,6 +654,31 @@ final weightLogsProvider = StreamProvider<List<WeightLog>>((ref) {
 
 final backupServiceProvider = Provider<BackupService>((ref) {
   return BackupService(ref.watch(databaseProvider));
+});
+
+final barcodeServiceProvider = Provider<BarcodeService>(
+  (ref) => BarcodeService(),
+);
+
+final recipeServiceProvider = Provider<RecipeService>((ref) {
+  return RecipeService(ref.watch(databaseProvider));
+});
+
+final recipesProvider = StreamProvider<List<Recipe>>((ref) {
+  return ref.watch(databaseProvider).watchRecipes();
+});
+
+final recipeIngredientsProvider =
+    StreamProvider.family<List<RecipeIngredient>, String>((ref, recipeId) {
+      return ref.watch(databaseProvider).watchRecipeIngredients(recipeId);
+    });
+
+final webDavServiceProvider = Provider<WebDavService>((ref) => WebDavService());
+
+final webDavConfigProvider = FutureProvider<WebDavConfig>((ref) async {
+  final service = ref.watch(webDavServiceProvider);
+  final db = ref.watch(databaseProvider);
+  return service.loadConfig(db);
 });
 
 final aiConfigProvider = FutureProvider<AiConfig>((ref) async {

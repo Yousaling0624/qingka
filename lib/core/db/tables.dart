@@ -47,6 +47,10 @@ class Foods extends Table {
   TextColumn get unitsJson => text().withDefault(const Constant('[]'))();
   TextColumn get source => text().withDefault(const Constant('curated'))();
   BoolColumn get isCustom => boolean().withDefault(const Constant(false))();
+
+  /// EAN/UPC barcode for packaged foods (Open Food Facts layer). Nullable for
+  /// library and custom foods that were not created from a scan.
+  TextColumn get barcode => text().nullable()();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
 
@@ -117,6 +121,49 @@ class FastingSessions extends Table {
   DateTimeColumn get startAt => dateTime()();
   DateTimeColumn get endAt => dateTime().nullable()();
   IntColumn get targetHours => integer().withDefault(const Constant(16))();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Multi-ingredient recipes. Nutrition columns are per serving so the list and
+/// logging flow do not need to join ingredients.
+class Recipes extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+  TextColumn get description => text().withDefault(const Constant(''))();
+  IntColumn get servings => integer().withDefault(const Constant(1))();
+  RealColumn get caloriesPerServing => real()();
+  RealColumn get proteinPerServing => real()();
+  RealColumn get fatPerServing => real()();
+  RealColumn get carbsPerServing => real()();
+  RealColumn get sodiumPerServing => real()();
+
+  /// `custom` for rows built in the editor, `imported` for JSON imports.
+  TextColumn get source => text().withDefault(const Constant('custom'))();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// One ingredient line of a recipe. Nutrition is an absolute snapshot for the
+/// listed [grams], so editing or deleting a library food does not change an
+/// existing recipe.
+class RecipeIngredients extends Table {
+  TextColumn get id => text()();
+  TextColumn get recipeId => text()();
+  TextColumn get foodId => text().nullable()();
+  TextColumn get name => text()();
+  RealColumn get grams => real()();
+  RealColumn get calories => real()();
+  RealColumn get proteinG => real()();
+  RealColumn get fatG => real()();
+  RealColumn get carbsG => real()();
+  RealColumn get sodiumMg => real()();
+  IntColumn get sortOrder => integer().withDefault(const Constant(0))();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 
   @override

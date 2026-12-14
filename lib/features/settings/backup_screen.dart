@@ -117,6 +117,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       ref.invalidate(sevenDayAverageProvider);
       ref.invalidate(daySummariesProvider);
       ref.invalidate(aiConfigProvider);
+      ref.invalidate(recipesProvider);
+      ref.invalidate(webDavConfigProvider);
       if (!mounted) return;
       setState(() => _importing = false);
       router.go('/');
@@ -195,6 +197,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     final lastBackup = DateTime.tryParse(
       settings[SettingsKeys.lastBackupAt] ?? '',
     );
+    final webDavUrl = settings[SettingsKeys.webDavUrl] ?? '';
 
     return AppDetailScaffold(
       title: '备份与恢复',
@@ -210,7 +213,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 color: t.textSecondary,
               ),
               SizedBox(width: t.space.xs),
-              Expanded(child: Text('数据只保存在你的手机，不上云', style: t.text.caption)),
+              Expanded(
+                child: Text(
+                  '数据默认只保存在本机，可选备份到你自己的 WebDAV',
+                  style: t.text.caption,
+                ),
+              ),
             ],
           ),
         ),
@@ -221,7 +229,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               icon: Icons.ios_share_rounded,
               iconColor: t.featureBackup,
               title: '导出 JSON 备份',
-              subtitle: '含记录、体重、目标，不含 API Key',
+              subtitle: '含记录、体重、目标、食谱，不含 API Key',
               trailing: _exporting ? _spinner(t) : null,
               onTap: _exporting ? null : _export,
             ),
@@ -232,6 +240,15 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               subtitle: '会覆盖现有数据',
               trailing: _importing ? _spinner(t) : null,
               onTap: _importing ? null : _import,
+            ),
+            SettingsTile(
+              icon: Icons.cloud_outlined,
+              iconColor: t.accentStrong,
+              title: 'WebDAV 备份',
+              subtitle: webDavUrl.trim().isEmpty
+                  ? '可选：上传到坚果云 / Nextcloud 等 WebDAV 目录'
+                  : '已配置 · 上传备份或从云端恢复',
+              onTap: () => context.push('/settings/webdav'),
             ),
           ],
         ),

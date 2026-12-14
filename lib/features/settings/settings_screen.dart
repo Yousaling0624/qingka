@@ -132,6 +132,13 @@ class SettingsScreen extends ConsumerWidget {
               onTap: () => context.push('/food/manage'),
             ),
             SettingsTile(
+              icon: Icons.menu_book_rounded,
+              iconColor: t.accentStrong,
+              title: '我的食谱',
+              subtitle: '多食材食谱，导入 JSON 并一键记入',
+              onTap: () => context.push('/recipes'),
+            ),
+            SettingsTile(
               icon: Icons.backup_rounded,
               iconColor: t.featureBackup,
               title: '备份与恢复',
@@ -269,7 +276,10 @@ class SettingsScreen extends ConsumerWidget {
       await db.clearAllData();
       await db.seedIfNeeded();
       await ref.read(aiServiceProvider).clearApiKey();
+      await ref.read(webDavServiceProvider).clearPassword();
       await ref.read(notificationHealthServiceProvider).clear();
+      ref.invalidate(webDavConfigProvider);
+      ref.invalidate(recipesProvider);
       ref.invalidate(profileProvider);
       ref.invalidate(targetsProvider);
       ref.invalidate(settingsProvider);
