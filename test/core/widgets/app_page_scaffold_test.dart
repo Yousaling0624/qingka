@@ -211,6 +211,54 @@ void main() {
     expect(tip.didExceedMaxLines, isFalse);
   });
 
+  testWidgets('adapts to small, regular and tablet sizes with scaled text', (
+    tester,
+  ) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    for (final (size, scaler, dark) in const [
+      (Size(360, 640), 1.0, false),
+      (Size(390, 844), 1.0, true),
+      (Size(800, 1280), 1.5, false),
+    ]) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: dark ? AppTheme.dark() : AppTheme.light(),
+          home: MediaQuery.withClampedTextScaling(
+            minScaleFactor: scaler,
+            maxScaleFactor: scaler,
+            child: const AppPageScaffold(
+              title: '晚上好，今天也辛苦啦',
+              subtitle: '12月13日 周日',
+              subtitleSecondary: '今天还没记录，睡前简单记一笔就好。蛋白质还差一点，晚餐加鸡胸或豆腐。',
+              actions: [
+                AppTag(
+                  key: Key('header-tag'),
+                  label: '第 2 天',
+                  icon: Icons.eco_rounded,
+                ),
+              ],
+              children: [SizedBox(height: 400)],
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: 'layout overflow at $size with text scale $scaler',
+      );
+      expect(find.byKey(const Key('page-large-title')), findsOneWidget);
+      expect(find.byKey(const Key('header-tag')), findsOneWidget);
+      expect(find.byType(ProgressiveBlurHeader), findsOneWidget);
+    }
+  });
+
   testWidgets('content starts below the title and scrolls under the header', (
     tester,
   ) async {
