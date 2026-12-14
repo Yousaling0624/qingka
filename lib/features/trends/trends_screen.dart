@@ -13,6 +13,7 @@ import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/nutrition.dart';
+import '../../core/utils/weight_prediction.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_page_scaffold.dart';
 import '../../core/widgets/app_tag.dart';
@@ -53,6 +54,10 @@ class _TrendsScreenState extends ConsumerState<TrendsScreen> {
     final selectedWeights = weights
         .where((weight) => !weight.loggedAt.isBefore(cutoff))
         .toList();
+    final projection = projectWeight(
+      logs: weights,
+      goalWeightKg: profile?.goalWeightKg,
+    );
 
     final logged = selectedSummaries
         .where((summary) => summary.isLogged)
@@ -84,6 +89,7 @@ class _TrendsScreenState extends ConsumerState<TrendsScreen> {
         SizedBox(height: t.space.gap),
         _WeightTrendCard(
           weights: selectedWeights,
+          projection: projection,
           goalWeight: profile?.goalWeightKg,
           onAddWeight: () => _addWeight(context, profile, weights),
         ),

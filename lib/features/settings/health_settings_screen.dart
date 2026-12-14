@@ -148,7 +148,7 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
     final needsAuthorization =
         real.access == HealthAccessState.unauthorized ||
         real.access == HealthAccessState.needsInstallOrUpdate ||
-        (real.authorized && !real.basalGranted);
+        (real.authorized && (!real.basalGranted || !real.weightGranted));
     setState(() => _busy = true);
     try {
       // Tapping 去授权 is the only place that may request permissions; 同步 and
@@ -232,7 +232,7 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
         return '去授权';
       case HealthAccessState.authorized:
       case HealthAccessState.authorizedNoData:
-        return real.basalGranted ? '同步' : '补全授权';
+        return real.basalGranted && real.weightGranted ? '同步' : '补全授权';
       case HealthAccessState.failed:
         return '重试';
       case HealthAccessState.demo:
@@ -272,7 +272,7 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
         color: t.warningStrong,
       ),
       HealthAccessState.unauthorized => InlineNotice(
-        message: '尚未授权健康数据，授权后可读取步数与活动热量，可点「去授权」重试。',
+        message: '尚未授权健康数据，授权后可读取步数、活动热量、基础代谢与体重，可点「去授权」重试。',
         icon: Icons.lock_outline_rounded,
         color: t.warningStrong,
       ),
@@ -304,6 +304,10 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
           const _HelpPoint(
             text:
                 '体脂秤或健康 App 把基础代谢写入 Health Connect 后，轻卡会优先用它计算每日目标；没有时使用公式估算。',
+          ),
+          SizedBox(height: t.space.md),
+          const _HelpPoint(
+            text: '体脂秤写入 Health Connect 的最近一次体重会自动同步到体重记录；同一天已有记录时不会重复写入。',
           ),
           SizedBox(height: t.space.md),
           const _HelpPoint(
@@ -691,6 +695,17 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
     return parts.isEmpty ? '活动数据' : parts.join('、');
   }
 
+  String _weightCaption(HealthSummary summary) {
+    final weight = summary.latestWeightKg;
+    if (summary.hasWeight) {
+      final at = summary.weightAt;
+      return '体重 ${weight!.toStringAsFixed(1)} kg 来自 Health Connect'
+          '${at == null ? '' : '（${formatDateTime(at)}）'}，已同步到体重记录。';
+    }
+    if (summary.weightGranted) return 'Health Connect 暂未写入体重记录。';
+    return '未授权体重，无法读取最新体重；可点「补全授权」。';
+  }
+
   Widget _statusCard({
     required HealthSummary summary,
     required String statusLabel,
@@ -800,6 +815,8 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
                 : '未授权基础代谢，目标将使用公式估算；可点「补全授权」。',
             style: t.text.caption,
           ),
+          SizedBox(height: t.space.xxs),
+          Text(_weightCaption(realHealth), style: t.text.caption),
         ],
         SizedBox(height: t.space.md),
         Container(height: t.space.hairline, color: t.divider),

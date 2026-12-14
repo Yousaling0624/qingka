@@ -159,6 +159,7 @@ class HealthService {
   static const _stepsType = HealthDataType.STEPS;
   static const _activeCaloriesType = HealthDataType.ACTIVE_ENERGY_BURNED;
   static const _basalCaloriesType = HealthDataType.BASAL_ENERGY_BURNED;
+  static const _weightType = HealthDataType.WEIGHT;
 
   Future<HealthSummary> fetchToday({bool demo = false}) async {
     final today = startOfDay(DateTime.now());
@@ -214,10 +215,11 @@ class HealthService {
       final stepsGranted = await _hasPermission(_stepsType);
       final activeCaloriesGranted = await _hasPermission(_activeCaloriesType);
       final basalGranted = await _hasPermission(_basalCaloriesType);
+      final weightGranted = await _hasPermission(_weightType);
       if (!stepsGranted && !activeCaloriesGranted) {
         return HealthSummary.empty(
           access: HealthAccessState.unauthorized,
-          message: '尚未授权健康数据，点「去授权」读取步数、活动热量与基础代谢',
+          message: '尚未授权健康数据，点「去授权」读取步数、活动热量、基础代谢与体重',
         );
       }
       return await _readToday(
@@ -225,6 +227,7 @@ class HealthService {
         stepsGranted: stepsGranted,
         activeCaloriesGranted: activeCaloriesGranted,
         basalGranted: basalGranted,
+        weightGranted: weightGranted,
       );
     } catch (e) {
       debugPrint('Health Connect fetch failed: $e');
@@ -309,11 +312,16 @@ class HealthService {
       var stepsGranted = await _hasPermission(_stepsType);
       var activeCaloriesGranted = await _hasPermission(_activeCaloriesType);
       var basalGranted = await _hasPermission(_basalCaloriesType);
-      if (!stepsGranted || !activeCaloriesGranted || !basalGranted) {
+      var weightGranted = await _hasPermission(_weightType);
+      if (!stepsGranted ||
+          !activeCaloriesGranted ||
+          !basalGranted ||
+          !weightGranted) {
         final missingTypes = <HealthDataType>[
           if (!stepsGranted) _stepsType,
           if (!activeCaloriesGranted) _activeCaloriesType,
           if (!basalGranted) _basalCaloriesType,
+          if (!weightGranted) _weightType,
         ];
         final granted = await _adapter.requestAuthorization(
           missingTypes,
@@ -328,6 +336,7 @@ class HealthService {
         stepsGranted = await _hasPermission(_stepsType);
         activeCaloriesGranted = await _hasPermission(_activeCaloriesType);
         basalGranted = await _hasPermission(_basalCaloriesType);
+        weightGranted = await _hasPermission(_weightType);
       }
 
       if (!stepsGranted && !activeCaloriesGranted) {
@@ -341,6 +350,7 @@ class HealthService {
         stepsGranted: stepsGranted,
         activeCaloriesGranted: activeCaloriesGranted,
         basalGranted: basalGranted,
+        weightGranted: weightGranted,
       );
     } catch (e) {
       debugPrint('Health Connect authorize failed: $e');
@@ -356,6 +366,7 @@ class HealthService {
     required bool stepsGranted,
     required bool activeCaloriesGranted,
     required bool basalGranted,
+    bool weightGranted = false,
   }) async {
     final today = startOfDay(DateTime.now());
     final now = DateTime.now();
@@ -371,6 +382,10 @@ class HealthService {
     final basalCalories = basalGranted
         ? await _readLatestBasalCalories()
         : null;
+    final weight = weightGranted ? await _readLatestWeight() : null;
+    if (weight != null) {
+      await _importHealthWeight(weight.kg, weight.at);
+    }
 
     var active = 0.0;
     var steps = 0;
@@ -389,6 +404,7 @@ class HealthService {
       if (!stepsGranted) '步数',
       if (!activeCaloriesGranted) '活动热量',
       if (!basalGranted) '基础代谢',
+      if (!weightGranted) '体重',
     ];
     final summary = HealthSummary(
       activeCalories: active,
@@ -408,6 +424,9 @@ class HealthService {
       activeCaloriesGranted: activeCaloriesGranted,
       basalGranted: basalGranted,
       basalCalories: basalCalories,
+      weightGranted: weightGranted,
+      latestWeightKg: weight?.kg,
+      weightAt: weight?.at,
     );
     // An authorized Health Connect read with no samples must not erase values
     // that were already read from a health notification earlier today.
@@ -456,6 +475,69 @@ class HealthService {
     } catch (e) {
       debugPrint('Health Connect BMR read failed: $e');
       return null;
+    }
+  }
+
+  /// Health Connect weight records are point-in-time kilograms. Look back 30
+  /// days and use the newest plausible value (20–300 kg).
+  Future<({double kg, DateTime at})?> _readLatestWeight() async {
+    try {
+      final now = DateTime.now();
+      final points = await _adapter.readPoints(
+        start: now.subtract(const Duration(days: 30)),
+        end: now,
+        types: const [_weightType],
+      );
+      ({double kg, DateTime at})? latest;
+      for (final point in points) {
+        final value = point.value;
+        if (value is! NumericHealthValue) continue;
+        final numeric = value.numericValue.toDouble();
+        if (!numeric.isFinite || numeric < 20 || numeric > 300) continue;
+        if (latest == null || point.dateTo.isAfter(latest.at)) {
+          latest = (kg: numeric, at: point.dateTo);
+        }
+      }
+      return latest;
+    } catch (e) {
+      debugPrint('Health Connect weight read failed: $e');
+      return null;
+    }
+  }
+
+  /// Writes the latest Health Connect weight into the local weight log, once
+  /// per calendar day, and moves the profile weight forward when it is newest.
+  Future<void> _importHealthWeight(double kg, DateTime at) async {
+    try {
+      final existing = await db.getWeightLogs();
+      final sameDay = existing.any((log) => isSameDay(log.loggedAt, at));
+      var changed = false;
+      if (!sameDay) {
+        await db.addWeightLog(
+          WeightLogsCompanion.insert(
+            id: 'hc-${at.millisecondsSinceEpoch}',
+            weightKg: kg,
+            loggedAt: at,
+            note: const Value('Health Connect'),
+          ),
+        );
+        changed = true;
+      }
+      final newest = existing.isEmpty || !at.isBefore(existing.last.loggedAt);
+      if (newest) {
+        final profile = await db.getProfile();
+        if (profile != null && (profile.weightKg - kg).abs() >= 0.05) {
+          await db.updateProfileWeight(kg);
+        }
+      }
+      if (changed) {
+        await db.setSetting(
+          SettingsKeys.healthWeightSyncedAt,
+          DateTime.now().millisecondsSinceEpoch.toString(),
+        );
+      }
+    } catch (e) {
+      debugPrint('Health Connect weight import failed: $e');
     }
   }
 

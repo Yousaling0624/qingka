@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../core/db/app_database.dart';
 import '../../core/models/food_units.dart';
@@ -12,6 +13,7 @@ import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
 import '../../core/utils/dates.dart';
+import '../../core/utils/meal_copy.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_page_scaffold.dart';
 import '../../core/widgets/bento.dart';
@@ -22,7 +24,7 @@ part 'widgets/log_widgets.dart';
 
 const _mealOrder = ['breakfast', 'lunch', 'dinner', 'snack'];
 
-enum _EntryAction { edit, delete }
+enum _EntryAction { edit, repeat, delete }
 
 class LogScreen extends ConsumerWidget {
   const LogScreen({super.key});
@@ -33,6 +35,13 @@ class LogScreen extends ConsumerWidget {
     final selectedDay = ref.watch(selectedDayProvider);
     final entries =
         ref.watch(todayEntriesProvider).value ?? const <MealEntry>[];
+    final previousEntries =
+        ref.watch(previousDayEntriesProvider).value ?? const <MealEntry>[];
+    final previousDay = DateTime(
+      selectedDay.year,
+      selectedDay.month,
+      selectedDay.day - 1,
+    );
     final totals = ref.watch(dayTotalsProvider);
     // Use the same budget as the home card (expenditure - planned deficit)
     // instead of the stored Targets row, which is only a stale snapshot.
@@ -72,6 +81,15 @@ class LogScreen extends ConsumerWidget {
           accent: accent,
         ),
         SizedBox(height: t.space.gap),
+        if (previousEntries.isNotEmpty) ...[
+          _CopyPreviousDayCard(
+            previousDay: previousDay,
+            entries: previousEntries,
+            onCopy: () =>
+                _copyPreviousDay(context, ref, selectedDay, previousEntries),
+          ),
+          SizedBox(height: t.space.gap),
+        ],
         GestureDetector(
           behavior: HitTestBehavior.translucent,
           onHorizontalDragEnd: (details) =>
@@ -135,8 +153,71 @@ class LogScreen extends ConsumerWidget {
     switch (action) {
       case _EntryAction.edit:
         await showAppSheet<void>(context, _EditEntrySheet(entry: entry));
+      case _EntryAction.repeat:
+        await _repeatEntry(context, ref, entry);
       case _EntryAction.delete:
         await _deleteEntry(context, ref, entry);
+    }
+  }
+
+  /// "再记一次": copies the entry's portion snapshot to today at the current
+  /// time, keeping the original meal slot, with an undo action.
+  Future<void> _repeatEntry(
+    BuildContext context,
+    WidgetRef ref,
+    MealEntry entry,
+  ) async {
+    final db = ref.read(databaseProvider);
+    final id = const Uuid().v4();
+    try {
+      await db.addMealEntry(repeatEntryToday(entry, DateTime.now(), newId: id));
+      if (!context.mounted) return;
+      showAppSnack(
+        context,
+        '已记到今天 · ${entry.name}',
+        action: SnackBarAction(
+          label: '撤销',
+          onPressed: () => db.deleteMealEntry(id),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      showAppSnack(context, '添加失败：$e', error: true);
+    }
+  }
+
+  /// Copies every entry from the previous day onto [targetDay], preserving
+  /// time of day and meal slot. Returns the inserted ids for undo.
+  Future<void> _copyPreviousDay(
+    BuildContext context,
+    WidgetRef ref,
+    DateTime targetDay,
+    List<MealEntry> source,
+  ) async {
+    if (source.isEmpty) return;
+    final db = ref.read(databaseProvider);
+    const uuid = Uuid();
+    final ids = <String>[];
+    final copies = <MealEntriesCompanion>[];
+    for (final entry in source) {
+      final id = uuid.v4();
+      ids.add(id);
+      copies.add(copyEntryToDay(entry, targetDay, newId: id));
+    }
+    try {
+      await db.addMealEntries(copies);
+      if (!context.mounted) return;
+      showAppSnack(
+        context,
+        '已复制前一天的 ${copies.length} 条记录',
+        action: SnackBarAction(
+          label: '撤销',
+          onPressed: () => db.deleteMealEntries(ids),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      showAppSnack(context, '复制失败：$e', error: true);
     }
   }
 
