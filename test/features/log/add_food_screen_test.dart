@@ -1,9 +1,11 @@
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qingka/core/db/app_database.dart';
 import 'package:qingka/core/providers.dart';
 import 'package:qingka/core/theme/app_theme.dart';
+import 'package:qingka/core/utils/food_history.dart';
 import 'package:qingka/core/widgets/bento.dart';
 import 'package:qingka/features/log/add_food_screen.dart';
 
@@ -11,10 +13,17 @@ import '../../support/fixtures.dart';
 
 DateTime _day = DateTime(2026, 1, 15);
 
-Widget _app({required List<Food> foods, ThemeData? theme}) {
+Widget _app({
+  required List<Food> foods,
+  ThemeData? theme,
+  FoodHistory history = FoodHistory.empty,
+  AppDatabase? db,
+}) {
   return ProviderScope(
     overrides: [
       foodSearchResultsProvider.overrideWith((ref) => Stream.value(foods)),
+      foodHistoryProvider.overrideWith((ref) => Stream.value(history)),
+      if (db != null) databaseProvider.overrideWithValue(db),
     ],
     child: MaterialApp(
       theme: theme ?? AppTheme.light(),
@@ -130,5 +139,143 @@ void main() {
 
     expect(find.text('添加到早餐'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('最近 and 常吃 chips show history and empty states', (tester) async {
+    _useViewport(tester, const Size(390, 1600));
+    final now = DateTime.now();
+    final yesterday = DateTime(now.year, now.month, now.day - 1, 12);
+    final twoDaysAgo = DateTime(now.year, now.month, now.day - 2, 8);
+    final rice = makeFood(id: 'food-rice', name: '米饭', portionLabel: '1 碗');
+    final egg = makeFood(id: 'food-egg', name: '鸡蛋', portionLabel: '1 个');
+    final history = FoodHistory(
+      recent: [
+        FoodHistoryItem(
+          food: rice,
+          count: 3,
+          lastEatenAt: yesterday,
+          lastEntry: makeMealEntry(
+            id: 'last-rice',
+            foodId: 'food-rice',
+            name: '米饭',
+            grams: 200,
+            unitLabel: '碗',
+            unitGrams: 100,
+            unitAmount: 2,
+            calories: 232,
+            eatenAt: yesterday,
+          ),
+        ),
+        FoodHistoryItem(
+          food: egg,
+          count: 1,
+          lastEatenAt: twoDaysAgo,
+          lastEntry: makeMealEntry(
+            id: 'last-egg',
+            foodId: 'food-egg',
+            name: '鸡蛋',
+            grams: 50,
+            calories: 70,
+            eatenAt: twoDaysAgo,
+          ),
+        ),
+      ],
+      frequent: const [],
+    );
+
+    await tester.pumpWidget(_app(foods: [rice, egg], history: history));
+    await tester.pumpAndSettle();
+
+    // The default filter still lists all search results.
+    expect(find.text('米饭'), findsOneWidget);
+    expect(find.text('最近'), findsOneWidget);
+    expect(find.text('常吃'), findsOneWidget);
+
+    await tester.tap(find.text('最近'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('上次 2碗 · 200 g · 昨天'), findsOneWidget);
+    expect(find.byTooltip('再记一次 米饭'), findsOneWidget);
+    expect(find.byTooltip('再记一次 鸡蛋'), findsOneWidget);
+    // Frequent is empty in this fixture.
+    await tester.tap(find.text('常吃'));
+    await tester.pumpAndSettle();
+    expect(find.text('还没有常吃记录'), findsOneWidget);
+  });
+
+  testWidgets('history quick-add repeats the last portion snapshot', (
+    tester,
+  ) async {
+    _useViewport(tester, const Size(390, 1600));
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final rice = makeFood(id: 'food-rice', name: '米饭', portionLabel: '1 碗');
+    final lastEntry = makeMealEntry(
+      id: 'last-rice',
+      foodId: 'food-rice',
+      name: '米饭',
+      grams: 200,
+      unitLabel: '碗',
+      unitGrams: 100,
+      unitAmount: 2,
+      calories: 232,
+      proteinG: 5.2,
+      fatG: 0.6,
+      carbsG: 51.8,
+      sodiumMg: 4,
+      eatenAt: DateTime(2026, 1, 14, 12),
+    );
+    final history = FoodHistory(
+      recent: [
+        FoodHistoryItem(
+          food: rice,
+          count: 3,
+          lastEatenAt: lastEntry.eatenAt,
+          lastEntry: lastEntry,
+        ),
+      ],
+      frequent: [
+        FoodHistoryItem(
+          food: rice,
+          count: 3,
+          lastEatenAt: lastEntry.eatenAt,
+          lastEntry: lastEntry,
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(_app(foods: [rice], history: history, db: db));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('常吃'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('共 3 次'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('再记一次 米饭'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('已添加 米饭 · 2碗 · 200 g · 232 kcal'),
+      findsOneWidget,
+    );
+    final rows = await db.select(db.mealEntries).get();
+    expect(rows, hasLength(1));
+    final added = rows.single;
+    expect(added.name, '米饭');
+    expect(added.mealType, 'breakfast');
+    expect(added.foodId, 'food-rice');
+    expect(added.grams, 200);
+    expect(added.unitLabel, '碗');
+    expect(added.unitGrams, 100);
+    expect(added.unitAmount, 2);
+    expect(added.calories, 232);
+    expect(added.proteinG, 5.2);
+    expect(added.sodiumMg, 4);
+    // Past days use the meal's fixed clock hour (breakfast -> 08:00).
+    expect(added.eatenAt, DateTime(2026, 1, 15, 8));
+
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(await db.select(db.mealEntries).get(), isEmpty);
   });
 }
