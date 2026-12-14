@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qingka/core/theme/app_theme.dart';
 import 'package:qingka/core/widgets/app_page_scaffold.dart';
 import 'package:qingka/core/widgets/app_tag.dart';
-import 'package:qingka/core/widgets/progressive_blur_header.dart';
+import 'package:qingka/core/widgets/progressive_blur.dart';
 
 Widget _host({
   bool withActions = false,
@@ -53,12 +53,13 @@ void main() {
     expect(large.style?.fontSize, 40);
     expect(find.text('近 7 天'), findsOneWidget);
 
-    final header = tester.widget<ProgressiveBlurHeader>(
-      find.byType(ProgressiveBlurHeader),
-    );
+    final header = tester.widget<ProgressiveBlur>(find.byType(ProgressiveBlur));
     expect(header.height, 68);
     expect(header.reverse, isFalse);
-    expect(find.byKey(const Key('progressive-blur-mask')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('progressive-blur-layer-0')),
+      findsOneWidget,
+    );
     expect(find.byKey(const Key('progressive-blur-scrim')), findsOneWidget);
   });
 
@@ -255,7 +256,7 @@ void main() {
       );
       expect(find.byKey(const Key('page-large-title')), findsOneWidget);
       expect(find.byKey(const Key('header-tag')), findsOneWidget);
-      expect(find.byType(ProgressiveBlurHeader), findsOneWidget);
+      expect(find.byType(ProgressiveBlur), findsOneWidget);
     }
   });
 
@@ -279,6 +280,6 @@ void main() {
       tester.getRect(find.text('区块 0')).top,
       closeTo(firstBlockTop - 40, 0.5),
     );
-    expect(find.byType(ProgressiveBlurHeader), findsOneWidget);
+    expect(find.byType(ProgressiveBlur), findsOneWidget);
   });
 }

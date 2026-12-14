@@ -5,11 +5,11 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_motion.dart';
 import '../theme/app_tokens.dart';
-import 'progressive_blur_header.dart';
+import 'progressive_blur.dart';
 
 /// Root-tab page frame with a collapsing large title.
 ///
-/// Content scrolls edge-to-edge behind a [ProgressiveBlurHeader]. A single
+/// Content scrolls edge-to-edge behind a [ProgressiveBlur]. A single
 /// title layer floats above the blur and interpolates from the 40sp large
 /// title to the 18sp bar title, so the expanded and collapsed states never
 /// render two titles at once. Subtitles fade out before the title reaches the
@@ -236,7 +236,7 @@ class _AppPageScaffoldState extends State<AppPageScaffold> {
           top: 0,
           left: 0,
           right: 0,
-          child: ProgressiveBlurHeader(
+          child: ProgressiveBlur(
             height: headerHeight,
             scrimColor: t.background,
           ),
