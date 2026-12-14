@@ -201,14 +201,22 @@ class _AppPageScaffoldState extends State<AppPageScaffold> {
     );
     final collapsedTitleTop =
         statusTop + (AppMetrics.collapsedBarHeight - collapsedTitleHeight) / 2;
-    // The blur spans from the very top of the screen to below the title block,
-    // with the text centred between the two edges: the bottom edge extends the
-    // same distance below the text as the top edge sits above it.
-    final titleBlockCenterY = expandedTitleTop + titleBlockHeight / 2;
-    final headerHeight = math.max(
-      titleBlockCenterY * 2,
-      statusTop + AppMetrics.collapsedBarHeight,
+    // Expanded, the blur sits below the status bar with the same gap above the
+    // title block (status bar to text) and below it (text to blur bottom), so
+    // the text is vertically centred in the blur. As the header collapses, the
+    // blur shrinks back to the collapsed bar so it stops just below the compact
+    // title instead of covering half the page.
+    final textGapAbove = expandedTitleTop - statusTop;
+    final collapsedHeaderHeight =
+        statusTop + AppMetrics.collapsedBarHeight + AppMetrics.headerBlurFade;
+    final expandedHeaderHeight = math.max(
+      expandedTitleTop + titleBlockHeight + textGapAbove,
+      collapsedHeaderHeight,
     );
+    double headerHeightFor(double scrollOffset) {
+      final progress = (scrollOffset / collapseDistance).clamp(0.0, 1.0);
+      return lerpDouble(expandedHeaderHeight, collapsedHeaderHeight, progress)!;
+    }
 
     Widget scrollView = CustomScrollView(
       controller: _controller,
@@ -235,36 +243,45 @@ class _AppPageScaffoldState extends State<AppPageScaffold> {
     Widget page = Stack(
       children: [
         Positioned.fill(
-          child: ValueListenableBuilder<bool>(
-            valueListenable: reduceGlassNotifier,
-            builder: (context, blurDisabled, child) {
-              if (blurDisabled || AppMetrics.headerBlurSigma <= 0) {
-                return child!;
-              }
-              return SoftEdgeBlur(
-                key: const Key('header-soft-edge-blur'),
-                edges: [
-                  EdgeBlur(
-                    type: EdgeType.topEdge,
-                    size: headerHeight,
-                    sigma: AppMetrics.headerBlurSigma,
-                    controlPoints: [
-                      ControlPoint(position: 0, type: ControlPointType.visible),
-                      ControlPoint(
-                        position: AppMetrics.headerBlurFadeStart,
-                        type: ControlPointType.visible,
-                      ),
-                      ControlPoint(
-                        position: 1,
-                        type: ControlPointType.transparent,
+          child: ValueListenableBuilder<double>(
+            valueListenable: _scrollOffset,
+            builder: (context, scrollOffset, _) {
+              final headerHeight = headerHeightFor(scrollOffset);
+              return ValueListenableBuilder<bool>(
+                valueListenable: reduceGlassNotifier,
+                builder: (context, blurDisabled, child) {
+                  if (blurDisabled || AppMetrics.headerBlurSigma <= 0) {
+                    return child!;
+                  }
+                  return SoftEdgeBlur(
+                    key: const Key('header-soft-edge-blur'),
+                    edges: [
+                      EdgeBlur(
+                        type: EdgeType.topEdge,
+                        size: headerHeight,
+                        sigma: AppMetrics.headerBlurSigma,
+                        controlPoints: [
+                          ControlPoint(
+                            position: 0,
+                            type: ControlPointType.visible,
+                          ),
+                          ControlPoint(
+                            position: AppMetrics.headerBlurFadeStart,
+                            type: ControlPointType.visible,
+                          ),
+                          ControlPoint(
+                            position: 1,
+                            type: ControlPointType.transparent,
+                          ),
+                        ],
                       ),
                     ],
-                  ),
-                ],
-                child: child!,
+                    child: child!,
+                  );
+                },
+                child: scrollView,
               );
             },
-            child: scrollView,
           ),
         ),
         Positioned(
@@ -272,30 +289,37 @@ class _AppPageScaffoldState extends State<AppPageScaffold> {
           left: 0,
           right: 0,
           child: IgnorePointer(
-            child: SizedBox(
-              height: headerHeight,
-              child: ValueListenableBuilder<bool>(
-                valueListenable: reduceGlassNotifier,
-                builder: (context, blurDisabled, _) {
-                  final blur = !blurDisabled && AppMetrics.headerBlurSigma > 0;
-                  final scrim = LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      for (final opacity
-                          in blur
-                              ? AppMetrics.headerScrimOpacities
-                              : AppMetrics.headerScrimFallbackOpacities)
-                        t.background.withValues(alpha: opacity),
-                    ],
-                    stops: AppMetrics.headerScrimStops,
-                  );
-                  return DecoratedBox(
-                    key: const Key('header-blur-scrim'),
-                    decoration: BoxDecoration(gradient: scrim),
-                  );
-                },
-              ),
+            child: ValueListenableBuilder<double>(
+              valueListenable: _scrollOffset,
+              builder: (context, scrollOffset, _) {
+                final headerHeight = headerHeightFor(scrollOffset);
+                return SizedBox(
+                  height: headerHeight,
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: reduceGlassNotifier,
+                    builder: (context, blurDisabled, _) {
+                      final blur =
+                          !blurDisabled && AppMetrics.headerBlurSigma > 0;
+                      final scrim = LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          for (final opacity
+                              in blur
+                                  ? AppMetrics.headerScrimOpacities
+                                  : AppMetrics.headerScrimFallbackOpacities)
+                            t.background.withValues(alpha: opacity),
+                        ],
+                        stops: AppMetrics.headerScrimStops,
+                      );
+                      return DecoratedBox(
+                        key: const Key('header-blur-scrim'),
+                        decoration: BoxDecoration(gradient: scrim),
+                      );
+                    },
+                  ),
+                );
+              },
             ),
           ),
         ),
