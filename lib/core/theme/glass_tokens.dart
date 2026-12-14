@@ -10,14 +10,17 @@ abstract final class GlassTokens {
   // Outer capsule
   // ---------------------------------------------------------------------------
 
-  /// Backdrop blur sigma. Softer than the old 12 so blurred colours and shapes
-  /// stay visible through the capsule; the tint below keeps labels legible.
-  static const double capsuleFrostSigma = 8;
+  /// Backdrop blur sigma. Light mode stays clear so shapes and colours behind
+  /// the capsule read through it; dark mode keeps a slightly heavier frost
+  /// because its smoked tint already dims the backdrop.
+  static const double capsuleFrostSigmaLight = 4;
+  static const double capsuleFrostSigmaDark = 8;
 
-  /// Tint mixed over the refracted backdrop. Light mode uses a thin white
-  /// wash; dark mode mixes the dark card colour so the capsule reads as
+  /// Tint mixed over the refracted backdrop. Light mode uses a very thin
+  /// white wash so the capsule looks like clear glass rather than frosted
+  /// paper; dark mode mixes the dark card colour so the capsule reads as
   /// smoked glass instead of turning pale over the dark page.
-  static const double capsuleTintOpacityLight = 0.20;
+  static const double capsuleTintOpacityLight = 0.10;
   static const double capsuleTintOpacityDark = 0.36;
 
   /// Refracting bevel and edge displacement. These match iOS regular glass
