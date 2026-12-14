@@ -111,7 +111,7 @@ class SettingsScreen extends ConsumerWidget {
               icon: Icons.watch_rounded,
               iconColor: t.featureHealth,
               title: '健康数据',
-              subtitle: demo ? '演示数据' : 'Health Connect',
+              subtitle: demo ? '演示数据' : 'Health Connect / 健康通知',
               onTap: () => context.push('/settings/health'),
             ),
             SettingsTile(
@@ -223,7 +223,7 @@ class SettingsScreen extends ConsumerWidget {
             SizedBox(height: t.space.md),
             Text(
               '食物库：自建中餐菜品与 USDA / 台湾食药署等公开许可来源整理。\n'
-              '健康数据：Health Connect（步数、活动热量）。\n'
+              '健康数据：Health Connect（步数、活动热量）；也可从华为运动健康等健康通知读取。\n'
               'AI 功能：可配置 DeepSeek / OpenAI 兼容端点，用于拍照识别、下一餐推荐和每日文案。',
               style: t.text.caption.copyWith(height: 1.6),
             ),
@@ -266,6 +266,7 @@ class SettingsScreen extends ConsumerWidget {
       await db.clearAllData();
       await db.seedIfNeeded();
       await ref.read(aiServiceProvider).clearApiKey();
+      await ref.read(notificationHealthServiceProvider).clear();
       ref.invalidate(profileProvider);
       ref.invalidate(targetsProvider);
       ref.invalidate(settingsProvider);
@@ -273,6 +274,8 @@ class SettingsScreen extends ConsumerWidget {
       ref.invalidate(weightLogsProvider);
       ref.invalidate(todayEntriesProvider);
       ref.invalidate(todayHealthProvider);
+      ref.invalidate(healthStatusProvider);
+      ref.invalidate(notificationHealthStateProvider);
       ref.invalidate(sevenDayAverageProvider);
       ref.invalidate(daySummariesProvider);
       ref.invalidate(aiConfigProvider);

@@ -46,6 +46,17 @@
                 <category android:name="android.intent.category.HEALTH_PERMISSIONS"/>
             </intent-filter>
         </activity-alias>
+        <!-- 读取华为运动健康等健康 App 通知中的步数与活动热量。
+             用户需在系统「通知使用权」中手动授权。 -->
+        <service
+            android:name=".HealthNotificationListenerService"
+            android:label="轻卡健康通知"
+            android:exported="false"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService"/>
+            </intent-filter>
+        </service>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

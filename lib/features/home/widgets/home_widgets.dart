@@ -25,12 +25,13 @@ class _DemoLine extends StatelessWidget {
         SizedBox(width: t.space.xs),
         Flexible(
           child: Text(
-            '演示健康数据 · 可在「我的」中关闭',
+            '演示健康数据 · 在「我的 → 健康数据」接入真实数据',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: t.text.caption,
           ),
         ),
+        Icon(Icons.chevron_right_rounded, size: 16, color: t.textTertiary),
       ],
     );
   }
@@ -95,6 +96,7 @@ class _EnergyCard extends StatelessWidget {
     required this.targetCalories,
     required this.bmr,
     required this.activeCalories,
+    required this.activitySource,
     required this.plannedDeficit,
     required this.targets,
     required this.totals,
@@ -106,6 +108,9 @@ class _EnergyCard extends StatelessWidget {
   final int targetCalories;
   final double bmr;
   final double activeCalories;
+
+  /// Compact source label shown after the activity number, e.g. `通知`.
+  final String? activitySource;
   final double plannedDeficit;
   final MacroTargets? targets;
   final DayTotals totals;
@@ -213,7 +218,12 @@ class _EnergyCard extends StatelessWidget {
                 children: [
                   Text('基础代谢 ${bmr.round()}', style: t.text.caption),
                   SizedBox(height: t.space.xxxs),
-                  Text('活动 ${activeCalories.round()}', style: t.text.caption),
+                  Text(
+                    activitySource == null
+                        ? '活动 ${activeCalories.round()}'
+                        : '活动 ${activeCalories.round()} · $activitySource',
+                    style: t.text.caption,
+                  ),
                   SizedBox(height: t.space.xxxs),
                   Text(
                     '计划缺口 ${plannedDeficit.round()}',

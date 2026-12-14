@@ -9,6 +9,7 @@
 - 包名：`com.yousa.qingka`
 - 技术栈：Flutter 3.47.9 / Dart 3.13.7、JDK 25 LTS、Riverpod 3、Drift + SQLite、go_router、fl_chart、Health Connect
 - 数据策略：默认只存本机 SQLite；AI API Key 存在 Android 安全存储，不写入备份
+- 健康数据：Health Connect 优先；Android 通知使用权可读取华为运动健康等健康 App 通知中的步数与活动热量（通知原文只存应用私有 SharedPreferences，按天清理）
 - 当前版本：`1.0.0+1`（Android 优先）
 
 ## 目录结构
@@ -19,7 +20,7 @@ lib/
 ├── core/
 │   ├── db/                    # Drift 表定义、AppDatabase、生成的 app_database.g.dart
 │   ├── models/                # 领域模型、SettingsKeys、断食计划/状态、AI 结果模型
-│   ├── services/              # AI 连接/识别/菜名估算、食物库与缩略图、AI 推荐、每日文案、备份、健康数据、本地推荐引擎
+│   ├── services/              # AI 连接/识别/菜名估算、食物库与缩略图、AI 推荐、每日文案、备份、健康数据与通知读取、本地推荐引擎
 │   ├── theme/                 # AppTokens、AppTheme、AppMotion、底栏玻璃/弹层（glass.dart）
 │   ├── utils/                 # 营养计算（nutrition.dart）、日期与格式化（dates.dart）
 │   ├── widgets/               # SectionHeader、ProgressBar、EmptyState、SettingsTile 等公共组件
@@ -140,6 +141,7 @@ C:\dev-toolchain\flutter\bin\flutter.bat build apk --debug
 - 设置二级页已统一使用 `AppDetailScaffold` + Bento 组件；`add_food_screen.dart` 等长列表用 `SliverList` 懒加载，但搜索与分类过滤仍留在页面内。
 - 备份导入先清库再开事务，存在失败丢数据风险。
 - 本地无 `android/key.properties` 时 release 构建仍回退 debug 签名；CI 只发布 release 签名的包。
+- 健康通知解析依赖华为运动健康等 App 的通知文案关键词（正则），版本更新可能需要调整；原生监听服务只处理 `NotificationHealthStore.allowedPackages` 白名单，Dart 侧解析在 `notification_health_service.dart`。
 
 ## 参考
 

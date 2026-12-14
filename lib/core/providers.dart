@@ -14,6 +14,7 @@ import 'services/backup_service.dart';
 import 'services/daily_copy_service.dart';
 import 'services/food_library_service.dart';
 import 'services/health_service.dart';
+import 'services/notification_health_service.dart';
 import 'services/photo_crop_service.dart';
 import 'services/recommendation_engine.dart';
 import 'services/trend_advice_service.dart';
@@ -229,23 +230,61 @@ final healthDemoProvider = Provider<bool>((ref) {
   return settings[SettingsKeys.demoHealth] != 'false';
 });
 
+final notificationHealthServiceProvider = Provider<NotificationHealthService>(
+  (ref) => NotificationHealthService(),
+);
+
+/// In-app switch for reading health notifications. Defaults on until the
+/// settings stream loads, matching the onboarding default.
+final notificationHealthEnabledProvider = Provider<bool>((ref) {
+  final settings = ref.watch(settingsProvider).value;
+  return settings == null ||
+      settings[SettingsKeys.notificationHealthEnabled] != 'false';
+});
+
+/// Live notification state: an initial read followed by updates from the
+/// Android listener service. Unsupported platforms resolve to an unsupported
+/// state instead of erroring.
+///
+/// The in-app toggle is mirrored to native storage here so turning it off
+/// actually stops capture instead of only hiding the parsed values.
+final notificationHealthStateProvider = StreamProvider<NotificationHealthState>(
+  (ref) {
+    final settings = ref.watch(settingsProvider).value;
+    final enabled = settings == null
+        ? null
+        : settings[SettingsKeys.notificationHealthEnabled] != 'false';
+    return ref.watch(notificationHealthServiceProvider).watch(enabled: enabled);
+  },
+);
+
 final healthServiceProvider = Provider<HealthService>((ref) {
-  return HealthService(ref.watch(databaseProvider));
+  return HealthService(
+    ref.watch(databaseProvider),
+    notificationHealth: ref.watch(notificationHealthServiceProvider),
+  );
 });
 
 final todayHealthProvider = FutureProvider<HealthSummary>((ref) async {
   final demo = ref.watch(healthDemoProvider);
+  // Rebuild when the notification toggle changes so a disabled source stops
+  // contributing to the home card immediately.
+  ref.watch(notificationHealthEnabledProvider);
   final service = ref.watch(healthServiceProvider);
   return service.fetchToday(demo: demo);
 });
 
-/// Real permission/connection state, used by the health settings page even
-/// while the home card is showing demo numbers. Never requests authorization.
+/// Health Connect permission/connection state, used by the health settings
+/// page even while the home card is showing demo numbers or notification data.
+/// Never requests authorization and never falls back to notifications.
 final healthStatusProvider = FutureProvider<HealthSummary>((ref) async {
-  return ref.watch(healthServiceProvider).fetchToday(demo: false);
+  return ref.watch(healthServiceProvider).fetchHealthConnectStatus();
 });
 
 final sevenDayAverageProvider = FutureProvider<double>((ref) async {
+  // Today's notification sample is written by todayHealthProvider; rebuild the
+  // average after that write so trends see the same number as the home card.
+  ref.watch(todayHealthProvider);
   final service = ref.watch(healthServiceProvider);
   return service.sevenDayAverageActiveCalories();
 });
