@@ -336,6 +336,9 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
       buffer.write('（原计划 ${plan.requestedDeficit!.round()}，受基础代谢下限限制）');
     }
     buffer.write(' → 目标 ${plan.calories} kcal');
+    if (plan.calories <= plan.bmr + 1) {
+      buffer.write('\n目标已贴近基础代谢下限：当前活动量下可执行缺口有限。');
+    }
     final reason = plan.reason;
     if (reason != null && reason.isNotEmpty) {
       final trimmed = reason.length > 120
