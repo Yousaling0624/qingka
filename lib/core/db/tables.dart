@@ -41,6 +41,10 @@ class Foods extends Table {
   RealColumn get defaultPortionGrams =>
       real().withDefault(const Constant(100))();
   TextColumn get portionLabel => text().withDefault(const Constant('100g'))();
+
+  /// JSON array of `{label, grams}`, e.g. `[{"label":"个","grams":50}]`.
+  /// Empty means gram-only (or a legacy unit derived from [portionLabel]).
+  TextColumn get unitsJson => text().withDefault(const Constant('[]'))();
   TextColumn get source => text().withDefault(const Constant('curated'))();
   BoolColumn get isCustom => boolean().withDefault(const Constant(false))();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
@@ -57,6 +61,12 @@ class MealEntries extends Table {
   TextColumn get foodId => text().nullable()();
   TextColumn get name => text()();
   RealColumn get grams => real()();
+
+  /// Snapshot of the unit used at logging time, so history can render
+  /// "1.5个 · 75 g" even if the food is later edited or deleted.
+  TextColumn get unitLabel => text().withDefault(const Constant(''))();
+  RealColumn get unitGrams => real().nullable()();
+  RealColumn get unitAmount => real().nullable()();
   RealColumn get calories => real()();
   RealColumn get proteinG => real()();
   RealColumn get fatG => real()();

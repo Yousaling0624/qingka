@@ -178,7 +178,7 @@ class _SummaryCard extends StatelessWidget {
   });
 
   final double intake;
-  final int? targetCalories;
+  final double? targetCalories;
   final double remaining;
   final double progress;
   final Color accent;
@@ -198,7 +198,7 @@ class _SummaryCard extends StatelessWidget {
               Expanded(
                 child: StatBlock(
                   label: '摄入',
-                  value: '${intake.round()}',
+                  value: formatNutrient(intake),
                   unit: 'kcal',
                   align: CrossAxisAlignment.center,
                   valueStyle: t.text.number,
@@ -208,7 +208,7 @@ class _SummaryCard extends StatelessWidget {
               Expanded(
                 child: StatBlock(
                   label: '目标',
-                  value: hasTarget ? '$targetCalories' : '暂无',
+                  value: hasTarget ? formatNutrient(targetCalories!) : '暂无',
                   unit: hasTarget ? 'kcal' : null,
                   align: CrossAxisAlignment.center,
                   valueStyle: t.text.number,
@@ -218,7 +218,7 @@ class _SummaryCard extends StatelessWidget {
               Expanded(
                 child: StatBlock(
                   label: over ? '超出' : '剩余',
-                  value: hasTarget ? '${remaining.abs().round()}' : '暂无',
+                  value: hasTarget ? formatNutrient(remaining.abs()) : '暂无',
                   unit: hasTarget ? 'kcal' : null,
                   color: !hasTarget
                       ? t.textSecondary
@@ -363,7 +363,7 @@ class _MealSection extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  '${total.round()} kcal',
+                  '${formatNutrient(total)} kcal',
                   style: t.text.numberSmall.copyWith(color: t.textSecondary),
                 ),
                 SizedBox(width: t.space.sm),
@@ -449,7 +449,11 @@ class _EntryRow extends StatelessWidget {
                     ),
                     SizedBox(height: t.space.xxxs),
                     Text(
-                      formatGrams(entry.grams),
+                      formatPortion(
+                        grams: entry.grams,
+                        unitLabel: entry.unitLabel,
+                        unitAmount: entry.unitAmount,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: t.text.caption,
@@ -459,7 +463,7 @@ class _EntryRow extends StatelessWidget {
               ),
               SizedBox(width: t.space.sm),
               Text(
-                '${entry.calories.round()} kcal',
+                '${formatNutrient(entry.calories)} kcal',
                 style: t.text.numberSmall.copyWith(color: t.textSecondary),
               ),
             ],
@@ -522,7 +526,7 @@ class _EntryActionsSheet extends StatelessWidget {
         SizedBox(height: t.space.xxs),
         Text(
           '${mealTypeLabel(entry.mealType)} · ${formatTime(entry.eatenAt)} · '
-          '${entry.calories.round()} kcal',
+          '${formatNutrient(entry.calories)} kcal',
           style: t.text.caption,
         ),
         SizedBox(height: t.space.lg),
@@ -558,31 +562,214 @@ class _EditEntrySheet extends ConsumerStatefulWidget {
 }
 
 class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
-  late final TextEditingController _grams;
+  late final TextEditingController _amount;
+  late final TextEditingController _calories;
+  late final TextEditingController _protein;
+  late final TextEditingController _fat;
+  late final TextEditingController _carbs;
+  late final TextEditingController _sodium;
+  late final List<FoodUnit> _units;
+  FoodUnit? _unit;
+  late final double _baseGrams;
+  late final double _baseCalories;
+  late final double _baseProtein;
+  late final double _baseFat;
+  late final double _baseCarbs;
+  late final double _baseSodium;
+  bool _manualNutrition = false;
   bool _saving = false;
 
   @override
   void initState() {
     super.initState();
-    _grams = TextEditingController(text: widget.entry.grams.round().toString());
+    final entry = widget.entry;
+    _baseGrams = entry.grams > 0 ? entry.grams : 1;
+    _baseCalories = entry.calories;
+    _baseProtein = entry.proteinG;
+    _baseFat = entry.fatG;
+    _baseCarbs = entry.carbsG;
+    _baseSodium = entry.sodiumMg;
+
+    final snapshot = _snapshotUnit(entry);
+    _unit = snapshot;
+    _units = snapshot == null ? <FoodUnit>[] : [snapshot];
+    final amount = snapshot == null
+        ? entry.grams
+        : (entry.unitAmount ?? entry.grams / snapshot.grams);
+    _amount = TextEditingController(text: formatEditableNumber(amount));
+    _calories = TextEditingController(
+      text: formatEditableNumber(entry.calories),
+    );
+    _protein = TextEditingController(
+      text: formatEditableNumber(entry.proteinG),
+    );
+    _fat = TextEditingController(text: formatEditableNumber(entry.fatG));
+    _carbs = TextEditingController(text: formatEditableNumber(entry.carbsG));
+    _sodium = TextEditingController(text: formatEditableNumber(entry.sodiumMg));
+    _loadUnits();
+  }
+
+  static FoodUnit? _snapshotUnit(MealEntry entry) {
+    final label = entry.unitLabel.trim();
+    final grams = entry.unitGrams;
+    if (label.isEmpty || grams == null || grams <= 0) return null;
+    return FoodUnit(label: label, grams: grams);
+  }
+
+  Future<void> _loadUnits() async {
+    final foodId = widget.entry.foodId;
+    if (foodId == null) return;
+    final food = await ref.read(databaseProvider).getFoodById(foodId);
+    if (!mounted || food == null) return;
+    final units = resolveFoodUnits(
+      unitsJson: food.unitsJson,
+      portionLabel: food.portionLabel,
+      portionGrams: food.defaultPortionGrams,
+    );
+    if (units.isEmpty) return;
+    setState(() {
+      final current = _unit;
+      if (current == null) {
+        _units
+          ..clear()
+          ..addAll(units);
+        return;
+      }
+      FoodUnit? match;
+      for (final unit in units) {
+        if (unit.label == current.label) {
+          match = unit;
+          break;
+        }
+      }
+      _unit = match ?? current;
+      _units
+        ..clear()
+        ..add(_unit!)
+        ..addAll(units.where((unit) => unit.label != _unit!.label));
+    });
   }
 
   @override
   void dispose() {
-    _grams.dispose();
+    _amount.dispose();
+    _calories.dispose();
+    _protein.dispose();
+    _fat.dispose();
+    _carbs.dispose();
+    _sodium.dispose();
     super.dispose();
+  }
+
+  double? get _amountValue => parseInputNumber(_amount.text);
+
+  double? get _gramsValue {
+    final amount = _amountValue;
+    if (amount == null) return null;
+    final unit = _unit;
+    return unit == null ? amount : amount * unit.grams;
+  }
+
+  double? get _caloriesValue => parseInputNumber(_calories.text);
+  double? get _proteinValue => parseInputNumber(_protein.text);
+  double? get _fatValue => parseInputNumber(_fat.text);
+  double? get _carbsValue => parseInputNumber(_carbs.text);
+  double? get _sodiumValue => parseInputNumber(_sodium.text);
+
+  String? get _portionError => validatePortionGrams(_gramsValue);
+
+  String? get _nutritionError {
+    final errors = [
+      validateNutrient(_caloriesValue, label: '热量', max: 100000),
+      validateNutrient(_proteinValue, label: '蛋白质', max: 10000),
+      validateNutrient(_fatValue, label: '脂肪', max: 10000),
+      validateNutrient(_carbsValue, label: '碳水', max: 10000),
+      validateNutrient(_sodiumValue, label: '钠', max: 1000000),
+    ];
+    for (final error in errors) {
+      if (error != null) return error;
+    }
+    return null;
+  }
+
+  void _recalculateFromPortion() {
+    final grams = _gramsValue;
+    if (grams == null || validatePortionGrams(grams) != null) return;
+    final scale = grams / _baseGrams;
+    _calories.text = formatEditableNumber(_baseCalories * scale);
+    _protein.text = formatEditableNumber(_baseProtein * scale);
+    _fat.text = formatEditableNumber(_baseFat * scale);
+    _carbs.text = formatEditableNumber(_baseCarbs * scale);
+    _sodium.text = formatEditableNumber(_baseSodium * scale);
+  }
+
+  void _onPortionChanged() {
+    setState(() {
+      if (!_manualNutrition) _recalculateFromPortion();
+    });
+  }
+
+  void _selectUnit(FoodUnit? unit) {
+    final grams = _gramsValue;
+    setState(() {
+      _unit = unit;
+      if (grams != null) {
+        _amount.text = formatEditableNumber(
+          unit == null ? grams : grams / unit.grams,
+        );
+      }
+      if (!_manualNutrition) _recalculateFromPortion();
+    });
+  }
+
+  void _resetNutrition() {
+    setState(() {
+      _manualNutrition = false;
+      _recalculateFromPortion();
+    });
+  }
+
+  void _onNutritionChanged(String _) {
+    setState(() => _manualNutrition = true);
+  }
+
+  Widget _numberField({
+    required TextEditingController controller,
+    required String label,
+    required String suffix,
+    required int maxIntegerDigits,
+    required int maxDecimalDigits,
+    ValueChanged<String>? onChanged,
+  }) {
+    return TextField(
+      controller: controller,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      inputFormatters: [
+        DecimalTextInputFormatter(
+          maxIntegerDigits: maxIntegerDigits,
+          maxDecimalDigits: maxDecimalDigits,
+        ),
+      ],
+      decoration: InputDecoration(
+        labelText: label,
+        suffixText: suffix,
+        isDense: true,
+      ),
+      onChanged: onChanged,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final entry = widget.entry;
-    final grams = double.tryParse(_grams.text.trim()) ?? entry.grams;
-    final ratio = entry.grams <= 0 ? 1.0 : grams / entry.grams;
+    final portionError = _portionError;
+    final nutritionError = _nutritionError;
+    final canSave = !_saving && portionError == null && nutritionError == null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('修改份量', style: t.text.section),
+        Text('修改记录', style: t.text.section),
         SizedBox(height: t.space.xxs),
         Text(
           '${mealTypeLabel(entry.mealType)} · ${formatTime(entry.eatenAt)}',
@@ -591,52 +778,154 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
         SizedBox(height: t.space.lg),
         Text(entry.name, style: t.text.bodyStrong),
         SizedBox(height: t.space.md),
+        if (_units.isNotEmpty) ...[
+          Text('单位', style: t.text.captionStrong),
+          SizedBox(height: t.space.xs),
+          Wrap(
+            spacing: t.space.sm,
+            runSpacing: t.space.sm,
+            children: [
+              GlassPill(
+                label: '克',
+                selected: _unit == null,
+                onTap: () => _selectUnit(null),
+              ),
+              for (final unit in _units)
+                GlassPill(
+                  label: unit.label,
+                  selected: _unit == unit,
+                  onTap: () => _selectUnit(unit),
+                ),
+            ],
+          ),
+          SizedBox(height: t.space.sm),
+        ],
         TextField(
-          controller: _grams,
+          controller: _amount,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(labelText: '份量', suffixText: 'g'),
-          onChanged: (_) => setState(() {}),
+          inputFormatters: const [
+            DecimalTextInputFormatter(maxIntegerDigits: 5),
+          ],
+          decoration: InputDecoration(
+            labelText: '份量',
+            suffixText: _unit?.label ?? 'g',
+            errorText: _amount.text.isEmpty ? null : portionError,
+            helperText: _unit == null
+                ? '原记录 ${formatGrams(entry.grams)}'
+                : '1${_unit!.label} ≈ ${formatGrams(_unit!.grams)}',
+            helperMaxLines: 2,
+          ),
+          onChanged: (_) => _onPortionChanged(),
         ),
-        SizedBox(height: t.space.md),
+        if (_unit != null && _gramsValue != null && portionError == null)
+          Padding(
+            padding: EdgeInsets.only(top: t.space.xxs),
+            child: Text(
+              '≈ ${formatGrams(_gramsValue!)}',
+              style: t.text.caption.copyWith(color: t.textSecondary),
+            ),
+          ),
+        SizedBox(height: t.space.lg),
+        Row(
+          children: [
+            Text('营养', style: t.text.captionStrong),
+            const Spacer(),
+            if (_manualNutrition)
+              TextButton(
+                onPressed: _saving ? null : _resetNutrition,
+                child: const Text('按份量重算'),
+              ),
+          ],
+        ),
         Container(
           padding: EdgeInsets.all(t.space.md),
           decoration: BoxDecoration(
             color: t.cardMuted,
             borderRadius: BorderRadius.circular(t.radii.small),
           ),
-          child: Row(
+          child: Column(
             children: [
-              Expanded(
-                child: StatColumn(
-                  label: '热量',
-                  value: '${(entry.calories * ratio).round()}',
-                  unit: 'kcal',
-                  color: t.accentStrong,
-                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: _numberField(
+                      controller: _calories,
+                      label: '热量',
+                      suffix: 'kcal',
+                      maxIntegerDigits: 6,
+                      maxDecimalDigits: 4,
+                      onChanged: _onNutritionChanged,
+                    ),
+                  ),
+                  SizedBox(width: t.space.sm),
+                  Expanded(
+                    child: _numberField(
+                      controller: _protein,
+                      label: '蛋白质',
+                      suffix: 'g',
+                      maxIntegerDigits: 5,
+                      maxDecimalDigits: 4,
+                      onChanged: _onNutritionChanged,
+                    ),
+                  ),
+                ],
               ),
-              Expanded(
-                child: StatColumn(
-                  label: '蛋白',
-                  value: '${(entry.proteinG * ratio).round()}',
-                  unit: 'g',
-                ),
+              SizedBox(height: t.space.sm),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: _numberField(
+                      controller: _fat,
+                      label: '脂肪',
+                      suffix: 'g',
+                      maxIntegerDigits: 5,
+                      maxDecimalDigits: 4,
+                      onChanged: _onNutritionChanged,
+                    ),
+                  ),
+                  SizedBox(width: t.space.sm),
+                  Expanded(
+                    child: _numberField(
+                      controller: _carbs,
+                      label: '碳水',
+                      suffix: 'g',
+                      maxIntegerDigits: 5,
+                      maxDecimalDigits: 4,
+                      onChanged: _onNutritionChanged,
+                    ),
+                  ),
+                ],
               ),
-              Expanded(
-                child: StatColumn(
-                  label: '脂肪',
-                  value: '${(entry.fatG * ratio).round()}',
-                  unit: 'g',
-                ),
+              SizedBox(height: t.space.sm),
+              _numberField(
+                controller: _sodium,
+                label: '钠',
+                suffix: 'mg',
+                maxIntegerDigits: 7,
+                maxDecimalDigits: 1,
+                onChanged: _onNutritionChanged,
               ),
-              Expanded(
-                child: StatColumn(
-                  label: '碳水',
-                  value: '${(entry.carbsG * ratio).round()}',
-                  unit: 'g',
+              if (nutritionError != null) ...[
+                SizedBox(height: t.space.xs),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    nutritionError,
+                    style: t.text.caption.copyWith(color: t.warningStrong),
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
+        ),
+        SizedBox(height: t.space.xs),
+        Text(
+          _manualNutrition
+              ? '营养已手动调整；改份量不会覆盖，可点「按份量重算」恢复。'
+              : '改份量会自动按比例重算营养，也可以直接改营养数值。',
+          style: t.text.caption,
         ),
         SizedBox(height: t.space.lg),
         Row(
@@ -666,47 +955,7 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
             ),
             const Spacer(),
             FilledButton(
-              onPressed: _saving
-                  ? null
-                  : () async {
-                      final newGrams = double.tryParse(_grams.text.trim());
-                      if (newGrams == null ||
-                          newGrams <= 0 ||
-                          newGrams > 3000) {
-                        showAppSnack(context, '请输入 1–3000g 的份量', error: true);
-                        return;
-                      }
-                      setState(() => _saving = true);
-                      final messenger = ScaffoldMessenger.of(context);
-                      try {
-                        final patchRatio = entry.grams <= 0
-                            ? 1.0
-                            : newGrams / entry.grams;
-                        await ref
-                            .read(databaseProvider)
-                            .updateMealEntry(
-                              entry.id,
-                              MealEntriesCompanion(
-                                grams: Value(newGrams),
-                                calories: Value(entry.calories * patchRatio),
-                                proteinG: Value(entry.proteinG * patchRatio),
-                                fatG: Value(entry.fatG * patchRatio),
-                                carbsG: Value(entry.carbsG * patchRatio),
-                                sodiumMg: Value(entry.sodiumMg * patchRatio),
-                              ),
-                            );
-                        if (!context.mounted) return;
-                        Navigator.of(context).pop();
-                        messenger.showSnackBar(
-                          const SnackBar(content: Text('份量已更新')),
-                        );
-                      } catch (e) {
-                        if (!mounted) return;
-                        setState(() => _saving = false);
-                        if (!context.mounted) return;
-                        showAppSnack(context, '更新失败：$e', error: true);
-                      }
-                    },
+              onPressed: canSave ? _save : null,
               child: _saving
                   ? const SizedBox(
                       width: 18,
@@ -719,5 +968,48 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
         ),
       ],
     );
+  }
+
+  Future<void> _save() async {
+    final grams = _gramsValue;
+    final portionError = validatePortionGrams(grams);
+    if (portionError != null) {
+      showAppSnack(context, portionError, error: true);
+      return;
+    }
+    final nutritionError = _nutritionError;
+    if (nutritionError != null) {
+      showAppSnack(context, nutritionError, error: true);
+      return;
+    }
+    final entry = widget.entry;
+    final unit = _unit;
+    setState(() => _saving = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref
+          .read(databaseProvider)
+          .updateMealEntry(
+            entry.id,
+            MealEntriesCompanion(
+              grams: Value(grams!),
+              unitLabel: Value(unit?.label ?? ''),
+              unitGrams: Value<double?>(unit?.grams),
+              unitAmount: Value<double?>(unit == null ? null : _amountValue),
+              calories: Value(_caloriesValue!),
+              proteinG: Value(_proteinValue!),
+              fatG: Value(_fatValue!),
+              carbsG: Value(_carbsValue!),
+              sodiumMg: Value(_sodiumValue!),
+            ),
+          );
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      messenger.showSnackBar(const SnackBar(content: Text('记录已更新')));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showAppSnack(context, '更新失败：$e', error: true);
+    }
   }
 }

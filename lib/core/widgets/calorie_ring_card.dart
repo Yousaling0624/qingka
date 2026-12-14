@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../theme/app_tokens.dart';
+import '../utils/number_format.dart';
 import 'app_card.dart';
 
 /// The primary calorie ring. A CustomPainter draws a 12dp round-cap arc with a
@@ -90,7 +91,7 @@ class CalorieRingCard extends StatelessWidget {
                                 curve: Curves.easeOutCubic,
                                 builder: (context, value, _) {
                                   return Text(
-                                    '${value.round()}',
+                                    formatNutrient(value),
                                     style: t.text.numberHero.copyWith(
                                       color: over
                                           ? t.warningStrong
@@ -131,7 +132,7 @@ class CalorieRingCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: _RingStat(label: '摄入', value: intake.round().toString()),
+                child: _RingStat(label: '摄入', value: formatNutrient(intake)),
               ),
               _StatDivider(color: t.divider),
               Expanded(
@@ -141,7 +142,9 @@ class CalorieRingCard extends StatelessWidget {
               Expanded(
                 child: _RingStat(
                   label: '热量缺口',
-                  value: '${deficit < 0 ? '-' : ''}${deficit.abs().round()}',
+                  value:
+                      '${deficit < 0 ? '-' : ''}'
+                      '${formatNutrient(deficit.abs())}',
                   color: deficit < 0 ? t.warningStrong : t.accentStrong,
                 ),
               ),

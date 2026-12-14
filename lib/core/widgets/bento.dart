@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_motion.dart';
 import '../theme/app_tokens.dart';
+import '../utils/number_format.dart';
 import 'animated_number.dart';
 import 'app_card.dart';
 
@@ -294,12 +295,12 @@ class _RingCell extends StatelessWidget {
     final over = datum.isOver;
     final intakeColor = over ? t.excess : t.textPrimary;
     final targetLabel = datum.showTarget && datum.target > 0
-        ? '/${datum.target.round()}${datum.unit}'
+        ? '/${formatNutrient(datum.target)}${datum.unit}'
         : null;
     final semanticsLabel =
-        '${datum.label} 今日 ${datum.value.round()}${datum.unit}'
-        '${targetLabel == null ? '' : '，每日推荐 ${datum.target.round()}${datum.unit}'}'
-        '${over ? '，已超出 ${(datum.value - datum.target).round()}${datum.unit}' : ''}';
+        '${datum.label} 今日 ${formatNutrient(datum.value)}${datum.unit}'
+        '${targetLabel == null ? '' : '，每日推荐 ${formatNutrient(datum.target)}${datum.unit}'}'
+        '${over ? '，已超出 ${formatNutrient(datum.value - datum.target)}${datum.unit}' : ''}';
 
     return Row(
       children: [
@@ -323,6 +324,7 @@ class _RingCell extends StatelessWidget {
                   AnimatedNumber(
                     value: datum.value,
                     fractionDigits: datum.fractionDigits,
+                    formatter: formatNutrient,
                     style: t.text.numberSmall.copyWith(color: intakeColor),
                     semanticsLabel: semanticsLabel,
                   ),

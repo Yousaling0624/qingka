@@ -220,7 +220,7 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
       AppMotion.successHaptic();
       showAppSnack(
         context,
-        '已记入${mealTypeLabel(meal)} · ${recommendation.calories.round()} kcal',
+        '已记入${mealTypeLabel(meal)} · ${formatNutrient(recommendation.calories)} kcal',
       );
     } catch (e) {
       if (!mounted) return;
@@ -250,8 +250,8 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
                     .map((item) => item.food.name)
                     .join(' + '),
                 subtitle:
-                    '${recommendation.calories.round()} kcal · '
-                    '蛋白 ${recommendation.proteinG.round()}g · '
+                    '${formatNutrient(recommendation.calories)} kcal · '
+                    '蛋白 ${formatNutrient(recommendation.proteinG)}g · '
                     '${recommendation.tag}',
                 trailing: Icon(
                   Icons.add_circle_rounded,
@@ -334,7 +334,7 @@ class _RecommendationTile extends StatelessWidget {
               ),
               SizedBox(width: t.space.xs),
               Text(
-                '${recommendation.calories.round()} kcal',
+                '${formatNutrient(recommendation.calories)} kcal',
                 style: t.text.numberSmall,
               ),
             ],
@@ -353,9 +353,9 @@ class _RecommendationTile extends StatelessWidget {
           ],
           const Spacer(),
           Text(
-            '蛋白 ${recommendation.proteinG.round()}g · '
-            '脂肪 ${recommendation.fatG.round()}g · '
-            '碳水 ${recommendation.carbsG.round()}g',
+            '蛋白 ${formatNutrient(recommendation.proteinG)}g · '
+            '脂肪 ${formatNutrient(recommendation.fatG)}g · '
+            '碳水 ${formatNutrient(recommendation.carbsG)}g',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: t.text.caption,
@@ -422,7 +422,7 @@ class _RecommendationFoodRow extends StatelessWidget {
           ),
           SizedBox(width: t.space.sm),
           Text(
-            '${item.calories.round()} kcal',
+            '${formatNutrient(item.calories)} kcal',
             style: t.text.numberSmall.copyWith(color: t.textSecondary),
           ),
         ],

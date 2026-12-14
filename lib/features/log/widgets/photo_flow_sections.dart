@@ -270,7 +270,7 @@ extension on _PhotoFlowScreenState {
                 Expanded(child: Text('这一餐合计', style: t.text.cardTitle)),
                 SizedBox(width: t.space.sm),
                 Text(
-                  '${_totalCalories.round()} kcal',
+                  '${formatNutrient(_totalCalories)} kcal',
                   style: t.text.numberLarge.copyWith(color: t.accentStrong),
                 ),
               ],
@@ -281,8 +281,9 @@ extension on _PhotoFlowScreenState {
                 Expanded(
                   child: StatColumn(
                     label: '蛋白',
-                    value:
-                        '${_items.fold<double>(0, (s, e) => s + e.proteinG).round()}',
+                    value: formatNutrient(
+                      _items.fold<double>(0, (s, e) => s + e.proteinG),
+                    ),
                     unit: 'g',
                     color: t.protein,
                   ),
@@ -290,8 +291,9 @@ extension on _PhotoFlowScreenState {
                 Expanded(
                   child: StatColumn(
                     label: '脂肪',
-                    value:
-                        '${_items.fold<double>(0, (s, e) => s + e.fatG).round()}',
+                    value: formatNutrient(
+                      _items.fold<double>(0, (s, e) => s + e.fatG),
+                    ),
                     unit: 'g',
                     color: t.fat,
                   ),
@@ -299,8 +301,9 @@ extension on _PhotoFlowScreenState {
                 Expanded(
                   child: StatColumn(
                     label: '碳水',
-                    value:
-                        '${_items.fold<double>(0, (s, e) => s + e.carbsG).round()}',
+                    value: formatNutrient(
+                      _items.fold<double>(0, (s, e) => s + e.carbsG),
+                    ),
                     unit: 'g',
                     color: t.carbs,
                   ),
@@ -308,8 +311,9 @@ extension on _PhotoFlowScreenState {
                 Expanded(
                   child: StatColumn(
                     label: '钠',
-                    value:
-                        '${_items.fold<double>(0, (s, e) => s + e.sodiumMg).round()}',
+                    value: formatNutrient(
+                      _items.fold<double>(0, (s, e) => s + e.sodiumMg),
+                    ),
                     unit: 'mg',
                     color: t.sodium,
                   ),
@@ -340,7 +344,8 @@ extension on _PhotoFlowScreenState {
     return PillButton(
       label: _saving
           ? '保存中…'
-          : '保存到${mealTypeLabel(_meal)} · ${_totalCalories.round()} kcal',
+          : '保存到${mealTypeLabel(_meal)} · '
+                '${formatNutrient(_totalCalories)} kcal',
       icon: _saving ? null : Icons.check_rounded,
       style: PillButtonStyle.primary,
       expand: true,

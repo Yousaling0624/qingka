@@ -1332,6 +1332,18 @@ class $FoodsTable extends Foods with TableInfo<$FoodsTable, Food> {
     requiredDuringInsert: false,
     defaultValue: const Constant('100g'),
   );
+  static const VerificationMeta _unitsJsonMeta = const VerificationMeta(
+    'unitsJson',
+  );
+  @override
+  late final GeneratedColumn<String> unitsJson = GeneratedColumn<String>(
+    'units_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
   static const VerificationMeta _sourceMeta = const VerificationMeta('source');
   @override
   late final GeneratedColumn<String> source = GeneratedColumn<String>(
@@ -1394,6 +1406,7 @@ class $FoodsTable extends Foods with TableInfo<$FoodsTable, Food> {
     sodiumPer100g,
     defaultPortionGrams,
     portionLabel,
+    unitsJson,
     source,
     isCustom,
     createdAt,
@@ -1508,6 +1521,12 @@ class $FoodsTable extends Foods with TableInfo<$FoodsTable, Food> {
         ),
       );
     }
+    if (data.containsKey('units_json')) {
+      context.handle(
+        _unitsJsonMeta,
+        unitsJson.isAcceptableOrUnknown(data['units_json']!, _unitsJsonMeta),
+      );
+    }
     if (data.containsKey('source')) {
       context.handle(
         _sourceMeta,
@@ -1585,6 +1604,10 @@ class $FoodsTable extends Foods with TableInfo<$FoodsTable, Food> {
         DriftSqlType.string,
         data['${effectivePrefix}portion_label'],
       )!,
+      unitsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}units_json'],
+      )!,
       source: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}source'],
@@ -1622,6 +1645,10 @@ class Food extends DataClass implements Insertable<Food> {
   final double sodiumPer100g;
   final double defaultPortionGrams;
   final String portionLabel;
+
+  /// JSON array of `{label, grams}`, e.g. `[{"label":"个","grams":50}]`.
+  /// Empty means gram-only (or a legacy unit derived from [portionLabel]).
+  final String unitsJson;
   final String source;
   final bool isCustom;
   final DateTime createdAt;
@@ -1638,6 +1665,7 @@ class Food extends DataClass implements Insertable<Food> {
     required this.sodiumPer100g,
     required this.defaultPortionGrams,
     required this.portionLabel,
+    required this.unitsJson,
     required this.source,
     required this.isCustom,
     required this.createdAt,
@@ -1657,6 +1685,7 @@ class Food extends DataClass implements Insertable<Food> {
     map['sodium_per100g'] = Variable<double>(sodiumPer100g);
     map['default_portion_grams'] = Variable<double>(defaultPortionGrams);
     map['portion_label'] = Variable<String>(portionLabel);
+    map['units_json'] = Variable<String>(unitsJson);
     map['source'] = Variable<String>(source);
     map['is_custom'] = Variable<bool>(isCustom);
     map['created_at'] = Variable<DateTime>(createdAt);
@@ -1677,6 +1706,7 @@ class Food extends DataClass implements Insertable<Food> {
       sodiumPer100g: Value(sodiumPer100g),
       defaultPortionGrams: Value(defaultPortionGrams),
       portionLabel: Value(portionLabel),
+      unitsJson: Value(unitsJson),
       source: Value(source),
       isCustom: Value(isCustom),
       createdAt: Value(createdAt),
@@ -1703,6 +1733,7 @@ class Food extends DataClass implements Insertable<Food> {
         json['defaultPortionGrams'],
       ),
       portionLabel: serializer.fromJson<String>(json['portionLabel']),
+      unitsJson: serializer.fromJson<String>(json['unitsJson']),
       source: serializer.fromJson<String>(json['source']),
       isCustom: serializer.fromJson<bool>(json['isCustom']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
@@ -1724,6 +1755,7 @@ class Food extends DataClass implements Insertable<Food> {
       'sodiumPer100g': serializer.toJson<double>(sodiumPer100g),
       'defaultPortionGrams': serializer.toJson<double>(defaultPortionGrams),
       'portionLabel': serializer.toJson<String>(portionLabel),
+      'unitsJson': serializer.toJson<String>(unitsJson),
       'source': serializer.toJson<String>(source),
       'isCustom': serializer.toJson<bool>(isCustom),
       'createdAt': serializer.toJson<DateTime>(createdAt),
@@ -1743,6 +1775,7 @@ class Food extends DataClass implements Insertable<Food> {
     double? sodiumPer100g,
     double? defaultPortionGrams,
     String? portionLabel,
+    String? unitsJson,
     String? source,
     bool? isCustom,
     DateTime? createdAt,
@@ -1759,6 +1792,7 @@ class Food extends DataClass implements Insertable<Food> {
     sodiumPer100g: sodiumPer100g ?? this.sodiumPer100g,
     defaultPortionGrams: defaultPortionGrams ?? this.defaultPortionGrams,
     portionLabel: portionLabel ?? this.portionLabel,
+    unitsJson: unitsJson ?? this.unitsJson,
     source: source ?? this.source,
     isCustom: isCustom ?? this.isCustom,
     createdAt: createdAt ?? this.createdAt,
@@ -1791,6 +1825,7 @@ class Food extends DataClass implements Insertable<Food> {
       portionLabel: data.portionLabel.present
           ? data.portionLabel.value
           : this.portionLabel,
+      unitsJson: data.unitsJson.present ? data.unitsJson.value : this.unitsJson,
       source: data.source.present ? data.source.value : this.source,
       isCustom: data.isCustom.present ? data.isCustom.value : this.isCustom,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
@@ -1812,6 +1847,7 @@ class Food extends DataClass implements Insertable<Food> {
           ..write('sodiumPer100g: $sodiumPer100g, ')
           ..write('defaultPortionGrams: $defaultPortionGrams, ')
           ..write('portionLabel: $portionLabel, ')
+          ..write('unitsJson: $unitsJson, ')
           ..write('source: $source, ')
           ..write('isCustom: $isCustom, ')
           ..write('createdAt: $createdAt, ')
@@ -1833,6 +1869,7 @@ class Food extends DataClass implements Insertable<Food> {
     sodiumPer100g,
     defaultPortionGrams,
     portionLabel,
+    unitsJson,
     source,
     isCustom,
     createdAt,
@@ -1853,6 +1890,7 @@ class Food extends DataClass implements Insertable<Food> {
           other.sodiumPer100g == this.sodiumPer100g &&
           other.defaultPortionGrams == this.defaultPortionGrams &&
           other.portionLabel == this.portionLabel &&
+          other.unitsJson == this.unitsJson &&
           other.source == this.source &&
           other.isCustom == this.isCustom &&
           other.createdAt == this.createdAt &&
@@ -1871,6 +1909,7 @@ class FoodsCompanion extends UpdateCompanion<Food> {
   final Value<double> sodiumPer100g;
   final Value<double> defaultPortionGrams;
   final Value<String> portionLabel;
+  final Value<String> unitsJson;
   final Value<String> source;
   final Value<bool> isCustom;
   final Value<DateTime> createdAt;
@@ -1888,6 +1927,7 @@ class FoodsCompanion extends UpdateCompanion<Food> {
     this.sodiumPer100g = const Value.absent(),
     this.defaultPortionGrams = const Value.absent(),
     this.portionLabel = const Value.absent(),
+    this.unitsJson = const Value.absent(),
     this.source = const Value.absent(),
     this.isCustom = const Value.absent(),
     this.createdAt = const Value.absent(),
@@ -1906,6 +1946,7 @@ class FoodsCompanion extends UpdateCompanion<Food> {
     required double sodiumPer100g,
     this.defaultPortionGrams = const Value.absent(),
     this.portionLabel = const Value.absent(),
+    this.unitsJson = const Value.absent(),
     this.source = const Value.absent(),
     this.isCustom = const Value.absent(),
     this.createdAt = const Value.absent(),
@@ -1931,6 +1972,7 @@ class FoodsCompanion extends UpdateCompanion<Food> {
     Expression<double>? sodiumPer100g,
     Expression<double>? defaultPortionGrams,
     Expression<String>? portionLabel,
+    Expression<String>? unitsJson,
     Expression<String>? source,
     Expression<bool>? isCustom,
     Expression<DateTime>? createdAt,
@@ -1950,6 +1992,7 @@ class FoodsCompanion extends UpdateCompanion<Food> {
       if (defaultPortionGrams != null)
         'default_portion_grams': defaultPortionGrams,
       if (portionLabel != null) 'portion_label': portionLabel,
+      if (unitsJson != null) 'units_json': unitsJson,
       if (source != null) 'source': source,
       if (isCustom != null) 'is_custom': isCustom,
       if (createdAt != null) 'created_at': createdAt,
@@ -1970,6 +2013,7 @@ class FoodsCompanion extends UpdateCompanion<Food> {
     Value<double>? sodiumPer100g,
     Value<double>? defaultPortionGrams,
     Value<String>? portionLabel,
+    Value<String>? unitsJson,
     Value<String>? source,
     Value<bool>? isCustom,
     Value<DateTime>? createdAt,
@@ -1988,6 +2032,7 @@ class FoodsCompanion extends UpdateCompanion<Food> {
       sodiumPer100g: sodiumPer100g ?? this.sodiumPer100g,
       defaultPortionGrams: defaultPortionGrams ?? this.defaultPortionGrams,
       portionLabel: portionLabel ?? this.portionLabel,
+      unitsJson: unitsJson ?? this.unitsJson,
       source: source ?? this.source,
       isCustom: isCustom ?? this.isCustom,
       createdAt: createdAt ?? this.createdAt,
@@ -2034,6 +2079,9 @@ class FoodsCompanion extends UpdateCompanion<Food> {
     if (portionLabel.present) {
       map['portion_label'] = Variable<String>(portionLabel.value);
     }
+    if (unitsJson.present) {
+      map['units_json'] = Variable<String>(unitsJson.value);
+    }
     if (source.present) {
       map['source'] = Variable<String>(source.value);
     }
@@ -2066,6 +2114,7 @@ class FoodsCompanion extends UpdateCompanion<Food> {
           ..write('sodiumPer100g: $sodiumPer100g, ')
           ..write('defaultPortionGrams: $defaultPortionGrams, ')
           ..write('portionLabel: $portionLabel, ')
+          ..write('unitsJson: $unitsJson, ')
           ..write('source: $source, ')
           ..write('isCustom: $isCustom, ')
           ..write('createdAt: $createdAt, ')
@@ -2139,6 +2188,40 @@ class $MealEntriesTable extends MealEntries
     false,
     type: DriftSqlType.double,
     requiredDuringInsert: true,
+  );
+  static const VerificationMeta _unitLabelMeta = const VerificationMeta(
+    'unitLabel',
+  );
+  @override
+  late final GeneratedColumn<String> unitLabel = GeneratedColumn<String>(
+    'unit_label',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _unitGramsMeta = const VerificationMeta(
+    'unitGrams',
+  );
+  @override
+  late final GeneratedColumn<double> unitGrams = GeneratedColumn<double>(
+    'unit_grams',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _unitAmountMeta = const VerificationMeta(
+    'unitAmount',
+  );
+  @override
+  late final GeneratedColumn<double> unitAmount = GeneratedColumn<double>(
+    'unit_amount',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
   );
   static const VerificationMeta _caloriesMeta = const VerificationMeta(
     'calories',
@@ -2245,6 +2328,9 @@ class $MealEntriesTable extends MealEntries
     foodId,
     name,
     grams,
+    unitLabel,
+    unitGrams,
+    unitAmount,
     calories,
     proteinG,
     fatG,
@@ -2309,6 +2395,24 @@ class $MealEntriesTable extends MealEntries
       );
     } else if (isInserting) {
       context.missing(_gramsMeta);
+    }
+    if (data.containsKey('unit_label')) {
+      context.handle(
+        _unitLabelMeta,
+        unitLabel.isAcceptableOrUnknown(data['unit_label']!, _unitLabelMeta),
+      );
+    }
+    if (data.containsKey('unit_grams')) {
+      context.handle(
+        _unitGramsMeta,
+        unitGrams.isAcceptableOrUnknown(data['unit_grams']!, _unitGramsMeta),
+      );
+    }
+    if (data.containsKey('unit_amount')) {
+      context.handle(
+        _unitAmountMeta,
+        unitAmount.isAcceptableOrUnknown(data['unit_amount']!, _unitAmountMeta),
+      );
     }
     if (data.containsKey('calories')) {
       context.handle(
@@ -2410,6 +2514,18 @@ class $MealEntriesTable extends MealEntries
         DriftSqlType.double,
         data['${effectivePrefix}grams'],
       )!,
+      unitLabel: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}unit_label'],
+      )!,
+      unitGrams: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}unit_grams'],
+      ),
+      unitAmount: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}unit_amount'],
+      ),
       calories: attachedDatabase.typeMapping.read(
         DriftSqlType.double,
         data['${effectivePrefix}calories'],
@@ -2462,6 +2578,12 @@ class MealEntry extends DataClass implements Insertable<MealEntry> {
   final String? foodId;
   final String name;
   final double grams;
+
+  /// Snapshot of the unit used at logging time, so history can render
+  /// "1.5个 · 75 g" even if the food is later edited or deleted.
+  final String unitLabel;
+  final double? unitGrams;
+  final double? unitAmount;
   final double calories;
   final double proteinG;
   final double fatG;
@@ -2478,6 +2600,9 @@ class MealEntry extends DataClass implements Insertable<MealEntry> {
     this.foodId,
     required this.name,
     required this.grams,
+    required this.unitLabel,
+    this.unitGrams,
+    this.unitAmount,
     required this.calories,
     required this.proteinG,
     required this.fatG,
@@ -2499,6 +2624,13 @@ class MealEntry extends DataClass implements Insertable<MealEntry> {
     }
     map['name'] = Variable<String>(name);
     map['grams'] = Variable<double>(grams);
+    map['unit_label'] = Variable<String>(unitLabel);
+    if (!nullToAbsent || unitGrams != null) {
+      map['unit_grams'] = Variable<double>(unitGrams);
+    }
+    if (!nullToAbsent || unitAmount != null) {
+      map['unit_amount'] = Variable<double>(unitAmount);
+    }
     map['calories'] = Variable<double>(calories);
     map['protein_g'] = Variable<double>(proteinG);
     map['fat_g'] = Variable<double>(fatG);
@@ -2525,6 +2657,13 @@ class MealEntry extends DataClass implements Insertable<MealEntry> {
           : Value(foodId),
       name: Value(name),
       grams: Value(grams),
+      unitLabel: Value(unitLabel),
+      unitGrams: unitGrams == null && nullToAbsent
+          ? const Value.absent()
+          : Value(unitGrams),
+      unitAmount: unitAmount == null && nullToAbsent
+          ? const Value.absent()
+          : Value(unitAmount),
       calories: Value(calories),
       proteinG: Value(proteinG),
       fatG: Value(fatG),
@@ -2553,6 +2692,9 @@ class MealEntry extends DataClass implements Insertable<MealEntry> {
       foodId: serializer.fromJson<String?>(json['foodId']),
       name: serializer.fromJson<String>(json['name']),
       grams: serializer.fromJson<double>(json['grams']),
+      unitLabel: serializer.fromJson<String>(json['unitLabel']),
+      unitGrams: serializer.fromJson<double?>(json['unitGrams']),
+      unitAmount: serializer.fromJson<double?>(json['unitAmount']),
       calories: serializer.fromJson<double>(json['calories']),
       proteinG: serializer.fromJson<double>(json['proteinG']),
       fatG: serializer.fromJson<double>(json['fatG']),
@@ -2574,6 +2716,9 @@ class MealEntry extends DataClass implements Insertable<MealEntry> {
       'foodId': serializer.toJson<String?>(foodId),
       'name': serializer.toJson<String>(name),
       'grams': serializer.toJson<double>(grams),
+      'unitLabel': serializer.toJson<String>(unitLabel),
+      'unitGrams': serializer.toJson<double?>(unitGrams),
+      'unitAmount': serializer.toJson<double?>(unitAmount),
       'calories': serializer.toJson<double>(calories),
       'proteinG': serializer.toJson<double>(proteinG),
       'fatG': serializer.toJson<double>(fatG),
@@ -2593,6 +2738,9 @@ class MealEntry extends DataClass implements Insertable<MealEntry> {
     Value<String?> foodId = const Value.absent(),
     String? name,
     double? grams,
+    String? unitLabel,
+    Value<double?> unitGrams = const Value.absent(),
+    Value<double?> unitAmount = const Value.absent(),
     double? calories,
     double? proteinG,
     double? fatG,
@@ -2609,6 +2757,9 @@ class MealEntry extends DataClass implements Insertable<MealEntry> {
     foodId: foodId.present ? foodId.value : this.foodId,
     name: name ?? this.name,
     grams: grams ?? this.grams,
+    unitLabel: unitLabel ?? this.unitLabel,
+    unitGrams: unitGrams.present ? unitGrams.value : this.unitGrams,
+    unitAmount: unitAmount.present ? unitAmount.value : this.unitAmount,
     calories: calories ?? this.calories,
     proteinG: proteinG ?? this.proteinG,
     fatG: fatG ?? this.fatG,
@@ -2627,6 +2778,11 @@ class MealEntry extends DataClass implements Insertable<MealEntry> {
       foodId: data.foodId.present ? data.foodId.value : this.foodId,
       name: data.name.present ? data.name.value : this.name,
       grams: data.grams.present ? data.grams.value : this.grams,
+      unitLabel: data.unitLabel.present ? data.unitLabel.value : this.unitLabel,
+      unitGrams: data.unitGrams.present ? data.unitGrams.value : this.unitGrams,
+      unitAmount: data.unitAmount.present
+          ? data.unitAmount.value
+          : this.unitAmount,
       calories: data.calories.present ? data.calories.value : this.calories,
       proteinG: data.proteinG.present ? data.proteinG.value : this.proteinG,
       fatG: data.fatG.present ? data.fatG.value : this.fatG,
@@ -2650,6 +2806,9 @@ class MealEntry extends DataClass implements Insertable<MealEntry> {
           ..write('foodId: $foodId, ')
           ..write('name: $name, ')
           ..write('grams: $grams, ')
+          ..write('unitLabel: $unitLabel, ')
+          ..write('unitGrams: $unitGrams, ')
+          ..write('unitAmount: $unitAmount, ')
           ..write('calories: $calories, ')
           ..write('proteinG: $proteinG, ')
           ..write('fatG: $fatG, ')
@@ -2671,6 +2830,9 @@ class MealEntry extends DataClass implements Insertable<MealEntry> {
     foodId,
     name,
     grams,
+    unitLabel,
+    unitGrams,
+    unitAmount,
     calories,
     proteinG,
     fatG,
@@ -2691,6 +2853,9 @@ class MealEntry extends DataClass implements Insertable<MealEntry> {
           other.foodId == this.foodId &&
           other.name == this.name &&
           other.grams == this.grams &&
+          other.unitLabel == this.unitLabel &&
+          other.unitGrams == this.unitGrams &&
+          other.unitAmount == this.unitAmount &&
           other.calories == this.calories &&
           other.proteinG == this.proteinG &&
           other.fatG == this.fatG &&
@@ -2709,6 +2874,9 @@ class MealEntriesCompanion extends UpdateCompanion<MealEntry> {
   final Value<String?> foodId;
   final Value<String> name;
   final Value<double> grams;
+  final Value<String> unitLabel;
+  final Value<double?> unitGrams;
+  final Value<double?> unitAmount;
   final Value<double> calories;
   final Value<double> proteinG;
   final Value<double> fatG;
@@ -2726,6 +2894,9 @@ class MealEntriesCompanion extends UpdateCompanion<MealEntry> {
     this.foodId = const Value.absent(),
     this.name = const Value.absent(),
     this.grams = const Value.absent(),
+    this.unitLabel = const Value.absent(),
+    this.unitGrams = const Value.absent(),
+    this.unitAmount = const Value.absent(),
     this.calories = const Value.absent(),
     this.proteinG = const Value.absent(),
     this.fatG = const Value.absent(),
@@ -2744,6 +2915,9 @@ class MealEntriesCompanion extends UpdateCompanion<MealEntry> {
     this.foodId = const Value.absent(),
     required String name,
     required double grams,
+    this.unitLabel = const Value.absent(),
+    this.unitGrams = const Value.absent(),
+    this.unitAmount = const Value.absent(),
     required double calories,
     required double proteinG,
     required double fatG,
@@ -2771,6 +2945,9 @@ class MealEntriesCompanion extends UpdateCompanion<MealEntry> {
     Expression<String>? foodId,
     Expression<String>? name,
     Expression<double>? grams,
+    Expression<String>? unitLabel,
+    Expression<double>? unitGrams,
+    Expression<double>? unitAmount,
     Expression<double>? calories,
     Expression<double>? proteinG,
     Expression<double>? fatG,
@@ -2789,6 +2966,9 @@ class MealEntriesCompanion extends UpdateCompanion<MealEntry> {
       if (foodId != null) 'food_id': foodId,
       if (name != null) 'name': name,
       if (grams != null) 'grams': grams,
+      if (unitLabel != null) 'unit_label': unitLabel,
+      if (unitGrams != null) 'unit_grams': unitGrams,
+      if (unitAmount != null) 'unit_amount': unitAmount,
       if (calories != null) 'calories': calories,
       if (proteinG != null) 'protein_g': proteinG,
       if (fatG != null) 'fat_g': fatG,
@@ -2809,6 +2989,9 @@ class MealEntriesCompanion extends UpdateCompanion<MealEntry> {
     Value<String?>? foodId,
     Value<String>? name,
     Value<double>? grams,
+    Value<String>? unitLabel,
+    Value<double?>? unitGrams,
+    Value<double?>? unitAmount,
     Value<double>? calories,
     Value<double>? proteinG,
     Value<double>? fatG,
@@ -2827,6 +3010,9 @@ class MealEntriesCompanion extends UpdateCompanion<MealEntry> {
       foodId: foodId ?? this.foodId,
       name: name ?? this.name,
       grams: grams ?? this.grams,
+      unitLabel: unitLabel ?? this.unitLabel,
+      unitGrams: unitGrams ?? this.unitGrams,
+      unitAmount: unitAmount ?? this.unitAmount,
       calories: calories ?? this.calories,
       proteinG: proteinG ?? this.proteinG,
       fatG: fatG ?? this.fatG,
@@ -2860,6 +3046,15 @@ class MealEntriesCompanion extends UpdateCompanion<MealEntry> {
     }
     if (grams.present) {
       map['grams'] = Variable<double>(grams.value);
+    }
+    if (unitLabel.present) {
+      map['unit_label'] = Variable<String>(unitLabel.value);
+    }
+    if (unitGrams.present) {
+      map['unit_grams'] = Variable<double>(unitGrams.value);
+    }
+    if (unitAmount.present) {
+      map['unit_amount'] = Variable<double>(unitAmount.value);
     }
     if (calories.present) {
       map['calories'] = Variable<double>(calories.value);
@@ -2903,6 +3098,9 @@ class MealEntriesCompanion extends UpdateCompanion<MealEntry> {
           ..write('foodId: $foodId, ')
           ..write('name: $name, ')
           ..write('grams: $grams, ')
+          ..write('unitLabel: $unitLabel, ')
+          ..write('unitGrams: $unitGrams, ')
+          ..write('unitAmount: $unitAmount, ')
           ..write('calories: $calories, ')
           ..write('proteinG: $proteinG, ')
           ..write('fatG: $fatG, ')
@@ -4886,6 +5084,7 @@ typedef $$FoodsTableCreateCompanionBuilder = FoodsCompanion Function({
   required double sodiumPer100g,
   Value<double> defaultPortionGrams,
   Value<String> portionLabel,
+  Value<String> unitsJson,
   Value<String> source,
   Value<bool> isCustom,
   Value<DateTime> createdAt,
@@ -4904,6 +5103,7 @@ typedef $$FoodsTableUpdateCompanionBuilder = FoodsCompanion Function({
   Value<double> sodiumPer100g,
   Value<double> defaultPortionGrams,
   Value<String> portionLabel,
+  Value<String> unitsJson,
   Value<String> source,
   Value<bool> isCustom,
   Value<DateTime> createdAt,
@@ -4971,6 +5171,11 @@ class $$FoodsTableFilterComposer extends Composer<_$AppDatabase, $FoodsTable> {
 
   ColumnFilters<String> get portionLabel => $composableBuilder(
     column: $table.portionLabel,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get unitsJson => $composableBuilder(
+    column: $table.unitsJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5059,6 +5264,11 @@ class $$FoodsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get unitsJson => $composableBuilder(
+    column: $table.unitsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get source => $composableBuilder(
     column: $table.source,
     builder: (column) => ColumnOrderings(column),
@@ -5136,6 +5346,9 @@ class $$FoodsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get unitsJson =>
+      $composableBuilder(column: $table.unitsJson, builder: (column) => column);
+
   GeneratedColumn<String> get source =>
       $composableBuilder(column: $table.source, builder: (column) => column);
 
@@ -5188,6 +5401,7 @@ class $$FoodsTableTableManager
                 Value<double> sodiumPer100g = const Value.absent(),
                 Value<double> defaultPortionGrams = const Value.absent(),
                 Value<String> portionLabel = const Value.absent(),
+                Value<String> unitsJson = const Value.absent(),
                 Value<String> source = const Value.absent(),
                 Value<bool> isCustom = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
@@ -5205,6 +5419,7 @@ class $$FoodsTableTableManager
                 sodiumPer100g: sodiumPer100g,
                 defaultPortionGrams: defaultPortionGrams,
                 portionLabel: portionLabel,
+                unitsJson: unitsJson,
                 source: source,
                 isCustom: isCustom,
                 createdAt: createdAt,
@@ -5224,6 +5439,7 @@ class $$FoodsTableTableManager
                 required double sodiumPer100g,
                 Value<double> defaultPortionGrams = const Value.absent(),
                 Value<String> portionLabel = const Value.absent(),
+                Value<String> unitsJson = const Value.absent(),
                 Value<String> source = const Value.absent(),
                 Value<bool> isCustom = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
@@ -5241,6 +5457,7 @@ class $$FoodsTableTableManager
                 sodiumPer100g: sodiumPer100g,
                 defaultPortionGrams: defaultPortionGrams,
                 portionLabel: portionLabel,
+                unitsJson: unitsJson,
                 source: source,
                 isCustom: isCustom,
                 createdAt: createdAt,
@@ -5286,6 +5503,9 @@ typedef $$MealEntriesTableCreateCompanionBuilder =
       Value<String?> foodId,
       required String name,
       required double grams,
+      Value<String> unitLabel,
+      Value<double?> unitGrams,
+      Value<double?> unitAmount,
       required double calories,
       required double proteinG,
       required double fatG,
@@ -5305,6 +5525,9 @@ typedef $$MealEntriesTableUpdateCompanionBuilder =
       Value<String?> foodId,
       Value<String> name,
       Value<double> grams,
+      Value<String> unitLabel,
+      Value<double?> unitGrams,
+      Value<double?> unitAmount,
       Value<double> calories,
       Value<double> proteinG,
       Value<double> fatG,
@@ -5353,6 +5576,21 @@ class $$MealEntriesTableFilterComposer
 
   ColumnFilters<double> get grams => $composableBuilder(
     column: $table.grams,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get unitLabel => $composableBuilder(
+    column: $table.unitLabel,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get unitGrams => $composableBuilder(
+    column: $table.unitGrams,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get unitAmount => $composableBuilder(
+    column: $table.unitAmount,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5441,6 +5679,21 @@ class $$MealEntriesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get unitLabel => $composableBuilder(
+    column: $table.unitLabel,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get unitGrams => $composableBuilder(
+    column: $table.unitGrams,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get unitAmount => $composableBuilder(
+    column: $table.unitAmount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<double> get calories => $composableBuilder(
     column: $table.calories,
     builder: (column) => ColumnOrderings(column),
@@ -5514,6 +5767,17 @@ class $$MealEntriesTableAnnotationComposer
   GeneratedColumn<double> get grams =>
       $composableBuilder(column: $table.grams, builder: (column) => column);
 
+  GeneratedColumn<String> get unitLabel =>
+      $composableBuilder(column: $table.unitLabel, builder: (column) => column);
+
+  GeneratedColumn<double> get unitGrams =>
+      $composableBuilder(column: $table.unitGrams, builder: (column) => column);
+
+  GeneratedColumn<double> get unitAmount => $composableBuilder(
+    column: $table.unitAmount,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<double> get calories =>
       $composableBuilder(column: $table.calories, builder: (column) => column);
 
@@ -5581,6 +5845,9 @@ class $$MealEntriesTableTableManager
                 Value<String?> foodId = const Value.absent(),
                 Value<String> name = const Value.absent(),
                 Value<double> grams = const Value.absent(),
+                Value<String> unitLabel = const Value.absent(),
+                Value<double?> unitGrams = const Value.absent(),
+                Value<double?> unitAmount = const Value.absent(),
                 Value<double> calories = const Value.absent(),
                 Value<double> proteinG = const Value.absent(),
                 Value<double> fatG = const Value.absent(),
@@ -5598,6 +5865,9 @@ class $$MealEntriesTableTableManager
                 foodId: foodId,
                 name: name,
                 grams: grams,
+                unitLabel: unitLabel,
+                unitGrams: unitGrams,
+                unitAmount: unitAmount,
                 calories: calories,
                 proteinG: proteinG,
                 fatG: fatG,
@@ -5617,6 +5887,9 @@ class $$MealEntriesTableTableManager
                 Value<String?> foodId = const Value.absent(),
                 required String name,
                 required double grams,
+                Value<String> unitLabel = const Value.absent(),
+                Value<double?> unitGrams = const Value.absent(),
+                Value<double?> unitAmount = const Value.absent(),
                 required double calories,
                 required double proteinG,
                 required double fatG,
@@ -5634,6 +5907,9 @@ class $$MealEntriesTableTableManager
                 foodId: foodId,
                 name: name,
                 grams: grams,
+                unitLabel: unitLabel,
+                unitGrams: unitGrams,
+                unitAmount: unitAmount,
                 calories: calories,
                 proteinG: proteinG,
                 fatG: fatG,

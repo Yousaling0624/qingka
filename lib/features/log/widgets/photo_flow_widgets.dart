@@ -82,11 +82,15 @@ class _AiItemCardState extends State<_AiItemCard> {
         : '低';
     final ranges = <String>[];
     if (item.gramsMin != null && item.gramsMax != null) {
-      ranges.add('份量 ${item.gramsMin!.round()}–${item.gramsMax!.round()}g');
+      ranges.add(
+        '份量 ${formatNutrient(item.gramsMin!)}–'
+        '${formatNutrient(item.gramsMax!)}g',
+      );
     }
     if (item.caloriesMin != null && item.caloriesMax != null) {
       ranges.add(
-        '热量 ${item.caloriesMin!.round()}–${item.caloriesMax!.round()} kcal',
+        '热量 ${formatNutrient(item.caloriesMin!)}–'
+        '${formatNutrient(item.caloriesMax!)} kcal',
       );
     }
     return BentoCard(
@@ -185,12 +189,16 @@ class _AiItemCardState extends State<_AiItemCard> {
                 ),
               ),
               SizedBox(width: t.space.md),
-              Text('${item.calories.round()} kcal', style: t.text.numberSmall),
+              Text(
+                '${formatNutrient(item.calories)} kcal',
+                style: t.text.numberSmall,
+              ),
             ],
           ),
           SizedBox(height: t.space.sm),
           Text(
-            '蛋白 ${item.proteinG.round()}g · 脂肪 ${item.fatG.round()}g · 碳水 ${item.carbsG.round()}g',
+            '蛋白 ${formatNutrient(item.proteinG)}g · 脂肪 ${formatNutrient(item.fatG)}g · '
+            '碳水 ${formatNutrient(item.carbsG)}g',
             style: t.text.caption,
           ),
           if (ranges.isNotEmpty) ...[
@@ -278,7 +286,7 @@ class _AiItemCardState extends State<_AiItemCard> {
                             SizedBox(width: t.space.xs),
                             Text(
                               '${formatGrams(component.grams)} · '
-                              '${component.calories.round()} kcal',
+                              '${formatNutrient(component.calories)} kcal',
                               style: t.text.caption.copyWith(
                                 color: t.textSecondary,
                               ),
@@ -402,11 +410,11 @@ class _AddItemSheetState extends ConsumerState<_AddItemSheet> {
   }
 
   void _fillManual(AiFoodItem item) {
-    _calories.text = item.calories.round().toString();
-    _protein.text = item.proteinG.round().toString();
-    _fat.text = item.fatG.round().toString();
-    _carbs.text = item.carbsG.round().toString();
-    _sodium.text = item.sodiumMg.round().toString();
+    _calories.text = formatEditableNumber(item.calories);
+    _protein.text = formatEditableNumber(item.proteinG);
+    _fat.text = formatEditableNumber(item.fatG);
+    _carbs.text = formatEditableNumber(item.carbsG);
+    _sodium.text = formatEditableNumber(item.sodiumMg);
   }
 
   void _toggleManual() {
@@ -578,13 +586,15 @@ class _AddItemSheetState extends ConsumerState<_AddItemSheet> {
                 ),
                 SizedBox(height: t.space.xxs),
                 Text(
-                  '${formatGrams(item.grams)} · ${item.calories.round()} kcal',
+                  '${formatGrams(item.grams)} · ${formatNutrient(item.calories)} kcal',
                   style: t.text.body,
                 ),
                 SizedBox(height: t.space.xxs),
                 Text(
-                  '蛋白 ${item.proteinG.round()}g · 脂肪 ${item.fatG.round()}g · '
-                  '碳水 ${item.carbsG.round()}g · 钠 ${item.sodiumMg.round()}mg',
+                  '蛋白 ${formatNutrient(item.proteinG)}g · '
+                  '脂肪 ${formatNutrient(item.fatG)}g · '
+                  '碳水 ${formatNutrient(item.carbsG)}g · '
+                  '钠 ${formatNutrient(item.sodiumMg)}mg',
                   style: t.text.caption,
                 ),
                 if (item.assumptions.isNotEmpty) ...[
@@ -734,17 +744,21 @@ class _EditItemSheetState extends ConsumerState<_EditItemSheet> {
   void initState() {
     super.initState();
     _name = TextEditingController(text: widget.item.name);
-    _grams = TextEditingController(text: widget.item.grams.round().toString());
+    _grams = TextEditingController(
+      text: formatEditableNumber(widget.item.grams),
+    );
     _calories = TextEditingController(
-      text: widget.item.calories.round().toString(),
+      text: formatEditableNumber(widget.item.calories),
     );
     _protein = TextEditingController(
-      text: widget.item.proteinG.round().toString(),
+      text: formatEditableNumber(widget.item.proteinG),
     );
-    _fat = TextEditingController(text: widget.item.fatG.round().toString());
-    _carbs = TextEditingController(text: widget.item.carbsG.round().toString());
+    _fat = TextEditingController(text: formatEditableNumber(widget.item.fatG));
+    _carbs = TextEditingController(
+      text: formatEditableNumber(widget.item.carbsG),
+    );
     _sodium = TextEditingController(
-      text: widget.item.sodiumMg.round().toString(),
+      text: formatEditableNumber(widget.item.sodiumMg),
     );
   }
 
@@ -795,11 +809,11 @@ class _EditItemSheetState extends ConsumerState<_EditItemSheet> {
       final item = result.item;
       setState(() {
         _loading = false;
-        _calories.text = item.calories.round().toString();
-        _protein.text = item.proteinG.round().toString();
-        _fat.text = item.fatG.round().toString();
-        _carbs.text = item.carbsG.round().toString();
-        _sodium.text = item.sodiumMg.round().toString();
+        _calories.text = formatEditableNumber(item.calories);
+        _protein.text = formatEditableNumber(item.proteinG);
+        _fat.text = formatEditableNumber(item.fatG);
+        _carbs.text = formatEditableNumber(item.carbsG);
+        _sodium.text = formatEditableNumber(item.sodiumMg);
       });
     } on AiException catch (e) {
       if (!mounted) return;
