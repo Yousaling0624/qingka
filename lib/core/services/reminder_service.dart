@@ -275,29 +275,46 @@ class ReminderService {
     }
   }
 
-  Future<bool> notificationsEnabled() async {
+  /// Initialization failures (for example a missing notification icon in a
+  /// shrunk build) must not block checking or requesting OS permission.
+  Future<void> _initializeQuietly() async {
     try {
       await initialize();
+    } catch (e) {
+      debugPrint('ReminderService.initialize failed: $e');
+    }
+  }
+
+  Future<bool> notificationsEnabled() async {
+    await _initializeQuietly();
+    try {
       return await _backend.notificationsEnabled();
     } catch (e) {
       debugPrint('ReminderService.notificationsEnabled failed: $e');
-      return true;
+      return false;
     }
   }
 
   Future<bool> requestPermission() async {
+    await _initializeQuietly();
     try {
-      await initialize();
-      return await _backend.requestPermission();
+      if (await _backend.requestPermission()) return true;
     } catch (e) {
       debugPrint('ReminderService.requestPermission failed: $e');
+    }
+    // Some ROMs report a failed request even when the user already enabled
+    // notifications in system settings; trust the live OS permission state.
+    try {
+      return await _backend.notificationsEnabled();
+    } catch (e) {
+      debugPrint('ReminderService.notificationsEnabled failed: $e');
       return false;
     }
   }
 
   Future<void> openSystemSettings() async {
+    await _initializeQuietly();
     try {
-      await initialize();
       await _backend.openSystemSettings();
     } catch (e) {
       debugPrint('ReminderService.openSystemSettings failed: $e');
@@ -307,6 +324,7 @@ class ReminderService {
   Future<bool> sendTest() async {
     try {
       await initialize();
+      if (!await _backend.notificationsEnabled()) return false;
       await _backend.showNow(testReminder);
       return true;
     } catch (e) {
