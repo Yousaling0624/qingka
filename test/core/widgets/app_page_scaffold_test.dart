@@ -13,6 +13,7 @@ Widget _host({
   String title = '趋势',
   String? subtitle = '近 7 天',
   String? subtitleSecondary,
+  Future<void> Function()? onRefresh,
 }) {
   return MaterialApp(
     theme: AppTheme.light(),
@@ -21,6 +22,7 @@ Widget _host({
       title: title,
       subtitle: subtitle,
       subtitleSecondary: subtitleSecondary,
+      onRefresh: onRefresh,
       actions: withActions
           ? [
               const AppTag(
@@ -45,7 +47,7 @@ void main() {
   setUp(() => reduceGlassNotifier.value = false);
   tearDown(() => reduceGlassNotifier.value = false);
 
-  testWidgets('blur covers the status bar, title bar and fade band', (
+  testWidgets('blur spans from the top and centers the title block', (
     tester,
   ) async {
     const statusTop = 24.0;
@@ -66,10 +68,9 @@ void main() {
     expect(blur.edges, hasLength(1));
     final edge = blur.edges.single;
     expect(edge.type, EdgeType.topEdge);
-    expect(
-      edge.size,
-      statusTop + AppMetrics.collapsedBarHeight + AppMetrics.headerBlurFade,
-    );
+    final titleRect = tester.getRect(find.byKey(const Key('page-large-title')));
+    expect(edge.size, closeTo(titleRect.center.dy * 2, 0.01));
+    expect(edge.size, greaterThan(titleRect.bottom));
     expect(edge.sigma, AppMetrics.headerBlurSigma);
     expect(edge.controlPoints.map((p) => p.position), [
       0,
@@ -103,10 +104,15 @@ void main() {
     expect(find.text('近 7 天'), findsOneWidget);
 
     final blur = tester.widget<SoftEdgeBlur>(find.byType(SoftEdgeBlur));
+    final titleRect = tester.getRect(find.byKey(const Key('page-large-title')));
+    final subtitleRect = tester.getRect(find.text('近 7 天'));
+    // Text block center sits at half the blur height, and the blur extends
+    // below the last line of text.
     expect(
       blur.edges.single.size,
-      AppMetrics.collapsedBarHeight + AppMetrics.headerBlurFade,
+      closeTo(titleRect.top + subtitleRect.bottom, 0.01),
     );
+    expect(blur.edges.single.size, greaterThan(subtitleRect.bottom));
     expect(blur.edges.single.sigma, AppMetrics.headerBlurSigma);
     expect(find.byKey(const Key('header-blur-scrim')), findsOneWidget);
 
@@ -235,6 +241,39 @@ void main() {
 
     expect(find.byKey(const Key('header-tag')), findsOneWidget);
     expect(find.text('第 2 天'), findsOneWidget);
+  });
+
+  testWidgets('refresh indicator paints above the blur, scrim and title', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_host(onRefresh: () async {}));
+
+    final refreshFinder = find.byType(RefreshIndicator);
+    expect(refreshFinder, findsOneWidget);
+    expect(
+      find.descendant(of: refreshFinder, matching: find.byType(SoftEdgeBlur)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: refreshFinder,
+        matching: find.byKey(const Key('page-large-title')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: find.byType(SoftEdgeBlur), matching: refreshFinder),
+      findsNothing,
+    );
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 200));
+    await tester.pump();
+    final progressFinder = find.byType(RefreshProgressIndicator);
+    expect(progressFinder, findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(SoftEdgeBlur), matching: progressFinder),
+      findsNothing,
+    );
   });
 
   testWidgets('renders an optional title suffix and second subtitle line', (

@@ -201,8 +201,14 @@ class _AppPageScaffoldState extends State<AppPageScaffold> {
     );
     final collapsedTitleTop =
         statusTop + (AppMetrics.collapsedBarHeight - collapsedTitleHeight) / 2;
-    final headerHeight =
-        statusTop + AppMetrics.collapsedBarHeight + AppMetrics.headerBlurFade;
+    // The blur spans from the very top of the screen to below the title block,
+    // with the text centred between the two edges: the bottom edge extends the
+    // same distance below the text as the top edge sits above it.
+    final titleBlockCenterY = expandedTitleTop + titleBlockHeight / 2;
+    final headerHeight = math.max(
+      titleBlockCenterY * 2,
+      statusTop + AppMetrics.collapsedBarHeight,
+    );
 
     Widget scrollView = CustomScrollView(
       controller: _controller,
@@ -226,17 +232,7 @@ class _AppPageScaffoldState extends State<AppPageScaffold> {
     );
 
     final onRefresh = widget.onRefresh;
-    if (onRefresh != null) {
-      scrollView = RefreshIndicator(
-        color: t.accentStrong,
-        backgroundColor: t.card,
-        edgeOffset: statusTop + t.space.sm,
-        onRefresh: onRefresh,
-        child: scrollView,
-      );
-    }
-
-    return Stack(
+    Widget page = Stack(
       children: [
         Positioned.fill(
           child: ValueListenableBuilder<bool>(
@@ -322,6 +318,19 @@ class _AppPageScaffoldState extends State<AppPageScaffold> {
         ),
       ],
     );
+
+    // The refresh indicator sits outside the blur, scrim and title layers so
+    // its spinner is painted on top of the header while pulling to refresh.
+    if (onRefresh != null) {
+      page = RefreshIndicator(
+        color: t.accentStrong,
+        backgroundColor: t.card,
+        edgeOffset: statusTop + t.space.sm,
+        onRefresh: onRefresh,
+        child: page,
+      );
+    }
+    return page;
   }
 
   static double _measureText(
