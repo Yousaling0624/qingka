@@ -49,7 +49,7 @@ void main() {
     expect(find.text('跟随系统'), findsWidgets);
     expect(find.text('强调色'), findsOneWidget);
     expect(find.byTooltip('水鸭青'), findsOneWidget);
-    expect(find.text('关闭底栏模糊'), findsOneWidget);
+    expect(find.text('玻璃/模糊效果'), findsOneWidget);
 
     // Switch appearance mode; the selector keeps a single label per option.
     await tester.tap(find.text('深色'));

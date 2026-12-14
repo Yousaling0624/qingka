@@ -5,10 +5,12 @@ import 'package:go_router/go_router.dart';
 import '../../core/providers.dart';
 import '../../core/services/notification_health_service.dart';
 import '../../core/theme/app_motion.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
 import '../../core/utils/dates.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/floating_nav_bar.dart';
+import '../../core/widgets/progressive_blur_header.dart';
 import '../home/home_screen.dart';
 import '../log/log_screen.dart';
 import '../settings/settings_screen.dart';
@@ -107,9 +109,36 @@ class _AppShellState extends ConsumerState<AppShell>
       child: Scaffold(
         backgroundColor: Colors.transparent,
         extendBody: true,
-        body: _TabTransition(
-          index: _index,
-          child: IndexedStack(index: _index, children: pages),
+        extendBodyBehindAppBar: true,
+        body: Builder(
+          builder: (bodyContext) {
+            // The scaffold's extendBody MediaQuery already reserves the full
+            // floating navigation height; the extra gap makes the fade start
+            // just above the capsule instead of at its edge.
+            final bottomFadeHeight =
+                MediaQuery.paddingOf(bodyContext).bottom +
+                AppMetrics.pageBottomGap;
+            return Stack(
+              children: [
+                Positioned.fill(
+                  child: _TabTransition(
+                    index: _index,
+                    child: IndexedStack(index: _index, children: pages),
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: ProgressiveBlurHeader(
+                    height: bottomFadeHeight,
+                    reverse: true,
+                    scrimColor: context.tokens.background,
+                  ),
+                ),
+              ],
+            );
+          },
         ),
         bottomNavigationBar: FloatingNavBar(
           index: _index,

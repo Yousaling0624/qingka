@@ -1,16 +1,19 @@
-import 'dart:ui';
+import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 
 import '../theme/app_motion.dart';
 import '../theme/app_tokens.dart';
+import 'progressive_blur_header.dart';
 
-/// Root-tab page frame with an iOS-style large title.
+/// Root-tab page frame with a collapsing large title.
 ///
-/// The title sits 56dp below the status bar and scrolls away with the content.
-/// Once the page has scrolled past [_collapseOffset] a small centred title fades
-/// in on an 80% page-coloured blur strip, so long pages keep their context
-/// without ever bleeding content into the status bar.
+/// Content scrolls edge-to-edge behind a [ProgressiveBlurHeader]. A single
+/// title layer floats above the blur and interpolates from the 40sp large
+/// title to the 18sp bar title, so the expanded and collapsed states never
+/// render two titles at once. Subtitles fade out before the title reaches the
+/// bar and leave the layout at the halfway point.
 class AppPageScaffold extends StatefulWidget {
   const AppPageScaffold({
     super.key,
@@ -52,11 +55,13 @@ class AppPageScaffold extends StatefulWidget {
 }
 
 class _AppPageScaffoldState extends State<AppPageScaffold> {
-  static const double _collapseOffset = 40;
-
   ScrollController? _fallbackController;
+
+  /// Drives only the header overlay, so scrolling does not rebuild the whole
+  /// page or its sliver list.
+  final ValueNotifier<double> _scrollOffset = ValueNotifier<double>(0);
+
   ScrollController get _controller => widget.controller ?? _fallbackController!;
-  bool _collapsed = false;
 
   @override
   void initState() {
@@ -78,6 +83,10 @@ class _AppPageScaffoldState extends State<AppPageScaffold> {
       _fallbackController = ScrollController();
     }
     _controller.addListener(_onScroll);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _onScroll();
+    });
   }
 
   void _detach(ScrollController? controller) {
@@ -90,17 +99,18 @@ class _AppPageScaffoldState extends State<AppPageScaffold> {
   }
 
   void _onScroll() {
-    final collapsed = _controller.hasClients
-        ? _controller.offset > _collapseOffset
-        : false;
-    if (collapsed != _collapsed) {
-      setState(() => _collapsed = collapsed);
+    final value = _controller.hasClients
+        ? _controller.offset.clamp(0.0, double.infinity)
+        : 0.0;
+    if (value != _scrollOffset.value) {
+      _scrollOffset.value = value;
     }
   }
 
   @override
   void dispose() {
     _detach(widget.controller);
+    _scrollOffset.dispose();
     super.dispose();
   }
 
@@ -109,24 +119,83 @@ class _AppPageScaffoldState extends State<AppPageScaffold> {
     final media = MediaQuery.of(context);
     final t = context.tokens;
     final horizontal = widget.horizontalPadding ? t.space.page : 0.0;
-    final topInset = media.padding.top + AppMetrics.largeTitleTopInset;
-    // The shell uses `extendBody: true`, so MediaQuery already reserves the
-    // full floating navigation height (capsule + gap + safe area) as bottom
-    // padding. Adding the navigation metrics again here would leave a large
-    // dead zone under the last card.
+    final statusTop = media.padding.top;
     final bottomInset = media.padding.bottom + AppMetrics.pageBottomGap;
 
-    final content = <Widget>[
-      _LargeTitle(
-        title: widget.title,
-        titleSuffix: widget.titleSuffix,
-        subtitle: widget.subtitle,
-        subtitleSecondary: widget.subtitleSecondary,
-        actions: widget.actions,
-      ),
-      SizedBox(height: t.space.xl),
-      ...widget.children,
-    ];
+    // The large title is 40sp and collapses to an 18sp bar title. Both styles
+    // come from the theme so the typography follows the design tokens.
+    final expandedTitleStyle = t.text.pageTitle.copyWith(
+      fontSize: AppFontSizes.s40,
+    );
+    final collapsedTitleStyle = t.text.barTitle.copyWith(
+      fontSize: AppFontSizes.s18,
+    );
+
+    final hasActions = widget.actions.isNotEmpty;
+    final contentWidth = media.size.width - horizontal * 2;
+    final titleWidth = math.max(
+      0.0,
+      contentWidth -
+          (hasActions ? AppMetrics.headerActionSlotWidth + t.space.sm : 0.0),
+    );
+    final suffixWidth = widget.titleSuffix == null
+        ? 0.0
+        : AppFontSizes.s14 + t.space.sm;
+    final titleTextWidth = math.max(1.0, titleWidth - suffixWidth);
+
+    // Measure with the same styles, width and text scaler as the rendered
+    // title. This keeps the initial content position stable and lets the
+    // header position itself without a two-pass layout.
+    final expandedTitleHeight = _measureText(
+      context,
+      widget.title,
+      expandedTitleStyle,
+      titleTextWidth,
+      maxLines: 2,
+    );
+    final collapsedTitleHeight = _measureText(
+      context,
+      widget.title,
+      collapsedTitleStyle,
+      titleTextWidth,
+      maxLines: 2,
+    );
+    final subtitleHeight = widget.subtitle == null
+        ? 0.0
+        : _measureText(
+            context,
+            widget.subtitle!,
+            t.text.caption,
+            titleWidth,
+            maxLines: 1,
+          );
+    final secondarySubtitleHeight = widget.subtitleSecondary == null
+        ? 0.0
+        : _measureText(
+            context,
+            widget.subtitleSecondary!,
+            t.text.caption.copyWith(fontSize: AppFontSizes.s13),
+            titleWidth,
+            maxLines: 2,
+          );
+
+    final titleBlockHeight =
+        expandedTitleHeight +
+        (widget.subtitle == null ? 0.0 : t.space.xxs + subtitleHeight) +
+        (widget.subtitleSecondary == null
+            ? 0.0
+            : t.space.xxxs + secondarySubtitleHeight);
+
+    final expandedTitleTop = statusTop + AppMetrics.largeTitleTopInset;
+    final contentTopInset = expandedTitleTop + titleBlockHeight + t.space.xl;
+    final collapseDistance = math.max(
+      1.0,
+      contentTopInset - (statusTop + AppMetrics.collapsedBarHeight),
+    );
+    final collapsedTitleTop =
+        statusTop + (AppMetrics.collapsedBarHeight - collapsedTitleHeight) / 2;
+    final headerHeight =
+        statusTop + AppMetrics.collapsedBarHeight + AppMetrics.headerBlurFade;
 
     Widget scrollView = CustomScrollView(
       controller: _controller,
@@ -135,11 +204,16 @@ class _AppPageScaffoldState extends State<AppPageScaffold> {
         SliverPadding(
           padding: EdgeInsets.fromLTRB(
             horizontal,
-            topInset,
+            contentTopInset,
             horizontal,
             bottomInset,
           ),
-          sliver: SliverList(delegate: SliverChildListDelegate(content)),
+          sliver: SliverList(
+            delegate: SliverChildListDelegate(
+              widget.children,
+              addRepaintBoundaries: true,
+            ),
+          ),
         ),
       ],
     );
@@ -162,25 +236,68 @@ class _AppPageScaffoldState extends State<AppPageScaffold> {
           top: 0,
           left: 0,
           right: 0,
-          child: _CollapsedTitleBar(
-            title: widget.title,
-            actions: widget.actions,
-            visible: _collapsed,
-            topInset: media.padding.top,
+          child: ProgressiveBlurHeader(
+            height: headerHeight,
+            scrimColor: t.background,
           ),
+        ),
+        _PageHeader(
+          title: widget.title,
+          titleSuffix: widget.titleSuffix,
+          subtitle: widget.subtitle,
+          subtitleSecondary: widget.subtitleSecondary,
+          actions: widget.actions,
+          offset: _scrollOffset,
+          collapseDistance: collapseDistance,
+          statusTop: statusTop,
+          expandedTitleTop: expandedTitleTop,
+          collapsedTitleTop: collapsedTitleTop,
+          titleBlockHeight: titleBlockHeight,
+          expandedTitleStyle: expandedTitleStyle,
+          collapsedTitleStyle: collapsedTitleStyle,
+          titleWidth: titleWidth,
+          horizontal: horizontal,
         ),
       ],
     );
   }
+
+  static double _measureText(
+    BuildContext context,
+    String text,
+    TextStyle style,
+    double maxWidth, {
+    required int maxLines,
+  }) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: maxLines,
+      ellipsis: '…',
+    )..layout(maxWidth: math.max(1.0, maxWidth));
+    return painter.height;
+  }
 }
 
-class _LargeTitle extends StatelessWidget {
-  const _LargeTitle({
+/// Single title/action layer painted above the progressive blur.
+class _PageHeader extends StatelessWidget {
+  const _PageHeader({
     required this.title,
     required this.titleSuffix,
     required this.subtitle,
     required this.subtitleSecondary,
     required this.actions,
+    required this.offset,
+    required this.collapseDistance,
+    required this.statusTop,
+    required this.expandedTitleTop,
+    required this.collapsedTitleTop,
+    required this.titleBlockHeight,
+    required this.expandedTitleStyle,
+    required this.collapsedTitleStyle,
+    required this.titleWidth,
+    required this.horizontal,
   });
 
   final String title;
@@ -188,157 +305,132 @@ class _LargeTitle extends StatelessWidget {
   final String? subtitle;
   final String? subtitleSecondary;
   final List<Widget> actions;
+  final ValueNotifier<double> offset;
+  final double collapseDistance;
+  final double statusTop;
+  final double expandedTitleTop;
+  final double collapsedTitleTop;
+  final double titleBlockHeight;
+  final TextStyle expandedTitleStyle;
+  final TextStyle collapsedTitleStyle;
+  final double titleWidth;
+  final double horizontal;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Semantics(
-                header: true,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+    return ValueListenableBuilder<double>(
+      valueListenable: offset,
+      builder: (context, scrollOffset, _) {
+        final progress = (scrollOffset / collapseDistance).clamp(0.0, 1.0);
+        final subtitleOpacity = (1 - progress * 2).clamp(0.0, 1.0);
+        final titleTop = lerpDouble(
+          expandedTitleTop,
+          collapsedTitleTop,
+          progress,
+        )!;
+        // The actions ride from the bottom-right of the expanded title block
+        // to the vertical centre of the collapsed bar.
+        final actionBoxTop = lerpDouble(
+          expandedTitleTop + titleBlockHeight - AppMetrics.collapsedBarHeight,
+          statusTop,
+          progress,
+        )!;
+        final actionAlignment = Alignment(1, lerpDouble(1, 0, progress)!);
+
+        return Stack(
+          children: [
+            Positioned(
+              left: horizontal,
+              top: titleTop,
+              width: titleWidth,
+              child: IgnorePointer(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Flexible(
-                      child: Text(
-                        title,
-                        key: const Key('page-large-title'),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.text.pageTitle,
-                      ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            title,
+                            key: const Key('page-large-title'),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle.lerp(
+                              expandedTitleStyle,
+                              collapsedTitleStyle,
+                              progress,
+                            ),
+                          ),
+                        ),
+                        if (titleSuffix != null) ...[
+                          SizedBox(width: t.space.sm),
+                          Padding(
+                            padding: EdgeInsets.only(
+                              bottom: t.space.xs * (1 - progress),
+                            ),
+                            child: titleSuffix!,
+                          ),
+                        ],
+                      ],
                     ),
-                    if (titleSuffix != null) ...[
-                      SizedBox(width: t.space.sm),
-                      Padding(
-                        padding: EdgeInsets.only(bottom: t.space.xs),
-                        child: titleSuffix,
+                    if (subtitle != null && progress < 0.5) ...[
+                      SizedBox(height: t.space.xxs),
+                      Opacity(
+                        opacity: subtitleOpacity,
+                        child: Text(
+                          subtitle!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.text.caption,
+                        ),
+                      ),
+                    ],
+                    if (subtitleSecondary != null && progress < 0.5) ...[
+                      SizedBox(height: t.space.xxxs),
+                      Opacity(
+                        opacity: subtitleOpacity,
+                        child: Text(
+                          subtitleSecondary!,
+                          key: const Key('page-secondary-subtitle'),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.text.caption.copyWith(
+                            fontSize: AppFontSizes.s13,
+                          ),
+                        ),
                       ),
                     ],
                   ],
                 ),
               ),
-              if (subtitle != null) ...[
-                SizedBox(height: t.space.xxs),
-                Text(
-                  subtitle!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.text.caption,
-                ),
-              ],
-              if (subtitleSecondary != null) ...[
-                SizedBox(height: t.space.xxxs),
-                Text(
-                  subtitleSecondary!,
-                  key: const Key('page-secondary-subtitle'),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.text.caption.copyWith(fontSize: AppFontSizes.s13),
-                ),
-              ],
-            ],
-          ),
-        ),
-        if (actions.isNotEmpty)
-          Padding(
-            padding: EdgeInsets.only(left: t.space.sm),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final action in actions)
-                  Padding(
-                    padding: EdgeInsets.only(left: t.space.xxs),
-                    child: action,
-                  ),
-              ],
             ),
-          ),
-      ],
-    );
-  }
-}
-
-class _CollapsedTitleBar extends StatelessWidget {
-  const _CollapsedTitleBar({
-    required this.title,
-    required this.actions,
-    required this.visible,
-    required this.topInset,
-  });
-
-  final String title;
-  final List<Widget> actions;
-  final bool visible;
-  final double topInset;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final reduce = AppMotion.reduce(context);
-    return IgnorePointer(
-      ignoring: !visible,
-      child: AnimatedOpacity(
-        key: const Key('page-collapsed-bar'),
-        opacity: visible ? 1 : 0,
-        duration: AppMotion.duration(context, AppMotion.chip),
-        curve: AppMotion.easeOut,
-        child: ClipRect(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(
-              sigmaX: reduce ? 0 : 20,
-              sigmaY: reduce ? 0 : 20,
-            ),
-            child: Container(
-              height: topInset + AppMetrics.collapsedBarHeight,
-              padding: EdgeInsets.only(top: topInset),
-              decoration: BoxDecoration(
-                color: t.background.withValues(alpha: 0.80),
-              ),
-              child: Stack(
-                children: [
-                  Center(
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: actions.isEmpty
-                            ? t.space.lg
-                            : t.space.page + t.space.xxl + t.space.sm,
-                      ),
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.text.barTitle,
-                      ),
+            if (actions.isNotEmpty)
+              Positioned(
+                left: 0,
+                right: horizontal,
+                top: actionBoxTop,
+                child: SizedBox(
+                  height: AppMetrics.collapsedBarHeight,
+                  child: Align(
+                    alignment: actionAlignment,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final action in actions)
+                          Padding(
+                            padding: EdgeInsets.only(left: t.space.xxs),
+                            child: action,
+                          ),
+                      ],
                     ),
                   ),
-                  if (actions.isNotEmpty)
-                    Positioned(
-                      top: 0,
-                      bottom: 0,
-                      right: t.space.sm,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          for (final action in actions)
-                            Padding(
-                              padding: EdgeInsets.only(left: t.space.xxs),
-                              child: action,
-                            ),
-                        ],
-                      ),
-                    ),
-                ],
+                ),
               ),
-            ),
-          ),
-        ),
-      ),
+          ],
+        );
+      },
     );
   }
 }

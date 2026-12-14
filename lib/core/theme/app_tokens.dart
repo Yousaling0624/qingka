@@ -718,8 +718,21 @@ abstract final class AppMetrics {
   /// Distance from the status bar to the top of the large page title.
   static const double largeTitleTopInset = 56;
 
-  /// Height of the small centred title shown once the large title scrolls away.
+  /// Height of the collapsed title bar shown once the large title scrolls away.
   static const double collapsedBarHeight = 44;
+
+  /// Progressive header blur used by the four root tabs.
+  ///
+  /// The blur is strongest at the very top and fades to zero across the
+  /// header; [headerBlurFade] is the clear transition band below the collapsed
+  /// bar. The scrim keeps status bar icons legible over blurred content.
+  static const double headerBlurSigma = 20;
+  static const double headerScrimOpacity = 0.8;
+  static const double headerBlurFade = 24;
+
+  /// Width reserved for the trailing header actions when measuring the large
+  /// title, so the title never runs underneath the "第 N 天" tag or icon button.
+  static const double headerActionSlotWidth = 96;
 
   /// Compact top bar used by pushed detail pages: back target plus centred
   /// title. It is deliberately shorter than a root page's large title.

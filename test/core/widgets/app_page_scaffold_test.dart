@@ -4,15 +4,30 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qingka/core/theme/app_theme.dart';
 import 'package:qingka/core/widgets/app_page_scaffold.dart';
 import 'package:qingka/core/widgets/app_tag.dart';
+import 'package:qingka/core/widgets/progressive_blur_header.dart';
 
-Widget _host({bool withActions = false}) {
+Widget _host({
+  bool withActions = false,
+  ScrollController? controller,
+  String title = '趋势',
+  String? subtitle = '近 7 天',
+  String? subtitleSecondary,
+}) {
   return MaterialApp(
     theme: AppTheme.light(),
     home: AppPageScaffold(
-      title: '趋势',
-      subtitle: '近 7 天',
+      controller: controller,
+      title: title,
+      subtitle: subtitle,
+      subtitleSecondary: subtitleSecondary,
       actions: withActions
-          ? [IconButton(onPressed: () {}, icon: const Icon(Icons.tune_rounded))]
+          ? [
+              const AppTag(
+                key: Key('header-tag'),
+                label: '第 2 天',
+                icon: Icons.eco_rounded,
+              ),
+            ]
           : const [],
       children: [
         for (var i = 0; i < 6; i++)
@@ -26,36 +41,94 @@ Widget _host({bool withActions = false}) {
 }
 
 void main() {
-  testWidgets('renders the large title and subtitle', (tester) async {
+  testWidgets('renders the large title, subtitle and blur header', (
+    tester,
+  ) async {
     await tester.pumpWidget(_host());
 
     final large = tester.widget<Text>(
       find.byKey(const Key('page-large-title')),
     );
     expect(large.data, '趋势');
-    expect(large.style?.fontSize, 34);
+    expect(large.style?.fontSize, 40);
     expect(find.text('近 7 天'), findsOneWidget);
+
+    final header = tester.widget<ProgressiveBlurHeader>(
+      find.byType(ProgressiveBlurHeader),
+    );
+    expect(header.height, 68);
+    expect(header.reverse, isFalse);
+    expect(find.byKey(const Key('progressive-blur-mask')), findsOneWidget);
+    expect(find.byKey(const Key('progressive-blur-scrim')), findsOneWidget);
   });
 
-  testWidgets('collapsed bar fades in after scrolling', (tester) async {
-    await tester.pumpWidget(_host());
+  testWidgets('collapses one title and removes subtitles halfway', (
+    tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
 
-    AnimatedOpacity bar() =>
-        tester.widget(find.byKey(const Key('page-collapsed-bar')));
-    expect(bar().opacity, 0);
+    await tester.pumpWidget(_host(withActions: true, controller: controller));
 
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -240));
-    await tester.pumpAndSettle();
+    Text title() =>
+        tester.widget<Text>(find.byKey(const Key('page-large-title')));
 
-    expect(bar().opacity, 1);
-    final collapsed = tester.widget<Text>(find.text('趋势'));
-    expect(collapsed.style?.fontSize, 17);
+    expect(title().style?.fontSize, 40);
+    expect(find.byKey(const Key('header-tag')), findsOneWidget);
+    expect(find.text('近 7 天'), findsOneWidget);
+
+    // 40% of the way through the collapse: the subtitle is still laid out but
+    // fading, the title is smaller and there is still only one tag instance.
+    controller.jumpTo(40);
+    await tester.pump();
+    expect(title().style!.fontSize, lessThan(40));
+    expect(title().style!.fontSize, greaterThan(18));
+    expect(find.byKey(const Key('header-tag')), findsOneWidget);
+    expect(find.text('近 7 天'), findsOneWidget);
+
+    // Halfway through the collapse the subtitle leaves the layout entirely.
+    controller.jumpTo(60);
+    await tester.pump();
+    expect(find.text('近 7 天'), findsNothing);
+    expect(find.byKey(const Key('header-tag')), findsOneWidget);
+
+    // Fully collapsed: 18sp bar title, one tag, no second title layer.
+    controller.jumpTo(240);
+    await tester.pump();
+    expect(title().style?.fontSize, 18);
+    expect(find.byKey(const Key('header-tag')), findsOneWidget);
+    expect(find.text('近 7 天'), findsNothing);
+    expect(find.byKey(const Key('page-collapsed-bar')), findsNothing);
   });
 
-  testWidgets('actions appear beside the title', (tester) async {
+  testWidgets('mid-scroll title and tag never overlap', (tester) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(_host(withActions: true, controller: controller));
+
+    for (final offset in [0.0, 30.0, 60.0, 90.0, 140.0]) {
+      controller.jumpTo(offset);
+      await tester.pump();
+      final titleRect = tester.getRect(
+        find.byKey(const Key('page-large-title')),
+      );
+      final tagRect = tester.getRect(find.byKey(const Key('header-tag')));
+      expect(
+        titleRect.overlaps(tagRect),
+        isFalse,
+        reason: 'title and tag overlap at offset $offset',
+      );
+      expect(find.byKey(const Key('page-large-title')), findsOneWidget);
+      expect(find.byKey(const Key('header-tag')), findsOneWidget);
+    }
+  });
+
+  testWidgets('actions are rendered exactly once', (tester) async {
     await tester.pumpWidget(_host(withActions: true));
 
-    expect(find.byIcon(Icons.tune_rounded), findsNWidgets(2));
+    expect(find.byKey(const Key('header-tag')), findsOneWidget);
+    expect(find.text('第 2 天'), findsOneWidget);
   });
 
   testWidgets('renders an optional title suffix and second subtitle line', (
@@ -136,5 +209,28 @@ void main() {
       find.byKey(const Key('page-secondary-subtitle')),
     );
     expect(tip.didExceedMaxLines, isFalse);
+  });
+
+  testWidgets('content starts below the title and scrolls under the header', (
+    tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(_host(controller: controller));
+
+    final titleBottom = tester
+        .getRect(find.byKey(const Key('page-large-title')))
+        .bottom;
+    final firstBlockTop = tester.getRect(find.text('区块 0')).top;
+    expect(firstBlockTop, greaterThan(titleBottom));
+
+    controller.jumpTo(40);
+    await tester.pump();
+    expect(
+      tester.getRect(find.text('区块 0')).top,
+      closeTo(firstBlockTop - 40, 0.5),
+    );
+    expect(find.byType(ProgressiveBlurHeader), findsOneWidget);
   });
 }
