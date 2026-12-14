@@ -112,6 +112,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       ref.invalidate(settingsProvider);
       ref.invalidate(foodsProvider);
       ref.invalidate(weightLogsProvider);
+      ref.invalidate(goalMilestonesProvider);
       ref.invalidate(todayEntriesProvider);
       ref.invalidate(todayHealthProvider);
       ref.invalidate(sevenDayAverageProvider);

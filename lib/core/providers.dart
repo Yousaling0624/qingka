@@ -19,15 +19,19 @@ import 'services/describe_log_service.dart';
 import 'services/food_library_service.dart';
 import 'services/health_service.dart';
 import 'services/home_widget_service.dart';
+import 'services/milestone_service.dart';
 import 'services/notification_health_service.dart';
 import 'services/photo_crop_service.dart';
 import 'services/recommendation_engine.dart';
 import 'services/reminder_service.dart';
 import 'services/trend_advice_service.dart';
+import 'services/weight_log_service.dart';
 import 'theme/ui_preferences.dart';
 import 'utils/dates.dart';
 import 'utils/food_history.dart';
+import 'utils/milestones.dart';
 import 'utils/nutrition.dart';
+import 'utils/streak.dart';
 
 final uiPreferencesStoreProvider = Provider<UiPreferencesStore>((ref) {
   // main.dart overrides this with a SharedPreferences-backed store.
@@ -89,6 +93,14 @@ final seedProvider = FutureProvider<void>((ref) async {
 
   final profile = await db.getProfile();
   if (profile == null) return;
+  // Backfill milestone records for installs that already have weight history.
+  final existingWeights = await db.getWeightLogs();
+  if (existingWeights.isNotEmpty) {
+    await MilestoneService(db).syncWeightMilestones(
+      goalWeightKg: profile.goalWeightKg,
+      logs: existingWeights,
+    );
+  }
   // Repair targets produced by the old macro split. Manual targets are
   // normally left untouched, but a saved row whose protein/fat exactly match
   // the legacy 1.6/0.8 g/kg formula came from the auto-calculator before the
@@ -656,6 +668,51 @@ final recommendationsProvider = FutureProvider<RecommendationResult>((
 final weightLogsProvider = StreamProvider<List<WeightLog>>((ref) {
   final db = ref.watch(databaseProvider);
   return db.watchWeightLogs();
+});
+
+final weightLogServiceProvider = Provider<WeightLogService>((ref) {
+  return WeightLogService(ref.watch(databaseProvider));
+});
+
+final milestoneServiceProvider = Provider<MilestoneService>((ref) {
+  return MilestoneService(ref.watch(databaseProvider));
+});
+
+final goalMilestonesProvider = StreamProvider<List<GoalMilestone>>((ref) {
+  final db = ref.watch(databaseProvider);
+  return db.watchGoalMilestones();
+});
+
+final allMealEntriesProvider = StreamProvider<List<MealEntry>>((ref) {
+  final db = ref.watch(databaseProvider);
+  return db.watchAllMealEntries();
+});
+
+/// Goal progress and unlocked weight milestones for the trends page.
+final weightGoalProgressProvider = Provider<WeightGoalProgress>((ref) {
+  final profile = ref.watch(profileProvider).value;
+  final logs = ref.watch(weightLogsProvider).value ?? const <WeightLog>[];
+  final stored =
+      ref.watch(goalMilestonesProvider).value ?? const <GoalMilestone>[];
+  return buildWeightGoalProgress(
+    logs: logs,
+    goalWeightKg: profile?.goalWeightKg,
+    fallbackWeightKg: profile?.weightKg,
+    stored: stored,
+  );
+});
+
+/// Consecutive days with at least one meal entry or weight log.
+final logStreakProvider = Provider<LogStreak>((ref) {
+  final entries =
+      ref.watch(allMealEntriesProvider).value ?? const <MealEntry>[];
+  final weights = ref.watch(weightLogsProvider).value ?? const <WeightLog>[];
+  return computeLogStreak(
+    times: [
+      for (final entry in entries) entry.eatenAt,
+      for (final weight in weights) weight.loggedAt,
+    ],
+  );
 });
 
 final backupServiceProvider = Provider<BackupService>((ref) {

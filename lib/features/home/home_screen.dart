@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:uuid/uuid.dart';
 
 import '../../core/db/app_database.dart';
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/dates.dart';
+import '../../core/utils/milestones.dart';
 import '../../core/utils/nutrition.dart';
 import '../../core/widgets/animated_number.dart';
 import '../../core/widgets/app_card.dart';
@@ -45,6 +45,7 @@ class HomeScreen extends ConsumerWidget {
     final summaries =
         ref.watch(daySummariesProvider).value ?? const <DaySummary>[];
     final dailyCopy = ref.watch(dailyCopyProvider);
+    final streak = ref.watch(logStreakProvider);
 
     if (profile == null || budget == null) {
       return const Center(child: CircularProgressIndicator(strokeWidth: 2.4));
@@ -70,23 +71,33 @@ class HomeScreen extends ConsumerWidget {
         showAppSnack(context, '体重请在 20–300 kg 之间', error: true);
         return;
       }
-      final db = ref.read(databaseProvider);
       try {
-        await db.addWeightLog(
-          WeightLogsCompanion.insert(
-            id: const Uuid().v4(),
-            weightKg: value,
-            loggedAt: DateTime.now(),
-          ),
-        );
-        await db.updateProfileWeight(value);
+        final newlyAchieved = await ref
+            .read(weightLogServiceProvider)
+            .logWeight(weightKg: value, profile: profile);
+        if (!context.mounted) return;
+        if (newlyAchieved.isNotEmpty) {
+          final milestone = ([
+            ...newlyAchieved,
+          ]..sort((a, b) => a.percent.compareTo(b.percent))).last;
+          final startWeight = weights.isNotEmpty
+              ? weights.first.weightKg
+              : value;
+          showAppSnack(
+            context,
+            formatWeightMilestoneCelebration(
+              percent: milestone.percent,
+              achievedWeightKg: milestone.achievedWeightKg,
+              startWeightKg: startWeight,
+            ),
+          );
+          return;
+        }
+        showAppSnack(context, '体重已记录 · ${value.toStringAsFixed(1)} kg');
       } catch (e) {
         if (!context.mounted) return;
         showAppSnack(context, '记录失败：$e', error: true);
-        return;
       }
-      if (!context.mounted) return;
-      showAppSnack(context, '体重已记录 · ${value.toStringAsFixed(1)} kg');
     }
 
     return AppPageScaffold(
@@ -102,10 +113,14 @@ class HomeScreen extends ConsumerWidget {
       subtitleSecondary: dailyCopy.tip,
       actions: [
         AppTag(
-          label: '第 ${dayCount < 1 ? 1 : dayCount} 天',
+          label: streak.current > 1
+              ? '连续 ${streak.current} 天'
+              : '第 ${dayCount < 1 ? 1 : dayCount} 天',
           foreground: t.accentStrong,
           background: t.accentSoft,
-          icon: Icons.eco_rounded,
+          icon: streak.current > 1
+              ? Icons.local_fire_department_rounded
+              : Icons.eco_rounded,
         ),
       ],
       onRefresh: () async {

@@ -6,7 +6,9 @@ import 'package:qingka/core/models/models.dart';
 import 'package:qingka/core/providers.dart';
 import 'package:qingka/core/theme/app_theme.dart';
 import 'package:qingka/core/utils/dates.dart';
+import 'package:qingka/core/utils/milestones.dart';
 import 'package:qingka/core/utils/nutrition.dart';
+import 'package:qingka/core/utils/streak.dart';
 import 'package:qingka/features/trends/trends_screen.dart';
 
 import '../../support/fixtures.dart';
@@ -54,6 +56,12 @@ void main() {
           profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
           daySummariesProvider.overrideWith((ref) async => summaries),
           weightLogsProvider.overrideWith((ref) => Stream.value(weights)),
+          weightGoalProgressProvider.overrideWithValue(
+            const WeightGoalProgress(),
+          ),
+          logStreakProvider.overrideWithValue(
+            const LogStreak(current: 0, longest: 0, todayLogged: false),
+          ),
           plannedDeficitProvider.overrideWithValue(500),
           macroTargetsProvider.overrideWith(
             (ref) => const MacroTargets(
@@ -135,6 +143,12 @@ void main() {
           weightLogsProvider.overrideWith(
             (ref) => Stream.value(const <WeightLog>[]),
           ),
+          weightGoalProgressProvider.overrideWithValue(
+            const WeightGoalProgress(),
+          ),
+          logStreakProvider.overrideWithValue(
+            const LogStreak(current: 0, longest: 0, todayLogged: false),
+          ),
           plannedDeficitProvider.overrideWithValue(0),
           macroTargetsProvider.overrideWith(
             (ref) => const MacroTargets(
@@ -195,6 +209,12 @@ void main() {
           daySummariesProvider.overrideWith((ref) async => summaries),
           weightLogsProvider.overrideWith(
             (ref) => Stream.value(const <WeightLog>[]),
+          ),
+          weightGoalProgressProvider.overrideWithValue(
+            const WeightGoalProgress(),
+          ),
+          logStreakProvider.overrideWithValue(
+            const LogStreak(current: 0, longest: 0, todayLogged: false),
           ),
           plannedDeficitProvider.overrideWithValue(500),
           macroTargetsProvider.overrideWith(
@@ -260,6 +280,12 @@ void main() {
             (ref) async => const <DaySummary>[],
           ),
           weightLogsProvider.overrideWith((ref) => Stream.value(weights)),
+          weightGoalProgressProvider.overrideWithValue(
+            const WeightGoalProgress(),
+          ),
+          logStreakProvider.overrideWithValue(
+            const LogStreak(current: 0, longest: 0, todayLogged: false),
+          ),
           plannedDeficitProvider.overrideWithValue(500),
           macroTargetsProvider.overrideWith(
             (ref) => const MacroTargets(
@@ -316,6 +342,12 @@ void main() {
             (ref) async => const <DaySummary>[],
           ),
           weightLogsProvider.overrideWith((ref) => Stream.value(weights)),
+          weightGoalProgressProvider.overrideWithValue(
+            const WeightGoalProgress(),
+          ),
+          logStreakProvider.overrideWithValue(
+            const LogStreak(current: 0, longest: 0, todayLogged: false),
+          ),
           plannedDeficitProvider.overrideWithValue(500),
           macroTargetsProvider.overrideWith(
             (ref) => const MacroTargets(
@@ -370,6 +402,12 @@ void main() {
             (ref) async => const <DaySummary>[],
           ),
           weightLogsProvider.overrideWith((ref) => Stream.value(weights)),
+          weightGoalProgressProvider.overrideWithValue(
+            const WeightGoalProgress(),
+          ),
+          logStreakProvider.overrideWithValue(
+            const LogStreak(current: 0, longest: 0, todayLogged: false),
+          ),
           plannedDeficitProvider.overrideWithValue(500),
           macroTargetsProvider.overrideWith(
             (ref) => const MacroTargets(
@@ -442,6 +480,12 @@ void main() {
           profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
           daySummariesProvider.overrideWith((ref) async => summaries),
           weightLogsProvider.overrideWith((ref) => Stream.value(weights)),
+          weightGoalProgressProvider.overrideWithValue(
+            const WeightGoalProgress(),
+          ),
+          logStreakProvider.overrideWithValue(
+            const LogStreak(current: 0, longest: 0, todayLogged: false),
+          ),
           plannedDeficitProvider.overrideWithValue(500),
           macroTargetsProvider.overrideWith(
             (ref) => const MacroTargets(
@@ -485,6 +529,174 @@ void main() {
 
     expect(find.textContaining('月报 ·'), findsOneWidget);
     expect(find.textContaining('本月还只记录了 1 天'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('milestone card shows achieved nodes and streak summary', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 3600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final day = startOfDay(DateTime.now());
+    final weights = [
+      WeightLog(
+        id: 'w0',
+        weightKg: 80,
+        loggedAt: DateTime(day.year, day.month, day.day - 4),
+        note: '',
+        createdAt: day,
+      ),
+      WeightLog(
+        id: 'w1',
+        weightKg: 77,
+        loggedAt: DateTime(day.year, day.month, day.day - 2),
+        note: '',
+        createdAt: day,
+      ),
+      WeightLog(
+        id: 'w2',
+        weightKg: 75,
+        loggedAt: day,
+        note: '',
+        createdAt: day,
+      ),
+    ];
+    final progress = buildWeightGoalProgress(
+      logs: weights,
+      goalWeightKg: 70,
+      now: DateTime(day.year, day.month, day.day, 23),
+    );
+    final activeDays = {
+      day,
+      DateTime(day.year, day.month, day.day - 1),
+      DateTime(day.year, day.month, day.day - 2),
+      DateTime(day.year, day.month, day.day - 6),
+    };
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          daySummariesProvider.overrideWith(
+            (ref) async => const <DaySummary>[],
+          ),
+          weightLogsProvider.overrideWith((ref) => Stream.value(weights)),
+          weightGoalProgressProvider.overrideWithValue(progress),
+          logStreakProvider.overrideWithValue(
+            LogStreak(
+              current: 3,
+              longest: 4,
+              todayLogged: true,
+              activeDays: activeDays,
+            ),
+          ),
+          plannedDeficitProvider.overrideWithValue(500),
+          settingsProvider.overrideWith(
+            (ref) => Stream.value(const <String, String>{}),
+          ),
+          aiConfigProvider.overrideWith((ref) async => AiConfig.defaults),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const Scaffold(body: TrendsScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('目标进度'), findsOneWidget);
+    expect(find.text('50%'), findsNWidgets(2)); // header + node label
+    expect(find.text('距目标还差 5.0 kg · 已解锁 2/4 个节点'), findsOneWidget);
+    expect(find.text('25%'), findsOneWidget);
+    expect(find.text('75%'), findsOneWidget);
+    expect(find.text('目标'), findsOneWidget);
+    expect(find.text(formatShortDate(day)), findsWidgets);
+
+    expect(find.text('连续记录'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+    expect(find.text('天'), findsOneWidget);
+    expect(find.text('最长连续 4 天 · 记录饮食或体重都算一天'), findsOneWidget);
+    expect(find.text('今'), findsOneWidget);
+    expect(find.byIcon(Icons.check_rounded), findsNWidgets(6));
+  });
+
+  testWidgets('milestone cards fit a 360x640 dark screen at 1.5x text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final day = startOfDay(DateTime.now());
+    final weights = [
+      WeightLog(
+        id: 'w0',
+        weightKg: 80,
+        loggedAt: DateTime(day.year, day.month, day.day - 2),
+        note: '',
+        createdAt: day,
+      ),
+      WeightLog(
+        id: 'w1',
+        weightKg: 72.4,
+        loggedAt: day,
+        note: '',
+        createdAt: day,
+      ),
+    ];
+    final progress = buildWeightGoalProgress(
+      logs: weights,
+      goalWeightKg: 70,
+      now: DateTime(day.year, day.month, day.day, 23),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          daySummariesProvider.overrideWith(
+            (ref) async => const <DaySummary>[],
+          ),
+          weightLogsProvider.overrideWith((ref) => Stream.value(weights)),
+          weightGoalProgressProvider.overrideWithValue(progress),
+          logStreakProvider.overrideWithValue(
+            LogStreak(
+              current: 12,
+              longest: 30,
+              todayLogged: true,
+              activeDays: {day},
+            ),
+          ),
+          plannedDeficitProvider.overrideWithValue(500),
+          settingsProvider.overrideWith(
+            (ref) => Stream.value(const <String, String>{}),
+          ),
+          aiConfigProvider.overrideWith((ref) async => AiConfig.defaults),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark(),
+          home: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(1.5)),
+              child: const Scaffold(body: TrendsScreen()),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(find.text('目标进度'), 200);
+    await tester.pumpAndSettle();
+    expect(find.text('目标进度'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('连续记录'), 200);
+    await tester.pumpAndSettle();
+    expect(find.text('连续记录'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

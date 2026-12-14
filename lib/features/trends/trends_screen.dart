@@ -4,7 +4,6 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:uuid/uuid.dart';
 
 import '../../core/db/app_database.dart';
 import '../../core/models/models.dart';
@@ -13,7 +12,9 @@ import '../../core/providers.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/dates.dart';
+import '../../core/utils/milestones.dart';
 import '../../core/utils/nutrition.dart';
+import '../../core/utils/streak.dart';
 import '../../core/utils/weight_prediction.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_page_scaffold.dart';
@@ -23,6 +24,7 @@ import '../../core/widgets/common.dart';
 import '../../core/widgets/weight_dialog.dart';
 
 part 'widgets/deficit_trend_card.dart';
+part 'widgets/milestone_widgets.dart';
 part 'widgets/period_report_card.dart';
 part 'widgets/trends_widgets.dart';
 part 'widgets/weight_trend_card.dart';
@@ -46,6 +48,8 @@ class _TrendsScreenState extends ConsumerState<TrendsScreen> {
     final summariesAsync = ref.watch(daySummariesProvider);
     final weightAsync = ref.watch(weightLogsProvider);
     final plannedDeficit = ref.watch(plannedDeficitProvider);
+    final progress = ref.watch(weightGoalProgressProvider);
+    final streak = ref.watch(logStreakProvider);
     final summaries = summariesAsync.value ?? const <DaySummary>[];
     final weights = weightAsync.value ?? const <WeightLog>[];
 
@@ -102,6 +106,10 @@ class _TrendsScreenState extends ConsumerState<TrendsScreen> {
           onAddWeight: () => _addWeight(context, profile, weights),
         ),
         SizedBox(height: t.space.gap),
+        _GoalMilestoneCard(progress: progress),
+        SizedBox(height: t.space.gap),
+        _StreakCard(streak: streak, now: DateTime.now()),
+        SizedBox(height: t.space.gap),
         _DeficitTrendCard(
           summaries: selectedSummaries,
           averageDeficit: avgDeficit,
@@ -137,24 +145,30 @@ class _TrendsScreenState extends ConsumerState<TrendsScreen> {
       showAppSnack(context, '体重请在 20–300 kg 之间', error: true);
       return;
     }
-    final db = ref.read(databaseProvider);
     try {
-      await db.addWeightLog(
-        WeightLogsCompanion.insert(
-          id: const Uuid().v4(),
-          weightKg: value,
-          loggedAt: DateTime.now(),
-        ),
-      );
-      if (profile != null) {
-        await db.updateProfileWeight(value);
+      final newlyAchieved = await ref
+          .read(weightLogServiceProvider)
+          .logWeight(weightKg: value, profile: profile);
+      if (!context.mounted) return;
+      if (newlyAchieved.isNotEmpty) {
+        final milestone = ([
+          ...newlyAchieved,
+        ]..sort((a, b) => a.percent.compareTo(b.percent))).last;
+        final startWeight = weights.isNotEmpty ? weights.first.weightKg : value;
+        showAppSnack(
+          context,
+          formatWeightMilestoneCelebration(
+            percent: milestone.percent,
+            achievedWeightKg: milestone.achievedWeightKg,
+            startWeightKg: startWeight,
+          ),
+        );
+        return;
       }
+      showAppSnack(context, '体重已记录 · ${value.toStringAsFixed(1)} kg');
     } catch (e) {
       if (!context.mounted) return;
       showAppSnack(context, '记录失败：$e', error: true);
-      return;
     }
-    if (!context.mounted) return;
-    showAppSnack(context, '体重已记录 · ${value.toStringAsFixed(1)} kg');
   }
 }

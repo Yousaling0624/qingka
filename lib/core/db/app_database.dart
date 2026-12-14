@@ -22,6 +22,7 @@ part 'app_database.g.dart';
     HealthSamples,
     AppSettings,
     FastingSessions,
+    GoalMilestones,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -31,7 +32,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.e);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -46,7 +47,11 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(mealEntries, mealEntries.unitGrams);
         await m.addColumn(mealEntries, mealEntries.unitAmount);
       }
-      if (from > 2) {
+      if (from < 3) {
+        // v3 records goal-progress milestone achievements.
+        await m.createTable(goalMilestones);
+      }
+      if (from > 3) {
         // 抛错比静默使用缺少列的旧库更安全。
         throw UnsupportedError('缺少数据库迁移：v$from -> v$to');
       }
@@ -343,6 +348,12 @@ class AppDatabase extends _$AppDatabase {
   Future<void> addMealEntry(MealEntriesCompanion entry) =>
       into(mealEntries).insert(entry);
 
+  /// Every meal entry, oldest first. Used by streak calculations that need
+  /// more history than the 30-day trend window.
+  Stream<List<MealEntry>> watchAllMealEntries() => (select(
+    mealEntries,
+  )..orderBy([(e) => OrderingTerm.asc(e.eatenAt)])).watch();
+
   Future<void> addMealEntries(Iterable<MealEntriesCompanion> entries) async {
     final rows = entries.toList();
     if (rows.isEmpty) return;
@@ -388,6 +399,35 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> deleteWeightLog(String id) =>
       (delete(weightLogs)..where((w) => w.id.equals(id))).go();
+
+  // ---------- milestones ----------
+
+  Stream<List<GoalMilestone>> watchGoalMilestones() =>
+      (select(goalMilestones)..orderBy([
+            (m) => OrderingTerm.asc(m.createdAt),
+            (m) => OrderingTerm.asc(m.percent),
+          ]))
+          .watch();
+
+  Future<List<GoalMilestone>> getGoalMilestones() =>
+      (select(goalMilestones)..orderBy([
+            (m) => OrderingTerm.asc(m.createdAt),
+            (m) => OrderingTerm.asc(m.percent),
+          ]))
+          .get();
+
+  Future<void> upsertGoalMilestones(
+    Iterable<GoalMilestonesCompanion> rows,
+  ) async {
+    final list = rows.toList();
+    if (list.isEmpty) return;
+    await batch(
+      (batch) => batch.insertAllOnConflictUpdate(goalMilestones, list),
+    );
+  }
+
+  Future<void> deleteGoalMilestonesOfKind(String kind) =>
+      (delete(goalMilestones)..where((m) => m.kind.equals(kind))).go();
 
   // ---------- health ----------
 
@@ -492,6 +532,7 @@ class AppDatabase extends _$AppDatabase {
     await delete(weightLogs).go();
     await delete(healthSamples).go();
     await delete(fastingSessions).go();
+    await delete(goalMilestones).go();
     await delete(appSettings).go();
     await delete(targets).go();
     await delete(profiles).go();
@@ -512,6 +553,7 @@ class AppDatabase extends _$AppDatabase {
     required List<HealthSample> healthRows,
     required List<AppSetting> settingRows,
     required List<FastingSession> fastingRows,
+    List<GoalMilestone> milestoneRows = const [],
   }) async {
     await transaction(() async {
       await _deleteAllRows();
@@ -524,6 +566,7 @@ class AppDatabase extends _$AppDatabase {
         batch.insertAll(healthSamples, healthRows);
         batch.insertAll(appSettings, settingRows);
         batch.insertAll(fastingSessions, fastingRows);
+        batch.insertAll(goalMilestones, milestoneRows);
       });
     });
   }

@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../db/app_database.dart';
 import 'backup_codec.dart';
+import 'milestone_service.dart';
 
 export 'backup_codec.dart' show BackupException;
 
@@ -23,6 +24,7 @@ class BackupService {
     final health = await db.select(db.healthSamples).get();
     final settings = await db.select(db.appSettings).get();
     final fasting = await db.select(db.fastingSessions).get();
+    final milestones = await db.getGoalMilestones();
 
     return BackupCodec.encode(
       profiles: profiles,
@@ -33,6 +35,7 @@ class BackupService {
       health: health,
       settings: settings,
       fasting: fasting,
+      goalMilestones: milestones,
     );
   }
 
@@ -60,6 +63,11 @@ class BackupService {
       healthRows: payload.health,
       settingRows: payload.settings,
       fastingRows: payload.fasting,
+      milestoneRows: payload.goalMilestones,
+    );
+    await MilestoneService(db).syncWeightMilestones(
+      goalWeightKg: payload.profiles.first.goalWeightKg,
+      logs: payload.weights,
     );
     if (payload.foods.isEmpty) {
       await db.seedIfNeeded();
