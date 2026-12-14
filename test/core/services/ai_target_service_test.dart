@@ -67,6 +67,18 @@ Profile _profile({double weight = 110}) => Profile(
 
 Target _target() => Target(
   id: 1,
+  calories: 2704,
+  proteinG: 176,
+  fatG: 88,
+  carbsG: 302,
+  sodiumMg: 2000,
+  manual: false,
+  effectiveFrom: DateTime(2026, 1, 1),
+  updatedAt: DateTime(2026, 1, 1),
+);
+
+Target _bmrTarget() => Target(
+  id: 3,
   calories: 2504,
   proteinG: 176,
   fatG: 88,
@@ -135,16 +147,18 @@ Future<TargetPlan> _plan(
   bool forceAi = false,
   AiConfig config = _config,
   Profile? profile,
+  double sevenDayActiveCalories = 450,
+  double currentDeficit = 550,
 }) {
   final at = now ?? DateTime(2026, 12, 14, 10);
   return service.plan(
     profile: profile ?? _profile(),
     health: _health,
-    sevenDayActiveCalories: 450,
+    sevenDayActiveCalories: sevenDayActiveCalories,
     history: _history(at),
     weights: _weights(at),
     currentTarget: _target(),
-    currentDeficit: 550,
+    currentDeficit: currentDeficit,
     config: config,
     forceAi: forceAi,
     now: at,
@@ -159,6 +173,7 @@ void main() {
         sex: 'male',
         weightKg: 110,
         bmr: 2504,
+        tdee: 2954,
       );
       expect(parsed.calories, 2504);
       expect(parsed.proteinG, 176);
@@ -218,6 +233,20 @@ void main() {
       );
     });
 
+    test('rejects a deficit that contradicts the calorie target', () {
+      expect(
+        () => AiTargetSuggestion.parse(
+          '{"calories":2504,"protein_g":176,"fat_g":88,"carbs_g":252,'
+          '"sodium_mg":2000,"deficit_kcal":800,"reason":"x"}',
+          sex: 'male',
+          weightKg: 110,
+          bmr: 2504,
+          tdee: 2954,
+        ),
+        throwsA(isA<AiException>()),
+      );
+    });
+
     test('invalid cached JSON returns null', () {
       expect(
         AiTargetSuggestion.fromJson(
@@ -238,6 +267,7 @@ void main() {
         bmr: 2504,
         bmrFromHealth: true,
         activeCalories: 450,
+        activeFromHealth: true,
         currentTarget: _target(),
         currentDeficit: 550,
         history: _history(now),
@@ -247,9 +277,50 @@ void main() {
 
       expect(prompt, contains('Health Connect'));
       expect(prompt, contains('2504'));
-      expect(prompt, contains('当前目标：2504'));
+      expect(prompt, contains('Health Connect 完整日均'));
+      expect(prompt, contains('每周目标对应缺口：550'));
+      expect(prompt, contains('可执行缺口上限：450'));
+      expect(prompt, contains('当前目标：2704'));
       expect(prompt, contains('2026-12-13'));
       expect(prompt, contains('体重变化'));
+    });
+
+    test('labels the activity estimate when Health Connect is thin', () {
+      final now = DateTime(2026, 12, 14, 10);
+      final prompt = AiTargetContext(
+        profile: _profile(),
+        bmr: 2504,
+        bmrFromHealth: true,
+        activeCalories: 450,
+        activeFromHealth: false,
+        currentTarget: _target(),
+        currentDeficit: 550,
+        history: _history(now),
+        weights: _weights(now),
+        now: now,
+      ).toPrompt();
+
+      expect(prompt, contains('按活动水平估算'));
+      expect(prompt, isNot(contains('Health Connect 完整日均')));
+    });
+
+    test('does not anchor the AI to a target at the BMR floor', () {
+      final now = DateTime(2026, 12, 14, 10);
+      final prompt = AiTargetContext(
+        profile: _profile(),
+        bmr: 2504,
+        bmrFromHealth: true,
+        activeCalories: 450,
+        activeFromHealth: true,
+        currentTarget: _bmrTarget(),
+        currentDeficit: 550,
+        history: _history(now),
+        weights: _weights(now),
+        now: now,
+      ).toPrompt();
+
+      expect(prompt, contains('当前目标数值异常'));
+      expect(prompt, isNot(contains('当前目标：2504')));
     });
 
     test('does not anchor the AI to a pathological current target', () {
@@ -259,6 +330,7 @@ void main() {
         bmr: 2504,
         bmrFromHealth: true,
         activeCalories: 450,
+        activeFromHealth: true,
         currentTarget: _pathologicalTarget(),
         currentDeficit: 550,
         history: _history(now),
@@ -283,6 +355,8 @@ void main() {
         expect(first.calories, 2504);
         expect(first.deficit, 450);
         expect(first.bmrFromHealth, isTrue);
+        expect(first.activeFromHealth, isTrue);
+        expect(first.deficitAdjusted, isFalse);
         expect(first.reason, contains('Health Connect'));
         expect(ai.calls, 1);
 
@@ -308,12 +382,67 @@ void main() {
       expect(ai.calls, 0);
       expect(plan.bmr, 2504);
       expect(plan.bmrFromHealth, isTrue);
+      expect(plan.activeFromHealth, isTrue);
       expect(plan.calories, 2504);
       expect(plan.deficit, 450);
+      expect(plan.requestedDeficit, 550);
+      expect(plan.deficitAdjusted, isTrue);
       expect(plan.proteinG, closeTo(176, 0.01));
       expect(plan.fatG, closeTo(88, 0.01));
       expect(plan.carbsG, closeTo(252, 0.01));
       expect(plan.carbsG, greaterThanOrEqualTo(80));
+    });
+
+    test('a thin activity sample falls back to the activity level', () async {
+      final ai = _FakeAiService(response: _validResponse);
+      final service = TargetPlanService(cache: _MemoryCache(), ai: ai);
+
+      final plan = await _plan(
+        service,
+        config: _config.copyWith(apiKey: ''),
+        sevenDayActiveCalories: 0,
+        currentDeficit: 300,
+      );
+
+      expect(plan.source, TargetPlanSource.local);
+      expect(plan.activeFromHealth, isFalse);
+      // _profile() is moderately active, so the fallback is 450 kcal.
+      expect(plan.activeCalories, 450);
+      expect(plan.calories, 2654);
+      expect(plan.deficit, 300);
+      expect(plan.deficitAdjusted, isFalse);
+    });
+
+    test('keeps a consistent AI deficit instead of clamping it', () async {
+      final ai = _FakeAiService(
+        response:
+            '{"calories":2554,"protein_g":176,"fat_g":88,"carbs_g":264,'
+            '"sodium_mg":2000,"deficit_kcal":400,"reason":"x"}',
+      );
+      final service = TargetPlanService(cache: _MemoryCache(), ai: ai);
+
+      final plan = await _plan(service);
+
+      expect(plan.source, TargetPlanSource.ai);
+      expect(plan.calories, 2554);
+      // TDEE (2954) - calories (2554) = 400, matching the model's deficit.
+      expect(plan.deficit, 400);
+      expect(plan.deficitAdjusted, isFalse);
+    });
+
+    test('falls back when the AI deficit contradicts the target', () async {
+      final ai = _FakeAiService(
+        response:
+            '{"calories":2504,"protein_g":176,"fat_g":88,"carbs_g":252,'
+            '"sodium_mg":2000,"deficit_kcal":800,"reason":"x"}',
+      );
+      final service = TargetPlanService(cache: _MemoryCache(), ai: ai);
+
+      final plan = await _plan(service);
+
+      expect(plan.source, TargetPlanSource.local);
+      expect(plan.error, contains('缺口'));
+      expect(plan.deficit, 450);
     });
 
     test('AI failure falls back to local with a readable error', () async {

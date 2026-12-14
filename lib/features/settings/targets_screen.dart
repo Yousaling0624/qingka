@@ -107,12 +107,12 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
         _lastPlan = plan;
       });
       final message = switch (plan.source) {
-        TargetPlanSource.ai => '已由 AI 根据近 14 天记录估算，保存后生效',
-        TargetPlanSource.aiCache => '已使用今天缓存的 AI 估算，保存后生效',
+        TargetPlanSource.ai => 'AI 已生成每日计划，保存后生效',
+        TargetPlanSource.aiCache => '已使用今天生成的 AI 计划，保存后生效',
         TargetPlanSource.local =>
           plan.error == null
-              ? '已按资料和活动量计算，保存后生效'
-              : 'AI 估算失败，已用本地公式：${plan.error}',
+              ? '已按资料和活动量生成计划，保存后生效'
+              : 'AI 计划失败，已用本地公式：${plan.error}',
       };
       showAppSnack(context, message, error: plan.error != null);
     } catch (e) {
@@ -262,7 +262,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
               ),
               SizedBox(height: t.space.sm),
               Text(
-                '首页「还可吃」= 基础代谢 + 活动消耗 − 计划缺口 − 今日摄入。建议 300–500 kcal；填 0 表示不预设缺口。',
+                'AI 自动计划会同时生成每日缺口和热量目标；手动填写建议 300–500 kcal，填 0 表示不预设缺口。首页「还可吃」= 基础代谢 + 活动消耗 − 计划缺口 − 今日摄入。',
                 style: t.text.caption.copyWith(color: t.textSecondary),
               ),
             ],
@@ -271,8 +271,8 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
         SizedBox(height: t.space.gap),
         PillButton(
           label: _calculating
-              ? (aiReady ? 'AI 估算中…' : '计算中…')
-              : (aiReady ? 'AI 智能估算' : '按资料和活动量自动计算'),
+              ? (aiReady ? 'AI 计划生成中…' : '计算中…')
+              : (aiReady ? 'AI 自动计划' : '按资料和活动量自动计算'),
           icon: aiReady ? Icons.auto_awesome_rounded : Icons.calculate_rounded,
           expand: true,
           onPressed: _calculating ? null : () => _autoCalculate(),
@@ -281,7 +281,14 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
           SizedBox(height: t.space.xs),
           TextButton(
             onPressed: () => _autoCalculate(forceAi: true),
-            child: const Text('重新让 AI 估算'),
+            child: const Text('重新生成 AI 计划'),
+          ),
+        ],
+        if (!aiReady && !_calculating) ...[
+          SizedBox(height: t.space.xs),
+          Text(
+            '未配置 AI，当前用本地公式生成计划；在「我的 → AI 功能」填写 Key 后可让 AI 自动计划。',
+            style: t.text.caption.copyWith(color: t.textSecondary),
           ),
         ],
         if (_lastPlan != null) ...[
@@ -305,7 +312,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
               SizedBox(width: t.space.sm),
               Expanded(
                 child: Text(
-                  '自动计算优先读取 Health Connect 基础代谢；AI 会参考近 14 天饮食与体重记录，并在当天缓存结果，避免刷新时跳动。每日摄入不会低于 BMR 和 1200/1500 kcal 的安全下限。',
+                  '自动计划优先读取 Health Connect 基础代谢；活动量使用近 7 个完整日的均值，不足 3 天时按资料里的活动水平估算。AI 会结合近 14 天饮食、体重和每周目标生成热量、宏量与每日缺口，并在当天缓存结果，避免刷新时跳动。每日摄入不会低于 BMR 和 1200/1500 kcal 的安全下限。',
                   style: t.text.caption.copyWith(color: t.textSecondary),
                 ),
               ),
@@ -317,12 +324,18 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
   }
 
   String _planSummary(TargetPlan plan) {
-    final source = plan.bmrFromHealth ? 'Health Connect' : '公式估算';
+    final bmrSource = plan.bmrFromHealth ? 'Health Connect' : '公式估算';
+    final activeSource = plan.activeFromHealth
+        ? 'Health Connect 完整日均'
+        : '按活动水平估算';
     final buffer = StringBuffer()
-      ..write('基础代谢 ${plan.bmr.round()} kcal（$source）')
-      ..write(' + 活动 ${plan.activeCalories.round()} kcal')
-      ..write(' − 缺口 ${plan.deficit.round()} kcal')
-      ..write(' → 目标 ${plan.calories} kcal');
+      ..write('基础代谢 ${plan.bmr.round()} kcal（$bmrSource）')
+      ..write(' + 活动 ${plan.activeCalories.round()} kcal（$activeSource）')
+      ..write(' − 缺口 ${plan.deficit.round()} kcal');
+    if (plan.deficitAdjusted) {
+      buffer.write('（原计划 ${plan.requestedDeficit!.round()}，受基础代谢下限限制）');
+    }
+    buffer.write(' → 目标 ${plan.calories} kcal');
     final reason = plan.reason;
     if (reason != null && reason.isNotEmpty) {
       final trimmed = reason.length > 120
