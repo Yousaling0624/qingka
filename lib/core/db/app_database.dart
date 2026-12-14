@@ -6,6 +6,8 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:uuid/uuid.dart';
 
 import '../data/meal_combos.dart';
+import '../models/food_units.dart';
+import '../models/models.dart';
 import 'tables.dart';
 
 part 'app_database.g.dart';
@@ -26,56 +28,105 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(driftDatabase(name: 'qingka'));
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async => m.createAll(),
     onUpgrade: (m, from, to) async {
-      // v1 是初始 schema，没有历史迁移步骤。
-      // 提升 schemaVersion 时必须在这里补上 from -> to 的增量迁移；
-      // 抛错比静默使用缺少列/表的旧库更安全。
-      throw UnsupportedError('缺少数据库迁移：v$from -> v$to');
+      if (from < 2) {
+        // v2 adds structured serving units and a unit snapshot on entries.
+        // Defaults keep every existing row valid: unitsJson = '[]' falls back
+        // to the legacy portionLabel, and old entries render as grams.
+        await m.addColumn(foods, foods.unitsJson);
+        await m.addColumn(mealEntries, mealEntries.unitLabel);
+        await m.addColumn(mealEntries, mealEntries.unitGrams);
+        await m.addColumn(mealEntries, mealEntries.unitAmount);
+      }
+      if (from > 2) {
+        // 抛错比静默使用缺少列的旧库更安全。
+        throw UnsupportedError('缺少数据库迁移：v$from -> v$to');
+      }
     },
   );
 
-  /// Seeds the base food library on a fresh database and adds any whole-meal
-  /// combos that are missing from an existing one.
+  /// Version of the bundled food library. Bump this whenever
+  /// `assets/seed_foods.json` changes so existing installs merge new rows
+  /// once, while still letting users keep deleted foods deleted afterwards.
+  static const currentFoodSeedVersion = 2;
+
+  /// Seeds the base food library on a fresh database and merges new curated
+  /// rows into existing installs.
   ///
-  /// Existing installs must receive new combo rows without re-adding curated
-  /// foods the user deliberately deleted, so the JSON is only loaded when the
-  /// table is empty; combos are always merged in by name.
+  /// Custom/AI rows are never overwritten. Curated rows are refreshed with
+  /// the latest nutrition/units because history stores its own snapshot and
+  /// there is no UI for editing curated foods.
   Future<void> seedIfNeeded() async {
     final existing = await select(foods).get();
-    final existingNames = {for (final food in existing) food.name};
+    final existingByName = {for (final food in existing) food.name: food};
+    final existingNames = existingByName.keys.toSet();
+    final storedVersion =
+        int.tryParse(await getSetting(SettingsKeys.foodSeedVersion) ?? '') ?? 0;
+    final loadSeed = existing.isEmpty || storedVersion < currentFoodSeedVersion;
     final rows = <FoodsCompanion>[];
+    final updates = <(String, FoodsCompanion)>[];
     const uuid = Uuid();
 
-    if (existing.isEmpty) {
+    if (loadSeed) {
       final raw = await rootBundle.loadString('assets/seed_foods.json');
       final list = jsonDecode(raw) as List<dynamic>;
       for (final item in list) {
         final data = item as Map<String, dynamic>;
         final name = data['name'] as String;
-        if (!existingNames.add(name)) continue;
-        rows.add(
-          FoodsCompanion.insert(
-            id: uuid.v4(),
-            name: name,
-            pinyin: Value(data['pinyin'] as String? ?? ''),
-            category: data['category'] as String,
-            caloriesPer100g: (data['calories'] as num).toDouble(),
-            proteinPer100g: (data['protein'] as num).toDouble(),
-            fatPer100g: (data['fat'] as num).toDouble(),
-            carbsPer100g: (data['carbs'] as num).toDouble(),
-            sodiumPer100g: (data['sodium'] as num?)?.toDouble() ?? 0,
-            defaultPortionGrams: Value(
-              (data['portionGrams'] as num?)?.toDouble() ?? 100,
+        final unitsJson = _encodeSeedUnits(data['units']);
+        final calories = (data['calories'] as num).toDouble();
+        final protein = (data['protein'] as num).toDouble();
+        final fat = (data['fat'] as num).toDouble();
+        final carbs = (data['carbs'] as num).toDouble();
+        final sodium = (data['sodium'] as num?)?.toDouble() ?? 0;
+        final portionGrams = (data['portionGrams'] as num?)?.toDouble() ?? 100;
+        final portionLabel = data['portionLabel'] as String? ?? '100g';
+        final source = data['source'] as String? ?? 'curated';
+
+        final current = existingByName[name];
+        if (current == null) {
+          if (!existingNames.add(name)) continue;
+          rows.add(
+            FoodsCompanion.insert(
+              id: uuid.v4(),
+              name: name,
+              pinyin: Value(data['pinyin'] as String? ?? ''),
+              category: data['category'] as String,
+              caloriesPer100g: calories,
+              proteinPer100g: protein,
+              fatPer100g: fat,
+              carbsPer100g: carbs,
+              sodiumPer100g: sodium,
+              defaultPortionGrams: Value(portionGrams),
+              portionLabel: Value(portionLabel),
+              unitsJson: Value(unitsJson),
+              source: Value(source),
             ),
-            portionLabel: Value(data['portionLabel'] as String? ?? '100g'),
-            source: Value(data['source'] as String? ?? 'curated'),
-          ),
-        );
+          );
+        } else if (_isBundledSource(current.source) &&
+            _isBundledSource(source)) {
+          updates.add((
+            current.id,
+            FoodsCompanion(
+              pinyin: Value(data['pinyin'] as String? ?? current.pinyin),
+              category: Value(data['category'] as String),
+              caloriesPer100g: Value(calories),
+              proteinPer100g: Value(protein),
+              fatPer100g: Value(fat),
+              carbsPer100g: Value(carbs),
+              sodiumPer100g: Value(sodium),
+              defaultPortionGrams: Value(portionGrams),
+              portionLabel: Value(portionLabel),
+              unitsJson: Value(unitsJson),
+              updatedAt: Value(DateTime.now()),
+            ),
+          ));
+        }
       }
     }
 
@@ -94,14 +145,40 @@ class AppDatabase extends _$AppDatabase {
           sodiumPer100g: combo.sodiumPer100g,
           defaultPortionGrams: Value(combo.portionGrams),
           portionLabel: Value(combo.portionLabel),
+          unitsJson: Value(
+            encodeFoodUnits([FoodUnit(label: '份', grams: combo.portionGrams)]),
+          ),
           source: const Value('estimate'),
           isCustom: const Value(false),
         ),
       );
     }
 
-    if (rows.isEmpty) return;
-    await batch((batch) => batch.insertAll(foods, rows));
+    if (rows.isNotEmpty) {
+      await batch((batch) => batch.insertAll(foods, rows));
+    }
+    for (final (id, patch) in updates) {
+      await (update(foods)..where((f) => f.id.equals(id))).write(patch);
+    }
+    if (loadSeed) {
+      await setSetting(
+        SettingsKeys.foodSeedVersion,
+        currentFoodSeedVersion.toString(),
+      );
+    }
+  }
+
+  static bool _isBundledSource(String source) =>
+      source == 'curated' || source == 'cnf';
+
+  static String _encodeSeedUnits(Object? raw) {
+    if (raw is! List) return '[]';
+    final units = <FoodUnit>[];
+    for (final item in raw) {
+      final unit = FoodUnit.tryParse(item);
+      if (unit != null) units.add(unit);
+    }
+    return encodeFoodUnits(units);
   }
 
   // ---------- profile ----------
@@ -194,6 +271,9 @@ class AppDatabase extends _$AppDatabase {
     statement.limit(1);
     return statement.getSingleOrNull();
   }
+
+  Future<Food?> getFoodById(String id) =>
+      (select(foods)..where((f) => f.id.equals(id))).getSingleOrNull();
 
   Future<void> addCustomFood(FoodsCompanion food) => into(foods).insert(food);
 

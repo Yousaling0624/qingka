@@ -183,23 +183,28 @@ class StatColumn extends StatelessWidget {
       children: [
         Text(label, style: t.text.caption),
         SizedBox(height: t.space.xxs),
-        Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(
-                text: value,
-                style: t.text.number.copyWith(
-                  color: color == null
-                      ? t.textPrimary
-                      : AccentPalette.ensureContrast(color!, t.cardMuted),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: value,
+                  style: t.text.number.copyWith(
+                    color: color == null
+                        ? t.textPrimary
+                        : AccentPalette.ensureContrast(color!, t.cardMuted),
+                  ),
                 ),
-              ),
-              if (unit != null) TextSpan(text: ' $unit', style: t.text.caption),
-            ],
+                if (unit != null)
+                  TextSpan(text: ' $unit', style: t.text.caption),
+              ],
+            ),
+            maxLines: 1,
+            textAlign: alignment == CrossAxisAlignment.start
+                ? TextAlign.left
+                : TextAlign.center,
           ),
-          textAlign: alignment == CrossAxisAlignment.start
-              ? TextAlign.left
-              : TextAlign.center,
         ),
       ],
     );

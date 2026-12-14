@@ -38,7 +38,7 @@ void main() {
     final data = encodeFull(fullPayload(), exportedAt);
 
     expect(data['app'], 'qingka');
-    expect(data['version'], 1);
+    expect(data['version'], 2);
     expect(data['exportedAt'], exportedAt.toIso8601String());
     expect(data['profile'], isA<List<dynamic>>());
     expect(data['targets'], isA<List<dynamic>>());
@@ -162,7 +162,7 @@ void main() {
   test('rejects a newer backup version', () {
     final content = jsonEncode({
       'app': 'qingka',
-      'version': 2,
+      'version': 3,
       'profile': [makeProfile().toJson()],
     });
     expect(
@@ -171,10 +171,33 @@ void main() {
         isA<BackupException>().having(
           (error) => error.message,
           'message',
-          '备份版本过新（v2），请升级 App',
+          '备份版本过新（v3），请升级 App',
         ),
       ),
     );
+  });
+
+  test('imports a v1 backup without units columns', () {
+    final food = makeFood().toJson()..remove('unitsJson');
+    final entry = makeMealEntry().toJson()
+      ..remove('unitLabel')
+      ..remove('unitGrams')
+      ..remove('unitAmount');
+    final content = jsonEncode({
+      'app': 'qingka',
+      'version': 1,
+      'profile': [makeProfile().toJson()],
+      'foods': [food],
+      'mealEntries': [entry],
+    });
+
+    final payload = BackupCodec.decode(content);
+
+    expect(payload.foods.single.unitsJson, '[]');
+    expect(payload.entries.single.unitLabel, '');
+    expect(payload.entries.single.unitGrams, isNull);
+    expect(payload.entries.single.unitAmount, isNull);
+    expect(payload.entries.single.calories, makeMealEntry().calories);
   });
 
   test('rejects a backup without a profile', () {

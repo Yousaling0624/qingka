@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_tokens.dart';
+import '../utils/number_format.dart';
 
 /// One macro row: color dot, label, "eaten / target g" and an 8dp bar.
 /// The fill turns warning orange when the target is exceeded; the track is the
@@ -46,7 +47,7 @@ class MacroBar extends StatelessWidget {
               const Spacer(),
               Text(
                 hasTarget
-                    ? '${value.round()} / ${target.round()} $unit'
+                    ? '${formatNutrient(value)} / ${formatNutrient(target)} $unit'
                     : '未设置',
                 style: t.text.numberSmall.copyWith(
                   color: over ? t.warningStrong : t.textSecondary,
@@ -109,8 +110,8 @@ class SodiumRow extends StatelessWidget {
           const Spacer(),
           Text(
             hasTarget
-                ? '${value.round()} / ${target.round()} mg'
-                : '${value.round()} mg',
+                ? '${formatNutrient(value)} / ${formatNutrient(target)} mg'
+                : '${formatNutrient(value)} mg',
             style: t.text.caption.copyWith(
               fontWeight: FontWeight.w600,
               fontFeatures: const [FontFeature.tabularFigures()],

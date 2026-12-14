@@ -1,5 +1,9 @@
 import 'package:intl/intl.dart';
 
+import 'number_format.dart';
+
+export 'number_format.dart';
+
 DateTime startOfDay(DateTime date) => DateTime(date.year, date.month, date.day);
 
 DateTime endOfDay(DateTime date) =>
@@ -41,11 +45,7 @@ String mealTypeForTime(DateTime time) {
 
 String formatKcal(num value) => '${value.round()} kcal';
 
-String formatGrams(num value) {
-  final rounded = value.roundToDouble();
-  if ((value - rounded).abs() < 0.05) return '${rounded.toInt()} g';
-  return '${value.toStringAsFixed(1)} g';
-}
+String formatGrams(num value) => '${formatNutrient(value, maxDecimals: 1)} g';
 
 String formatSigned(num value) {
   final rounded = value.round();

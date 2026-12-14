@@ -26,6 +26,7 @@ class SettingsKeys {
   static const fixedDeficit = 'targets.fixedDeficit';
   static const preferencesAvoid = 'preferences.avoid';
   static const lastBackupAt = 'backup.lastExportedAt';
+  static const foodSeedVersion = 'foods.seedVersion';
 }
 
 class DaySummary {

@@ -103,7 +103,7 @@ class _MealRow extends StatelessWidget {
           SizedBox(width: t.space.sm),
           if (entries.isNotEmpty)
             Text(
-              '${total.round()} kcal',
+              '${formatNutrient(total)} kcal',
               style: t.text.numberSmall.copyWith(color: t.textSecondary),
             ),
           if (onTap != null) ...[
