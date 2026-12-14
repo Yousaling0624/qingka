@@ -13,7 +13,7 @@ void main() {
     });
 
     test('has a broad, duplicate-free library', () {
-      expect(foods.length, greaterThanOrEqualTo(300));
+      expect(foods.length, greaterThanOrEqualTo(500));
       final names = foods.map((food) => food['name'] as String).toList();
       expect(names.toSet().length, names.length);
       expect(
@@ -31,7 +31,19 @@ void main() {
           '调味',
         ]),
       );
-      for (final name in ['米饭', '馒头', '鸡蛋', '苹果', '牛奶', '西兰花', '三文鱼']) {
+      for (final name in [
+        '米饭',
+        '馒头',
+        '鸡蛋',
+        '苹果',
+        '牛奶',
+        '西兰花',
+        '三文鱼',
+        '热干面',
+        '皮蛋瘦肉粥',
+        '照烧鸡腿饭',
+        '黑巧克力',
+      ]) {
         expect(names, contains(name));
       }
     });

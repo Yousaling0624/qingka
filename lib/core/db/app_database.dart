@@ -56,7 +56,7 @@ class AppDatabase extends _$AppDatabase {
   /// Version of the bundled food library. Bump this whenever
   /// `assets/seed_foods.json` changes so existing installs merge new rows
   /// once, while still letting users keep deleted foods deleted afterwards.
-  static const currentFoodSeedVersion = 2;
+  static const currentFoodSeedVersion = 3;
 
   /// Seeds the base food library on a fresh database and merges new curated
   /// rows into existing installs.

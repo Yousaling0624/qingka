@@ -69,11 +69,15 @@ void main() {
 
     expect(find.text('馒头'), findsOneWidget);
     expect(find.textContaining('111.5 kcal/1个'), findsOneWidget);
-    expect(find.textContaining('每100g 223 kcal'), findsOneWidget);
+    expect(find.textContaining('每100g 223 kcal · 精选'), findsOneWidget);
     expect(find.byTooltip('快速添加 1个'), findsOneWidget);
 
     await tester.tap(find.text('馒头'));
     await tester.pumpAndSettle();
+
+    // The detail sheet names where the nutrition numbers come from.
+    expect(find.textContaining('营养来源：精选食物库'), findsOneWidget);
+    expect(find.textContaining('按常见家常做法与份量整理'), findsOneWidget);
 
     // Unit chips: grams plus the food's own units.
     expect(find.text('克'), findsOneWidget);
@@ -277,5 +281,52 @@ void main() {
     await tester.tap(find.text('撤销'));
     await tester.pumpAndSettle();
     expect(await db.select(db.mealEntries).get(), isEmpty);
+  });
+  testWidgets('food rows label component-table, estimate and AI sources', (
+    tester,
+  ) async {
+    _useViewport(tester, const Size(390, 1800));
+    final foods = [
+      makeFood(
+        id: 'cnf-1',
+        name: '鸡胸肉',
+        category: '肉蛋',
+        source: 'cnf',
+        caloriesPer100g: 133,
+        defaultPortionGrams: 100,
+        portionLabel: '1块',
+        unitsJson: '[{"label":"块","grams":100}]',
+      ),
+      makeFood(
+        id: 'est-1',
+        name: '黑椒牛柳饭',
+        category: '套餐',
+        source: 'estimate',
+        caloriesPer100g: 170,
+        defaultPortionGrams: 350,
+        portionLabel: '1份',
+      ),
+      makeFood(
+        id: 'ai-1',
+        name: '清蒸鲈鱼',
+        category: '菜品',
+        source: 'ai',
+        caloriesPer100g: 126,
+        defaultPortionGrams: 200,
+        portionLabel: '1份',
+      ),
+    ];
+
+    await tester.pumpWidget(_app(foods: foods));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('每100g 133 kcal · 成分表'), findsOneWidget);
+    expect(find.textContaining('每100g 170 kcal · 估算'), findsOneWidget);
+    expect(find.textContaining('每100g 126 kcal · AI 估算'), findsOneWidget);
+
+    await tester.tap(find.text('鸡胸肉'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('营养来源：中国食物成分表'), findsOneWidget);
+    expect(find.textContaining('《中国食物成分表（第6版）》'), findsOneWidget);
   });
 }

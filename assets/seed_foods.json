@@ -6607,5 +6607,3653 @@
         "grams": 10.0
       }
     ]
+  },
+  {
+    "name": "杂粮饭",
+    "pinyin": "zaliangfan",
+    "category": "主食",
+    "calories": 130,
+    "protein": 3.2,
+    "fat": 0.9,
+    "carbs": 27.5,
+    "sodium": 2,
+    "portionGrams": 150,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 150
+      }
+    ]
+  },
+  {
+    "name": "二米饭",
+    "pinyin": "ermifan",
+    "category": "主食",
+    "calories": 126,
+    "protein": 3.4,
+    "fat": 0.8,
+    "carbs": 27.0,
+    "sodium": 2,
+    "portionGrams": 150,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 150
+      }
+    ]
+  },
+  {
+    "name": "玉米饼",
+    "pinyin": "yumibing",
+    "category": "主食",
+    "calories": 220,
+    "protein": 6.0,
+    "fat": 4.5,
+    "carbs": 40,
+    "sodium": 300,
+    "portionGrams": 100,
+    "portionLabel": "1个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "葱油饼",
+    "pinyin": "congyoubing",
+    "category": "主食",
+    "calories": 302,
+    "protein": 7.0,
+    "fat": 12,
+    "carbs": 42,
+    "sodium": 450,
+    "portionGrams": 120,
+    "portionLabel": "1张",
+    "source": "curated",
+    "units": [
+      {
+        "label": "张",
+        "grams": 120
+      }
+    ]
+  },
+  {
+    "name": "鸡蛋灌饼",
+    "pinyin": "jidanquanbing",
+    "category": "主食",
+    "calories": 286,
+    "protein": 9.5,
+    "fat": 13,
+    "carbs": 33,
+    "sodium": 520,
+    "portionGrams": 180,
+    "portionLabel": "1个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 180
+      }
+    ]
+  },
+  {
+    "name": "肉夹馍",
+    "pinyin": "roujiamo",
+    "category": "主食",
+    "calories": 270,
+    "protein": 12,
+    "fat": 10,
+    "carbs": 34,
+    "sodium": 560,
+    "portionGrams": 160,
+    "portionLabel": "1个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 160
+      }
+    ]
+  },
+  {
+    "name": "生煎包",
+    "pinyin": "shengjianbao",
+    "category": "主食",
+    "calories": 260,
+    "protein": 10,
+    "fat": 12,
+    "carbs": 28,
+    "sodium": 500,
+    "portionGrams": 100,
+    "portionLabel": "4个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 25
+      }
+    ]
+  },
+  {
+    "name": "烧麦",
+    "pinyin": "shaomai",
+    "category": "主食",
+    "calories": 215,
+    "protein": 7.5,
+    "fat": 7,
+    "carbs": 30,
+    "sodium": 420,
+    "portionGrams": 90,
+    "portionLabel": "2个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 45
+      }
+    ]
+  },
+  {
+    "name": "蒸饺",
+    "pinyin": "zhengjiao",
+    "category": "主食",
+    "calories": 190,
+    "protein": 8.5,
+    "fat": 7,
+    "carbs": 24,
+    "sodium": 380,
+    "portionGrams": 120,
+    "portionLabel": "4个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 30
+      }
+    ]
+  },
+  {
+    "name": "小米南瓜粥",
+    "pinyin": "xiaominanguazhou",
+    "category": "主食",
+    "calories": 55,
+    "protein": 1.4,
+    "fat": 0.4,
+    "carbs": 11.5,
+    "sodium": 15,
+    "portionGrams": 300,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "皮蛋瘦肉粥",
+    "pinyin": "pidanshourouzhou",
+    "category": "主食",
+    "calories": 78,
+    "protein": 4.0,
+    "fat": 2.0,
+    "carbs": 11,
+    "sodium": 220,
+    "portionGrams": 300,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "燕麦粥",
+    "pinyin": "yanmaizhou",
+    "category": "主食",
+    "calories": 70,
+    "protein": 2.4,
+    "fat": 1.2,
+    "carbs": 12.8,
+    "sodium": 20,
+    "portionGrams": 300,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "热干面",
+    "pinyin": "reganmian",
+    "category": "主食",
+    "calories": 215,
+    "protein": 7.0,
+    "fat": 8.5,
+    "carbs": 28,
+    "sodium": 620,
+    "portionGrams": 250,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 250
+      }
+    ]
+  },
+  {
+    "name": "炸酱面",
+    "pinyin": "zhajiangmian",
+    "category": "主食",
+    "calories": 190,
+    "protein": 7.5,
+    "fat": 6.5,
+    "carbs": 26.5,
+    "sodium": 580,
+    "portionGrams": 300,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "乌冬面",
+    "pinyin": "wudongmian",
+    "category": "主食",
+    "calories": 105,
+    "protein": 3.0,
+    "fat": 0.5,
+    "carbs": 22,
+    "sodium": 120,
+    "portionGrams": 200,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 200
+      }
+    ]
+  },
+  {
+    "name": "凉面",
+    "pinyin": "liangmian",
+    "category": "主食",
+    "calories": 160,
+    "protein": 5.0,
+    "fat": 4.5,
+    "carbs": 25,
+    "sodium": 450,
+    "portionGrams": 200,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 200
+      }
+    ]
+  },
+  {
+    "name": "吐司面包",
+    "pinyin": "tusimianbao",
+    "category": "主食",
+    "calories": 280,
+    "protein": 8.5,
+    "fat": 4.5,
+    "carbs": 50,
+    "sodium": 450,
+    "portionGrams": 60,
+    "portionLabel": "2片",
+    "source": "curated",
+    "units": [
+      {
+        "label": "片",
+        "grams": 30
+      }
+    ]
+  },
+  {
+    "name": "贝果",
+    "pinyin": "beiguo",
+    "category": "主食",
+    "calories": 275,
+    "protein": 10,
+    "fat": 2.5,
+    "carbs": 53,
+    "sodium": 380,
+    "portionGrams": 100,
+    "portionLabel": "1个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "甜甜圈",
+    "pinyin": "tiantiangquan",
+    "category": "主食",
+    "calories": 421,
+    "protein": 5.5,
+    "fat": 22,
+    "carbs": 50,
+    "sodium": 350,
+    "portionGrams": 70,
+    "portionLabel": "1个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 70
+      }
+    ]
+  },
+  {
+    "name": "荞麦馒头",
+    "pinyin": "qiaomaimantou",
+    "category": "主食",
+    "calories": 210,
+    "protein": 7.5,
+    "fat": 1.5,
+    "carbs": 43,
+    "sodium": 180,
+    "portionGrams": 100,
+    "portionLabel": "1个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "黑米粥",
+    "pinyin": "heimizhou",
+    "category": "主食",
+    "calories": 60,
+    "protein": 1.8,
+    "fat": 0.4,
+    "carbs": 13,
+    "sodium": 5,
+    "portionGrams": 300,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "炸鸡排",
+    "pinyin": "zhajipai",
+    "category": "肉蛋",
+    "calories": 260,
+    "protein": 16,
+    "fat": 16,
+    "carbs": 12,
+    "sodium": 600,
+    "portionGrams": 150,
+    "portionLabel": "1块",
+    "source": "curated",
+    "units": [
+      {
+        "label": "块",
+        "grams": 150
+      }
+    ]
+  },
+  {
+    "name": "鸭脖",
+    "pinyin": "yabo",
+    "category": "肉蛋",
+    "calories": 210,
+    "protein": 20,
+    "fat": 11,
+    "carbs": 6,
+    "sodium": 1200,
+    "portionGrams": 100,
+    "portionLabel": "1根",
+    "source": "curated",
+    "units": [
+      {
+        "label": "根",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "牛肉干",
+    "pinyin": "niurougan",
+    "category": "肉蛋",
+    "calories": 290,
+    "protein": 42,
+    "fat": 10,
+    "carbs": 12,
+    "sodium": 1500,
+    "portionGrams": 30,
+    "portionLabel": "1小包",
+    "source": "curated",
+    "units": [
+      {
+        "label": "包",
+        "grams": 30
+      }
+    ]
+  },
+  {
+    "name": "猪肉脯",
+    "pinyin": "zhuroufu",
+    "category": "肉蛋",
+    "calories": 320,
+    "protein": 35,
+    "fat": 9,
+    "carbs": 24,
+    "sodium": 1100,
+    "portionGrams": 30,
+    "portionLabel": "1片",
+    "source": "curated",
+    "units": [
+      {
+        "label": "片",
+        "grams": 30
+      }
+    ]
+  },
+  {
+    "name": "火腿片",
+    "pinyin": "huotuipian",
+    "category": "肉蛋",
+    "calories": 160,
+    "protein": 16,
+    "fat": 7,
+    "carbs": 8,
+    "sodium": 1000,
+    "portionGrams": 20,
+    "portionLabel": "2片",
+    "source": "curated",
+    "units": [
+      {
+        "label": "片",
+        "grams": 10
+      }
+    ]
+  },
+  {
+    "name": "鸡米花",
+    "pinyin": "jimihua",
+    "category": "肉蛋",
+    "calories": 280,
+    "protein": 17,
+    "fat": 16,
+    "carbs": 16,
+    "sodium": 650,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "卤蛋",
+    "pinyin": "ludan",
+    "category": "肉蛋",
+    "calories": 155,
+    "protein": 13,
+    "fat": 10,
+    "carbs": 5,
+    "sodium": 500,
+    "portionGrams": 55,
+    "portionLabel": "1个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 55
+      }
+    ]
+  },
+  {
+    "name": "卤牛肉",
+    "pinyin": "luniurou",
+    "category": "肉蛋",
+    "calories": 190,
+    "protein": 30,
+    "fat": 6,
+    "carbs": 3,
+    "sodium": 800,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "叉烧",
+    "pinyin": "chashao",
+    "category": "肉蛋",
+    "calories": 250,
+    "protein": 24,
+    "fat": 14,
+    "carbs": 8,
+    "sodium": 900,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "午餐肉",
+    "pinyin": "wucanrou",
+    "category": "肉蛋",
+    "calories": 310,
+    "protein": 13,
+    "fat": 28,
+    "carbs": 4,
+    "sodium": 1100,
+    "portionGrams": 60,
+    "portionLabel": "2片",
+    "source": "curated",
+    "units": [
+      {
+        "label": "片",
+        "grams": 30
+      }
+    ]
+  },
+  {
+    "name": "鹌鹑蛋（熟）",
+    "pinyin": "anchundanshu",
+    "category": "肉蛋",
+    "calories": 160,
+    "protein": 13,
+    "fat": 11,
+    "carbs": 1.5,
+    "sodium": 110,
+    "portionGrams": 50,
+    "portionLabel": "5个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 10
+      }
+    ]
+  },
+  {
+    "name": "烤鸡腿",
+    "pinyin": "kaojitui",
+    "category": "肉蛋",
+    "calories": 210,
+    "protein": 22,
+    "fat": 12,
+    "carbs": 2,
+    "sodium": 550,
+    "portionGrams": 150,
+    "portionLabel": "1个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 150
+      }
+    ]
+  },
+  {
+    "name": "鸡蛋干",
+    "pinyin": "jidangan",
+    "category": "肉蛋",
+    "calories": 160,
+    "protein": 14,
+    "fat": 9,
+    "carbs": 5,
+    "sodium": 700,
+    "portionGrams": 30,
+    "portionLabel": "1小包",
+    "source": "curated",
+    "units": [
+      {
+        "label": "包",
+        "grams": 30
+      }
+    ]
+  },
+  {
+    "name": "卤鸡爪",
+    "pinyin": "lujizhua",
+    "category": "肉蛋",
+    "calories": 230,
+    "protein": 20,
+    "fat": 15,
+    "carbs": 4,
+    "sodium": 900,
+    "portionGrams": 100,
+    "portionLabel": "3只",
+    "source": "curated",
+    "units": [
+      {
+        "label": "只",
+        "grams": 33
+      }
+    ]
+  },
+  {
+    "name": "虾仁",
+    "pinyin": "xiaren",
+    "category": "水产",
+    "calories": 90,
+    "protein": 18,
+    "fat": 1.2,
+    "carbs": 1,
+    "sodium": 150,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "鱼丸",
+    "pinyin": "yuwan",
+    "category": "水产",
+    "calories": 107,
+    "protein": 12,
+    "fat": 3.5,
+    "carbs": 7,
+    "sodium": 450,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "蟹柳",
+    "pinyin": "xieliu",
+    "category": "水产",
+    "calories": 95,
+    "protein": 8,
+    "fat": 0.8,
+    "carbs": 13,
+    "sodium": 600,
+    "portionGrams": 30,
+    "portionLabel": "2根",
+    "source": "curated",
+    "units": [
+      {
+        "label": "根",
+        "grams": 15
+      }
+    ]
+  },
+  {
+    "name": "章鱼",
+    "pinyin": "zhangyu",
+    "category": "水产",
+    "calories": 82,
+    "protein": 15,
+    "fat": 1,
+    "carbs": 1.5,
+    "sodium": 230,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "小龙虾",
+    "pinyin": "xiaolongxia",
+    "category": "水产",
+    "calories": 93,
+    "protein": 18,
+    "fat": 1.5,
+    "carbs": 1,
+    "sodium": 250,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "秋刀鱼",
+    "pinyin": "qiudaoyu",
+    "category": "水产",
+    "calories": 210,
+    "protein": 19,
+    "fat": 14,
+    "carbs": 0.5,
+    "sodium": 180,
+    "portionGrams": 150,
+    "portionLabel": "1条",
+    "source": "curated",
+    "units": [
+      {
+        "label": "条",
+        "grams": 150
+      }
+    ]
+  },
+  {
+    "name": "龙利鱼",
+    "pinyin": "longliyu",
+    "category": "水产",
+    "calories": 76,
+    "protein": 15,
+    "fat": 1.5,
+    "carbs": 0.5,
+    "sodium": 130,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "巴沙鱼",
+    "pinyin": "bashayu",
+    "category": "水产",
+    "calories": 89,
+    "protein": 15,
+    "fat": 2.5,
+    "carbs": 0.5,
+    "sodium": 140,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "鱼豆腐",
+    "pinyin": "yudoufu",
+    "category": "水产",
+    "calories": 130,
+    "protein": 9,
+    "fat": 7,
+    "carbs": 8,
+    "sodium": 700,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "扇贝肉",
+    "pinyin": "shanbeirou",
+    "category": "水产",
+    "calories": 88,
+    "protein": 16,
+    "fat": 1.5,
+    "carbs": 3,
+    "sodium": 180,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "花蛤",
+    "pinyin": "huage",
+    "category": "水产",
+    "calories": 62,
+    "protein": 10,
+    "fat": 1.5,
+    "carbs": 2.5,
+    "sodium": 300,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "羽衣甘蓝",
+    "pinyin": "yuyiganlan",
+    "category": "蔬菜",
+    "calories": 50,
+    "protein": 3.3,
+    "fat": 0.8,
+    "carbs": 8,
+    "sodium": 40,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "秋葵",
+    "pinyin": "qiukui",
+    "category": "蔬菜",
+    "calories": 33,
+    "protein": 1.9,
+    "fat": 0.2,
+    "carbs": 7.5,
+    "sodium": 7,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "莲藕（熟）",
+    "pinyin": "lianoushu",
+    "category": "蔬菜",
+    "calories": 73,
+    "protein": 1.8,
+    "fat": 0.2,
+    "carbs": 16,
+    "sodium": 40,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "山药（蒸）",
+    "pinyin": "shanyaozheng",
+    "category": "蔬菜",
+    "calories": 70,
+    "protein": 1.9,
+    "fat": 0.2,
+    "carbs": 15,
+    "sodium": 10,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "南瓜（蒸）",
+    "pinyin": "nanguazheng",
+    "category": "蔬菜",
+    "calories": 26,
+    "protein": 0.7,
+    "fat": 0.1,
+    "carbs": 6,
+    "sodium": 1,
+    "portionGrams": 150,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 150
+      }
+    ]
+  },
+  {
+    "name": "烤红薯",
+    "pinyin": "kaohongshu",
+    "category": "蔬菜",
+    "calories": 110,
+    "protein": 1.8,
+    "fat": 0.2,
+    "carbs": 26,
+    "sodium": 40,
+    "portionGrams": 150,
+    "portionLabel": "1个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 150
+      }
+    ]
+  },
+  {
+    "name": "玉米笋",
+    "pinyin": "yumisun",
+    "category": "蔬菜",
+    "calories": 28,
+    "protein": 2.2,
+    "fat": 0.3,
+    "carbs": 5.5,
+    "sodium": 10,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "彩椒",
+    "pinyin": "caijiao",
+    "category": "蔬菜",
+    "calories": 28,
+    "protein": 1.0,
+    "fat": 0.2,
+    "carbs": 6,
+    "sodium": 5,
+    "portionGrams": 150,
+    "portionLabel": "1个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 150
+      }
+    ]
+  },
+  {
+    "name": "口蘑",
+    "pinyin": "koumo",
+    "category": "蔬菜",
+    "calories": 22,
+    "protein": 3.1,
+    "fat": 0.3,
+    "carbs": 3.3,
+    "sodium": 5,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "杏鲍菇",
+    "pinyin": "xingbaogu",
+    "category": "蔬菜",
+    "calories": 35,
+    "protein": 1.3,
+    "fat": 0.2,
+    "carbs": 8,
+    "sodium": 6,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "茶树菇",
+    "pinyin": "chashugu",
+    "category": "蔬菜",
+    "calories": 30,
+    "protein": 2.5,
+    "fat": 0.3,
+    "carbs": 5,
+    "sodium": 8,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "蒜薹",
+    "pinyin": "suantai",
+    "category": "蔬菜",
+    "calories": 61,
+    "protein": 2.0,
+    "fat": 0.4,
+    "carbs": 15,
+    "sodium": 20,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "苦菊",
+    "pinyin": "kuju",
+    "category": "蔬菜",
+    "calories": 22,
+    "protein": 1.5,
+    "fat": 0.3,
+    "carbs": 4,
+    "sodium": 15,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "茭白",
+    "pinyin": "jiaobai",
+    "category": "蔬菜",
+    "calories": 26,
+    "protein": 1.2,
+    "fat": 0.2,
+    "carbs": 5.9,
+    "sodium": 6,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "洋葱（炒）",
+    "pinyin": "yangcongchao",
+    "category": "蔬菜",
+    "calories": 70,
+    "protein": 1.2,
+    "fat": 4.5,
+    "carbs": 7,
+    "sodium": 120,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "圣女果",
+    "pinyin": "shengnvguo",
+    "category": "水果",
+    "calories": 22,
+    "protein": 0.9,
+    "fat": 0.2,
+    "carbs": 5,
+    "sodium": 5,
+    "portionGrams": 150,
+    "portionLabel": "15个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 10
+      }
+    ]
+  },
+  {
+    "name": "葡萄柚",
+    "pinyin": "putaoyou",
+    "category": "水果",
+    "calories": 42,
+    "protein": 0.8,
+    "fat": 0.1,
+    "carbs": 10.5,
+    "sodium": 3,
+    "portionGrams": 150,
+    "portionLabel": "半个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "番石榴",
+    "pinyin": "fanshiliu",
+    "category": "水果",
+    "calories": 68,
+    "protein": 2.6,
+    "fat": 0.9,
+    "carbs": 14,
+    "sodium": 2,
+    "portionGrams": 150,
+    "portionLabel": "1个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 150
+      }
+    ]
+  },
+  {
+    "name": "百香果",
+    "pinyin": "baixiangguo",
+    "category": "水果",
+    "calories": 97,
+    "protein": 2.2,
+    "fat": 0.7,
+    "carbs": 23,
+    "sodium": 28,
+    "portionGrams": 50,
+    "portionLabel": "1个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 50
+      }
+    ]
+  },
+  {
+    "name": "菠萝蜜",
+    "pinyin": "boluomi",
+    "category": "水果",
+    "calories": 95,
+    "protein": 1.7,
+    "fat": 0.3,
+    "carbs": 23,
+    "sodium": 5,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "榴莲",
+    "pinyin": "liulian",
+    "category": "水果",
+    "calories": 147,
+    "protein": 1.5,
+    "fat": 5.3,
+    "carbs": 27,
+    "sodium": 2,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "山竹",
+    "pinyin": "shanzhu",
+    "category": "水果",
+    "calories": 73,
+    "protein": 0.4,
+    "fat": 0.2,
+    "carbs": 18,
+    "sodium": 5,
+    "portionGrams": 100,
+    "portionLabel": "2个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 50
+      }
+    ]
+  },
+  {
+    "name": "释迦",
+    "pinyin": "shijia",
+    "category": "水果",
+    "calories": 94,
+    "protein": 2.1,
+    "fat": 0.4,
+    "carbs": 23,
+    "sodium": 5,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "人参果",
+    "pinyin": "renshenguo",
+    "category": "水果",
+    "calories": 25,
+    "protein": 0.6,
+    "fat": 0.1,
+    "carbs": 5.5,
+    "sodium": 5,
+    "portionGrams": 150,
+    "portionLabel": "1个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 150
+      }
+    ]
+  },
+  {
+    "name": "西柚",
+    "pinyin": "xiyou",
+    "category": "水果",
+    "calories": 33,
+    "protein": 0.8,
+    "fat": 0.1,
+    "carbs": 8,
+    "sodium": 2,
+    "portionGrams": 200,
+    "portionLabel": "半个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 400
+      }
+    ]
+  },
+  {
+    "name": "青提",
+    "pinyin": "qingti",
+    "category": "水果",
+    "calories": 50,
+    "protein": 0.6,
+    "fat": 0.2,
+    "carbs": 12.5,
+    "sodium": 2,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "冻干草莓",
+    "pinyin": "dongdongcaomei",
+    "category": "水果",
+    "calories": 320,
+    "protein": 4,
+    "fat": 1,
+    "carbs": 76,
+    "sodium": 30,
+    "portionGrams": 20,
+    "portionLabel": "1包",
+    "source": "curated",
+    "units": [
+      {
+        "label": "包",
+        "grams": 20
+      }
+    ]
+  },
+  {
+    "name": "芒果干",
+    "pinyin": "mangguogan",
+    "category": "水果",
+    "calories": 330,
+    "protein": 2,
+    "fat": 0.8,
+    "carbs": 80,
+    "sodium": 120,
+    "portionGrams": 30,
+    "portionLabel": "1小包",
+    "source": "curated",
+    "units": [
+      {
+        "label": "包",
+        "grams": 30
+      }
+    ]
+  },
+  {
+    "name": "桑葚干",
+    "pinyin": "sangshengan",
+    "category": "水果",
+    "calories": 290,
+    "protein": 4,
+    "fat": 1,
+    "carbs": 70,
+    "sodium": 20,
+    "portionGrams": 20,
+    "portionLabel": "1小把",
+    "source": "curated",
+    "units": [
+      {
+        "label": "把",
+        "grams": 20
+      }
+    ]
+  },
+  {
+    "name": "燕麦奶",
+    "pinyin": "yanmainai",
+    "category": "豆奶",
+    "calories": 45,
+    "protein": 0.8,
+    "fat": 1.5,
+    "carbs": 7,
+    "sodium": 40,
+    "portionGrams": 250,
+    "portionLabel": "1杯",
+    "source": "curated",
+    "units": [
+      {
+        "label": "杯",
+        "grams": 250
+      }
+    ]
+  },
+  {
+    "name": "芝士片",
+    "pinyin": "zhishipian",
+    "category": "豆奶",
+    "calories": 280,
+    "protein": 17,
+    "fat": 22,
+    "carbs": 4,
+    "sodium": 1200,
+    "portionGrams": 20,
+    "portionLabel": "1片",
+    "source": "curated",
+    "units": [
+      {
+        "label": "片",
+        "grams": 20
+      }
+    ]
+  },
+  {
+    "name": "五香豆干",
+    "pinyin": "wuxiangdougan",
+    "category": "豆奶",
+    "calories": 150,
+    "protein": 16,
+    "fat": 7,
+    "carbs": 6,
+    "sodium": 900,
+    "portionGrams": 50,
+    "portionLabel": "1块",
+    "source": "curated",
+    "units": [
+      {
+        "label": "块",
+        "grams": 50
+      }
+    ]
+  },
+  {
+    "name": "腐乳",
+    "pinyin": "furu",
+    "category": "豆奶",
+    "calories": 135,
+    "protein": 12,
+    "fat": 8,
+    "carbs": 4,
+    "sodium": 2500,
+    "portionGrams": 15,
+    "portionLabel": "1块",
+    "source": "curated",
+    "units": [
+      {
+        "label": "块",
+        "grams": 15
+      }
+    ]
+  },
+  {
+    "name": "豆腐脑",
+    "pinyin": "doufunao",
+    "category": "豆奶",
+    "calories": 15,
+    "protein": 1.8,
+    "fat": 0.8,
+    "carbs": 0.5,
+    "sodium": 10,
+    "portionGrams": 300,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "低脂酸奶",
+    "pinyin": "dizhisuannai",
+    "category": "豆奶",
+    "calories": 57,
+    "protein": 4.5,
+    "fat": 1.5,
+    "carbs": 6.5,
+    "sodium": 50,
+    "portionGrams": 150,
+    "portionLabel": "1杯",
+    "source": "curated",
+    "units": [
+      {
+        "label": "杯",
+        "grams": 150
+      }
+    ]
+  },
+  {
+    "name": "黑豆浆",
+    "pinyin": "heidoujiang",
+    "category": "豆奶",
+    "calories": 30,
+    "protein": 2.8,
+    "fat": 1.4,
+    "carbs": 1.5,
+    "sodium": 5,
+    "portionGrams": 250,
+    "portionLabel": "1杯",
+    "source": "curated",
+    "units": [
+      {
+        "label": "杯",
+        "grams": 250
+      }
+    ]
+  },
+  {
+    "name": "素鸡",
+    "pinyin": "suji",
+    "category": "豆奶",
+    "calories": 140,
+    "protein": 15,
+    "fat": 6,
+    "carbs": 6,
+    "sodium": 700,
+    "portionGrams": 100,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "油豆腐",
+    "pinyin": "youdoufu",
+    "category": "豆奶",
+    "calories": 245,
+    "protein": 17,
+    "fat": 18,
+    "carbs": 8,
+    "sodium": 15,
+    "portionGrams": 50,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 50
+      }
+    ]
+  },
+  {
+    "name": "红豆沙",
+    "pinyin": "hongdousha",
+    "category": "豆奶",
+    "calories": 240,
+    "protein": 5.5,
+    "fat": 1,
+    "carbs": 52,
+    "sodium": 30,
+    "portionGrams": 50,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 50
+      }
+    ]
+  },
+  {
+    "name": "纳豆",
+    "pinyin": "nadou",
+    "category": "豆奶",
+    "calories": 212,
+    "protein": 17,
+    "fat": 11,
+    "carbs": 14,
+    "sodium": 5,
+    "portionGrams": 50,
+    "portionLabel": "1盒",
+    "source": "curated",
+    "units": [
+      {
+        "label": "盒",
+        "grams": 50
+      }
+    ]
+  },
+  {
+    "name": "鱼香茄子",
+    "pinyin": "yuxiangqiezi",
+    "category": "菜品",
+    "calories": 130,
+    "protein": 3.0,
+    "fat": 8.5,
+    "carbs": 10,
+    "sodium": 480,
+    "portionGrams": 200,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 200
+      }
+    ]
+  },
+  {
+    "name": "酸辣土豆丝",
+    "pinyin": "suanlatudousi",
+    "category": "菜品",
+    "calories": 100,
+    "protein": 2.0,
+    "fat": 4.5,
+    "carbs": 14,
+    "sodium": 380,
+    "portionGrams": 200,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 200
+      }
+    ]
+  },
+  {
+    "name": "干锅花菜",
+    "pinyin": "ganguohuacai",
+    "category": "菜品",
+    "calories": 130,
+    "protein": 4.5,
+    "fat": 9.5,
+    "carbs": 7,
+    "sodium": 520,
+    "portionGrams": 200,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 200
+      }
+    ]
+  },
+  {
+    "name": "手撕包菜",
+    "pinyin": "shousibaocai",
+    "category": "菜品",
+    "calories": 85,
+    "protein": 1.8,
+    "fat": 5.5,
+    "carbs": 7,
+    "sodium": 350,
+    "portionGrams": 200,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 200
+      }
+    ]
+  },
+  {
+    "name": "蚝油生菜",
+    "pinyin": "haoyoushengcai",
+    "category": "菜品",
+    "calories": 55,
+    "protein": 1.5,
+    "fat": 3.2,
+    "carbs": 5,
+    "sodium": 320,
+    "portionGrams": 200,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 200
+      }
+    ]
+  },
+  {
+    "name": "西红柿炖牛腩",
+    "pinyin": "xihongshidunniunan",
+    "category": "菜品",
+    "calories": 135,
+    "protein": 10,
+    "fat": 8,
+    "carbs": 5.5,
+    "sodium": 420,
+    "portionGrams": 250,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 250
+      }
+    ]
+  },
+  {
+    "name": "红烧排骨",
+    "pinyin": "hongshaopaigu",
+    "category": "菜品",
+    "calories": 250,
+    "protein": 18,
+    "fat": 17,
+    "carbs": 7,
+    "sodium": 520,
+    "portionGrams": 200,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 200
+      }
+    ]
+  },
+  {
+    "name": "糖醋排骨",
+    "pinyin": "tangcupaigu",
+    "category": "菜品",
+    "calories": 280,
+    "protein": 17,
+    "fat": 16,
+    "carbs": 17,
+    "sodium": 480,
+    "portionGrams": 200,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 200
+      }
+    ]
+  },
+  {
+    "name": "粉蒸肉",
+    "pinyin": "fenzhengrou",
+    "category": "菜品",
+    "calories": 280,
+    "protein": 13,
+    "fat": 20,
+    "carbs": 12,
+    "sodium": 600,
+    "portionGrams": 200,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 200
+      }
+    ]
+  },
+  {
+    "name": "梅菜扣肉",
+    "pinyin": "meicaikourou",
+    "category": "菜品",
+    "calories": 330,
+    "protein": 14,
+    "fat": 29,
+    "carbs": 6,
+    "sodium": 850,
+    "portionGrams": 200,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 200
+      }
+    ]
+  },
+  {
+    "name": "剁椒鱼头",
+    "pinyin": "duojiaoyutou",
+    "category": "菜品",
+    "calories": 110,
+    "protein": 16,
+    "fat": 4,
+    "carbs": 2.5,
+    "sodium": 550,
+    "portionGrams": 300,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "水煮牛肉",
+    "pinyin": "shuizhuniurou",
+    "category": "菜品",
+    "calories": 170,
+    "protein": 14,
+    "fat": 11,
+    "carbs": 4,
+    "sodium": 700,
+    "portionGrams": 250,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 250
+      }
+    ]
+  },
+  {
+    "name": "毛血旺",
+    "pinyin": "maoxuewang",
+    "category": "菜品",
+    "calories": 180,
+    "protein": 13,
+    "fat": 12,
+    "carbs": 5,
+    "sodium": 900,
+    "portionGrams": 300,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "辣子鸡",
+    "pinyin": "laziji",
+    "category": "菜品",
+    "calories": 260,
+    "protein": 20,
+    "fat": 17,
+    "carbs": 7,
+    "sodium": 700,
+    "portionGrams": 200,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 200
+      }
+    ]
+  },
+  {
+    "name": "口水鸡",
+    "pinyin": "koushuiji",
+    "category": "菜品",
+    "calories": 210,
+    "protein": 20,
+    "fat": 14,
+    "carbs": 3,
+    "sodium": 650,
+    "portionGrams": 200,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 200
+      }
+    ]
+  },
+  {
+    "name": "白灼虾",
+    "pinyin": "baizhuoxia",
+    "category": "菜品",
+    "calories": 95,
+    "protein": 19,
+    "fat": 1.2,
+    "carbs": 1,
+    "sodium": 280,
+    "portionGrams": 150,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 150
+      }
+    ]
+  },
+  {
+    "name": "清炒虾仁",
+    "pinyin": "qingchaoxiaren",
+    "category": "菜品",
+    "calories": 110,
+    "protein": 15,
+    "fat": 4.5,
+    "carbs": 3,
+    "sodium": 380,
+    "portionGrams": 150,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 150
+      }
+    ]
+  },
+  {
+    "name": "干贝蒸蛋",
+    "pinyin": "ganbeizhengdan",
+    "category": "菜品",
+    "calories": 110,
+    "protein": 9,
+    "fat": 7,
+    "carbs": 2,
+    "sodium": 300,
+    "portionGrams": 150,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 150
+      }
+    ]
+  },
+  {
+    "name": "蒸蛋羹",
+    "pinyin": "zhengdangeng",
+    "category": "菜品",
+    "calories": 65,
+    "protein": 5.5,
+    "fat": 4.2,
+    "carbs": 1.2,
+    "sodium": 180,
+    "portionGrams": 150,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 150
+      }
+    ]
+  },
+  {
+    "name": "青椒炒蛋",
+    "pinyin": "qingjiaochaodan",
+    "category": "菜品",
+    "calories": 140,
+    "protein": 8.5,
+    "fat": 10,
+    "carbs": 4,
+    "sodium": 350,
+    "portionGrams": 150,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 150
+      }
+    ]
+  },
+  {
+    "name": "韭菜炒蛋",
+    "pinyin": "jiucaichaodan",
+    "category": "菜品",
+    "calories": 130,
+    "protein": 8,
+    "fat": 9,
+    "carbs": 4.5,
+    "sodium": 320,
+    "portionGrams": 150,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 150
+      }
+    ]
+  },
+  {
+    "name": "西葫芦炒蛋",
+    "pinyin": "xihuluchaodan",
+    "category": "菜品",
+    "calories": 90,
+    "protein": 5.5,
+    "fat": 6,
+    "carbs": 4,
+    "sodium": 280,
+    "portionGrams": 150,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 150
+      }
+    ]
+  },
+  {
+    "name": "木耳炒肉",
+    "pinyin": "muercaorou",
+    "category": "菜品",
+    "calories": 140,
+    "protein": 10,
+    "fat": 9,
+    "carbs": 5,
+    "sodium": 400,
+    "portionGrams": 150,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 150
+      }
+    ]
+  },
+  {
+    "name": "香菇滑鸡",
+    "pinyin": "xiangguhuaji",
+    "category": "菜品",
+    "calories": 150,
+    "protein": 14,
+    "fat": 8,
+    "carbs": 6,
+    "sodium": 420,
+    "portionGrams": 200,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 200
+      }
+    ]
+  },
+  {
+    "name": "土豆烧鸡",
+    "pinyin": "tudoushaoji",
+    "category": "菜品",
+    "calories": 150,
+    "protein": 12,
+    "fat": 8,
+    "carbs": 9,
+    "sodium": 450,
+    "portionGrams": 250,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 250
+      }
+    ]
+  },
+  {
+    "name": "咖喱鸡",
+    "pinyin": "galiji",
+    "category": "菜品",
+    "calories": 150,
+    "protein": 11,
+    "fat": 8.5,
+    "carbs": 8.5,
+    "sodium": 450,
+    "portionGrams": 250,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 250
+      }
+    ]
+  },
+  {
+    "name": "金枪鱼沙拉",
+    "pinyin": "jinqiangyushala",
+    "category": "菜品",
+    "calories": 110,
+    "protein": 9,
+    "fat": 6,
+    "carbs": 5,
+    "sodium": 300,
+    "portionGrams": 250,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 250
+      }
+    ]
+  },
+  {
+    "name": "煎鸡胸沙拉",
+    "pinyin": "jianjixiongshala",
+    "category": "菜品",
+    "calories": 105,
+    "protein": 12,
+    "fat": 4,
+    "carbs": 5,
+    "sodium": 280,
+    "portionGrams": 250,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 250
+      }
+    ]
+  },
+  {
+    "name": "手抓羊肉",
+    "pinyin": "shouzhuayangrou",
+    "category": "菜品",
+    "calories": 260,
+    "protein": 22,
+    "fat": 18,
+    "carbs": 2,
+    "sodium": 450,
+    "portionGrams": 200,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 200
+      }
+    ]
+  },
+  {
+    "name": "烤鱼",
+    "pinyin": "kaoyu",
+    "category": "菜品",
+    "calories": 170,
+    "protein": 17,
+    "fat": 10,
+    "carbs": 3,
+    "sodium": 600,
+    "portionGrams": 300,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "麻辣香锅",
+    "pinyin": "malaxiangguo",
+    "category": "菜品",
+    "calories": 210,
+    "protein": 10,
+    "fat": 15,
+    "carbs": 9,
+    "sodium": 900,
+    "portionGrams": 300,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "冒菜",
+    "pinyin": "maocai",
+    "category": "菜品",
+    "calories": 150,
+    "protein": 8,
+    "fat": 9,
+    "carbs": 9,
+    "sodium": 800,
+    "portionGrams": 350,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 350
+      }
+    ]
+  },
+  {
+    "name": "凉皮",
+    "pinyin": "liangpi",
+    "category": "菜品",
+    "calories": 140,
+    "protein": 3.5,
+    "fat": 4,
+    "carbs": 23,
+    "sodium": 500,
+    "portionGrams": 250,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 250
+      }
+    ]
+  },
+  {
+    "name": "照烧鸡腿饭",
+    "pinyin": "zhaoshaojituifan",
+    "category": "套餐",
+    "calories": 170,
+    "protein": 10,
+    "fat": 6,
+    "carbs": 20,
+    "sodium": 480,
+    "portionGrams": 350,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 350
+      }
+    ]
+  },
+  {
+    "name": "番茄牛腩饭",
+    "pinyin": "fanqieniunanfan",
+    "category": "套餐",
+    "calories": 145,
+    "protein": 8.5,
+    "fat": 5,
+    "carbs": 17,
+    "sodium": 420,
+    "portionGrams": 400,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 400
+      }
+    ]
+  },
+  {
+    "name": "宫保鸡丁饭",
+    "pinyin": "gongbaojidingfan",
+    "category": "套餐",
+    "calories": 165,
+    "protein": 9,
+    "fat": 6,
+    "carbs": 19,
+    "sodium": 520,
+    "portionGrams": 400,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 400
+      }
+    ]
+  },
+  {
+    "name": "卤肉饭",
+    "pinyin": "luroufan",
+    "category": "套餐",
+    "calories": 190,
+    "protein": 8,
+    "fat": 9,
+    "carbs": 19,
+    "sodium": 550,
+    "portionGrams": 350,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 350
+      }
+    ]
+  },
+  {
+    "name": "鸡排饭",
+    "pinyin": "jipaifan",
+    "category": "套餐",
+    "calories": 200,
+    "protein": 9.5,
+    "fat": 9.5,
+    "carbs": 21,
+    "sodium": 600,
+    "portionGrams": 400,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 400
+      }
+    ]
+  },
+  {
+    "name": "咖喱鸡肉饭",
+    "pinyin": "galijiroufan",
+    "category": "套餐",
+    "calories": 160,
+    "protein": 8.5,
+    "fat": 6,
+    "carbs": 19,
+    "sodium": 480,
+    "portionGrams": 400,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 400
+      }
+    ]
+  },
+  {
+    "name": "鱼香肉丝盖饭",
+    "pinyin": "yuxiangrousigaifan",
+    "category": "套餐",
+    "calories": 175,
+    "protein": 8,
+    "fat": 6.5,
+    "carbs": 22,
+    "sodium": 560,
+    "portionGrams": 400,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 400
+      }
+    ]
+  },
+  {
+    "name": "黄焖排骨饭",
+    "pinyin": "huangmenpaigufan",
+    "category": "套餐",
+    "calories": 190,
+    "protein": 10,
+    "fat": 8,
+    "carbs": 20,
+    "sodium": 560,
+    "portionGrams": 400,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 400
+      }
+    ]
+  },
+  {
+    "name": "肥牛饭",
+    "pinyin": "feiniufan",
+    "category": "套餐",
+    "calories": 185,
+    "protein": 9,
+    "fat": 7,
+    "carbs": 22,
+    "sodium": 520,
+    "portionGrams": 400,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 400
+      }
+    ]
+  },
+  {
+    "name": "咖喱牛肉饭",
+    "pinyin": "galiniuroufan",
+    "category": "套餐",
+    "calories": 165,
+    "protein": 9,
+    "fat": 6,
+    "carbs": 19,
+    "sodium": 480,
+    "portionGrams": 400,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 400
+      }
+    ]
+  },
+  {
+    "name": "手抓饭",
+    "pinyin": "shouzhuafan",
+    "category": "套餐",
+    "calories": 190,
+    "protein": 8,
+    "fat": 7,
+    "carbs": 25,
+    "sodium": 380,
+    "portionGrams": 350,
+    "portionLabel": "1份",
+    "source": "curated",
+    "units": [
+      {
+        "label": "份",
+        "grams": 350
+      }
+    ]
+  },
+  {
+    "name": "冬瓜排骨汤",
+    "pinyin": "dongguaipaigutang",
+    "category": "汤粥",
+    "calories": 60,
+    "protein": 5,
+    "fat": 4,
+    "carbs": 1.5,
+    "sodium": 250,
+    "portionGrams": 300,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "玉米排骨汤",
+    "pinyin": "yumipaigutang",
+    "category": "汤粥",
+    "calories": 70,
+    "protein": 5,
+    "fat": 4,
+    "carbs": 3,
+    "sodium": 240,
+    "portionGrams": 300,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "鲫鱼豆腐汤",
+    "pinyin": "jiyudoufutang",
+    "category": "汤粥",
+    "calories": 65,
+    "protein": 7,
+    "fat": 3.5,
+    "carbs": 1.5,
+    "sodium": 220,
+    "portionGrams": 300,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "酸辣汤",
+    "pinyin": "suanlatang",
+    "category": "汤粥",
+    "calories": 55,
+    "protein": 3.5,
+    "fat": 2.5,
+    "carbs": 5,
+    "sodium": 600,
+    "portionGrams": 300,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "胡辣汤",
+    "pinyin": "hulatang",
+    "category": "汤粥",
+    "calories": 75,
+    "protein": 4,
+    "fat": 3,
+    "carbs": 8,
+    "sodium": 700,
+    "portionGrams": 300,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "银耳莲子羹",
+    "pinyin": "yinuerlianzigeng",
+    "category": "汤粥",
+    "calories": 55,
+    "protein": 0.8,
+    "fat": 0.2,
+    "carbs": 13,
+    "sodium": 10,
+    "portionGrams": 250,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 250
+      }
+    ]
+  },
+  {
+    "name": "绿豆粥",
+    "pinyin": "lvdouzhou",
+    "category": "汤粥",
+    "calories": 55,
+    "protein": 2,
+    "fat": 0.3,
+    "carbs": 11,
+    "sodium": 5,
+    "portionGrams": 300,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "红豆薏米粥",
+    "pinyin": "hongdouyimizhou",
+    "category": "汤粥",
+    "calories": 58,
+    "protein": 2,
+    "fat": 0.3,
+    "carbs": 12,
+    "sodium": 5,
+    "portionGrams": 300,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "皮蛋豆腐汤",
+    "pinyin": "pidandoufutang",
+    "category": "汤粥",
+    "calories": 45,
+    "protein": 4,
+    "fat": 2.2,
+    "carbs": 2,
+    "sodium": 280,
+    "portionGrams": 300,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "罗宋汤",
+    "pinyin": "luosongtang",
+    "category": "汤粥",
+    "calories": 70,
+    "protein": 4.5,
+    "fat": 3,
+    "carbs": 6,
+    "sodium": 350,
+    "portionGrams": 300,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "味噌汤",
+    "pinyin": "weizengtang",
+    "category": "汤粥",
+    "calories": 35,
+    "protein": 2.5,
+    "fat": 1.3,
+    "carbs": 3.2,
+    "sodium": 600,
+    "portionGrams": 250,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 250
+      }
+    ]
+  },
+  {
+    "name": "南瓜浓汤",
+    "pinyin": "nanguanongtang",
+    "category": "汤粥",
+    "calories": 65,
+    "protein": 1.2,
+    "fat": 2.5,
+    "carbs": 9,
+    "sodium": 180,
+    "portionGrams": 250,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 250
+      }
+    ]
+  },
+  {
+    "name": "海带豆腐汤",
+    "pinyin": "haidaidoufutang",
+    "category": "汤粥",
+    "calories": 40,
+    "protein": 3.5,
+    "fat": 2,
+    "carbs": 2,
+    "sodium": 260,
+    "portionGrams": 300,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "羊肉汤",
+    "pinyin": "yangroutang",
+    "category": "汤粥",
+    "calories": 85,
+    "protein": 8,
+    "fat": 5,
+    "carbs": 1.5,
+    "sodium": 280,
+    "portionGrams": 300,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "苏打饼干",
+    "pinyin": "sudabinggan",
+    "category": "零食",
+    "calories": 408,
+    "protein": 8.5,
+    "fat": 12,
+    "carbs": 66,
+    "sodium": 550,
+    "portionGrams": 25,
+    "portionLabel": "4片",
+    "source": "curated",
+    "units": [
+      {
+        "label": "片",
+        "grams": 6.25
+      }
+    ]
+  },
+  {
+    "name": "曲奇",
+    "pinyin": "quqi",
+    "category": "零食",
+    "calories": 480,
+    "protein": 6,
+    "fat": 24,
+    "carbs": 60,
+    "sodium": 300,
+    "portionGrams": 25,
+    "portionLabel": "2块",
+    "source": "curated",
+    "units": [
+      {
+        "label": "块",
+        "grams": 12.5
+      }
+    ]
+  },
+  {
+    "name": "蛋黄酥",
+    "pinyin": "danhuangsu",
+    "category": "零食",
+    "calories": 420,
+    "protein": 6.5,
+    "fat": 24,
+    "carbs": 46,
+    "sodium": 200,
+    "portionGrams": 60,
+    "portionLabel": "1个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 60
+      }
+    ]
+  },
+  {
+    "name": "月饼",
+    "pinyin": "yuebing",
+    "category": "零食",
+    "calories": 400,
+    "protein": 7,
+    "fat": 18,
+    "carbs": 55,
+    "sodium": 180,
+    "portionGrams": 60,
+    "portionLabel": "1个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 60
+      }
+    ]
+  },
+  {
+    "name": "沙琪玛",
+    "pinyin": "shaqima",
+    "category": "零食",
+    "calories": 500,
+    "protein": 6,
+    "fat": 25,
+    "carbs": 64,
+    "sodium": 150,
+    "portionGrams": 30,
+    "portionLabel": "1块",
+    "source": "curated",
+    "units": [
+      {
+        "label": "块",
+        "grams": 30
+      }
+    ]
+  },
+  {
+    "name": "辣条",
+    "pinyin": "latiao",
+    "category": "零食",
+    "calories": 420,
+    "protein": 12,
+    "fat": 20,
+    "carbs": 48,
+    "sodium": 2500,
+    "portionGrams": 25,
+    "portionLabel": "1小包",
+    "source": "curated",
+    "units": [
+      {
+        "label": "包",
+        "grams": 25
+      }
+    ]
+  },
+  {
+    "name": "海苔",
+    "pinyin": "haitai",
+    "category": "零食",
+    "calories": 300,
+    "protein": 30,
+    "fat": 8,
+    "carbs": 35,
+    "sodium": 1500,
+    "portionGrams": 5,
+    "portionLabel": "1小包",
+    "source": "curated",
+    "units": [
+      {
+        "label": "包",
+        "grams": 5
+      }
+    ]
+  },
+  {
+    "name": "牛肉粒",
+    "pinyin": "niurouli",
+    "category": "零食",
+    "calories": 330,
+    "protein": 45,
+    "fat": 10,
+    "carbs": 15,
+    "sodium": 1300,
+    "portionGrams": 20,
+    "portionLabel": "1小包",
+    "source": "curated",
+    "units": [
+      {
+        "label": "包",
+        "grams": 20
+      }
+    ]
+  },
+  {
+    "name": "酸奶块",
+    "pinyin": "suannaikuai",
+    "category": "零食",
+    "calories": 380,
+    "protein": 12,
+    "fat": 14,
+    "carbs": 50,
+    "sodium": 180,
+    "portionGrams": 15,
+    "portionLabel": "1小包",
+    "source": "curated",
+    "units": [
+      {
+        "label": "包",
+        "grams": 15
+      }
+    ]
+  },
+  {
+    "name": "龟苓膏",
+    "pinyin": "guilinggao",
+    "category": "零食",
+    "calories": 45,
+    "protein": 0.5,
+    "fat": 0.1,
+    "carbs": 10.5,
+    "sodium": 15,
+    "portionGrams": 200,
+    "portionLabel": "1碗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "碗",
+        "grams": 200
+      }
+    ]
+  },
+  {
+    "name": "果冻",
+    "pinyin": "guodong",
+    "category": "零食",
+    "calories": 65,
+    "protein": 0.2,
+    "fat": 0.1,
+    "carbs": 16,
+    "sodium": 30,
+    "portionGrams": 100,
+    "portionLabel": "1个",
+    "source": "curated",
+    "units": [
+      {
+        "label": "个",
+        "grams": 100
+      }
+    ]
+  },
+  {
+    "name": "爆米花",
+    "pinyin": "baomihua",
+    "category": "零食",
+    "calories": 460,
+    "protein": 5,
+    "fat": 21,
+    "carbs": 62,
+    "sodium": 500,
+    "portionGrams": 40,
+    "portionLabel": "1小桶",
+    "source": "curated",
+    "units": [
+      {
+        "label": "桶",
+        "grams": 40
+      }
+    ]
+  },
+  {
+    "name": "锅巴",
+    "pinyin": "guoba",
+    "category": "零食",
+    "calories": 480,
+    "protein": 7,
+    "fat": 22,
+    "carbs": 63,
+    "sodium": 900,
+    "portionGrams": 30,
+    "portionLabel": "1小包",
+    "source": "curated",
+    "units": [
+      {
+        "label": "包",
+        "grams": 30
+      }
+    ]
+  },
+  {
+    "name": "麻花",
+    "pinyin": "mahua",
+    "category": "零食",
+    "calories": 520,
+    "protein": 7,
+    "fat": 28,
+    "carbs": 60,
+    "sodium": 200,
+    "portionGrams": 40,
+    "portionLabel": "1根",
+    "source": "curated",
+    "units": [
+      {
+        "label": "根",
+        "grams": 40
+      }
+    ]
+  },
+  {
+    "name": "蛋卷",
+    "pinyin": "danjuan",
+    "category": "零食",
+    "calories": 490,
+    "protein": 7,
+    "fat": 23,
+    "carbs": 62,
+    "sodium": 250,
+    "portionGrams": 20,
+    "portionLabel": "1根",
+    "source": "curated",
+    "units": [
+      {
+        "label": "根",
+        "grams": 20
+      }
+    ]
+  },
+  {
+    "name": "黑巧克力",
+    "pinyin": "heiqiaokeli",
+    "category": "零食",
+    "calories": 560,
+    "protein": 8,
+    "fat": 40,
+    "carbs": 42,
+    "sodium": 20,
+    "portionGrams": 20,
+    "portionLabel": "2块",
+    "source": "curated",
+    "units": [
+      {
+        "label": "块",
+        "grams": 10
+      }
+    ]
+  },
+  {
+    "name": "椰枣",
+    "pinyin": "yezao",
+    "category": "零食",
+    "calories": 280,
+    "protein": 2.5,
+    "fat": 0.4,
+    "carbs": 68,
+    "sodium": 30,
+    "portionGrams": 30,
+    "portionLabel": "2颗",
+    "source": "curated",
+    "units": [
+      {
+        "label": "颗",
+        "grams": 15
+      }
+    ]
+  },
+  {
+    "name": "山楂片",
+    "pinyin": "shanzhapian",
+    "category": "零食",
+    "calories": 330,
+    "protein": 0.8,
+    "fat": 0.5,
+    "carbs": 82,
+    "sodium": 40,
+    "portionGrams": 20,
+    "portionLabel": "1小包",
+    "source": "curated",
+    "units": [
+      {
+        "label": "包",
+        "grams": 20
+      }
+    ]
+  },
+  {
+    "name": "美式咖啡",
+    "pinyin": "meishikafei",
+    "category": "饮品",
+    "calories": 2,
+    "protein": 0.1,
+    "fat": 0,
+    "carbs": 0.3,
+    "sodium": 2,
+    "portionGrams": 350,
+    "portionLabel": "1杯",
+    "source": "curated",
+    "units": [
+      {
+        "label": "杯",
+        "grams": 350
+      }
+    ]
+  },
+  {
+    "name": "卡布奇诺",
+    "pinyin": "kabuqinuo",
+    "category": "饮品",
+    "calories": 45,
+    "protein": 2.4,
+    "fat": 2.3,
+    "carbs": 4,
+    "sodium": 30,
+    "portionGrams": 300,
+    "portionLabel": "1杯",
+    "source": "curated",
+    "units": [
+      {
+        "label": "杯",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "摩卡",
+    "pinyin": "moka",
+    "category": "饮品",
+    "calories": 75,
+    "protein": 2.8,
+    "fat": 3,
+    "carbs": 9,
+    "sodium": 35,
+    "portionGrams": 350,
+    "portionLabel": "1杯",
+    "source": "curated",
+    "units": [
+      {
+        "label": "杯",
+        "grams": 350
+      }
+    ]
+  },
+  {
+    "name": "焦糖玛奇朵",
+    "pinyin": "jiaotangmaqiduo",
+    "category": "饮品",
+    "calories": 70,
+    "protein": 2.5,
+    "fat": 2.8,
+    "carbs": 8.5,
+    "sodium": 35,
+    "portionGrams": 350,
+    "portionLabel": "1杯",
+    "source": "curated",
+    "units": [
+      {
+        "label": "杯",
+        "grams": 350
+      }
+    ]
+  },
+  {
+    "name": "奶茶（半糖）",
+    "pinyin": "naichabantang",
+    "category": "饮品",
+    "calories": 60,
+    "protein": 1.2,
+    "fat": 2.2,
+    "carbs": 9,
+    "sodium": 25,
+    "portionGrams": 500,
+    "portionLabel": "1杯",
+    "source": "curated",
+    "units": [
+      {
+        "label": "杯",
+        "grams": 500
+      }
+    ]
+  },
+  {
+    "name": "奶茶（无糖）",
+    "pinyin": "naichawutang",
+    "category": "饮品",
+    "calories": 35,
+    "protein": 1.0,
+    "fat": 1.5,
+    "carbs": 4,
+    "sodium": 20,
+    "portionGrams": 500,
+    "portionLabel": "1杯",
+    "source": "curated",
+    "units": [
+      {
+        "label": "杯",
+        "grams": 500
+      }
+    ]
+  },
+  {
+    "name": "柠檬水（无糖）",
+    "pinyin": "ningmengshuiwutang",
+    "category": "饮品",
+    "calories": 2,
+    "protein": 0.1,
+    "fat": 0,
+    "carbs": 0.4,
+    "sodium": 2,
+    "portionGrams": 500,
+    "portionLabel": "1杯",
+    "source": "curated",
+    "units": [
+      {
+        "label": "杯",
+        "grams": 500
+      }
+    ]
+  },
+  {
+    "name": "柠檬茶（少糖）",
+    "pinyin": "ningmengchashaotang",
+    "category": "饮品",
+    "calories": 30,
+    "protein": 0.2,
+    "fat": 0.1,
+    "carbs": 7.5,
+    "sodium": 10,
+    "portionGrams": 500,
+    "portionLabel": "1杯",
+    "source": "curated",
+    "units": [
+      {
+        "label": "杯",
+        "grams": 500
+      }
+    ]
+  },
+  {
+    "name": "椰子水",
+    "pinyin": "yezishui",
+    "category": "饮品",
+    "calories": 19,
+    "protein": 0.7,
+    "fat": 0.2,
+    "carbs": 3.7,
+    "sodium": 25,
+    "portionGrams": 330,
+    "portionLabel": "1瓶",
+    "source": "curated",
+    "units": [
+      {
+        "label": "瓶",
+        "grams": 330
+      }
+    ]
+  },
+  {
+    "name": "乌龙茶（无糖）",
+    "pinyin": "wulongchawutang",
+    "category": "饮品",
+    "calories": 0.5,
+    "protein": 0.1,
+    "fat": 0,
+    "carbs": 0.1,
+    "sodium": 3,
+    "portionGrams": 500,
+    "portionLabel": "1瓶",
+    "source": "curated",
+    "units": [
+      {
+        "label": "瓶",
+        "grams": 500
+      }
+    ]
+  },
+  {
+    "name": "绿茶（无糖）",
+    "pinyin": "lvchawutang",
+    "category": "饮品",
+    "calories": 0.5,
+    "protein": 0.1,
+    "fat": 0,
+    "carbs": 0.1,
+    "sodium": 2,
+    "portionGrams": 500,
+    "portionLabel": "1瓶",
+    "source": "curated",
+    "units": [
+      {
+        "label": "瓶",
+        "grams": 500
+      }
+    ]
+  },
+  {
+    "name": "功能饮料",
+    "pinyin": "gongnengyinliao",
+    "category": "饮品",
+    "calories": 45,
+    "protein": 0.2,
+    "fat": 0,
+    "carbs": 11,
+    "sodium": 50,
+    "portionGrams": 250,
+    "portionLabel": "1罐",
+    "source": "curated",
+    "units": [
+      {
+        "label": "罐",
+        "grams": 250
+      }
+    ]
+  },
+  {
+    "name": "橙汁（鲜榨）",
+    "pinyin": "chengzhixianzha",
+    "category": "饮品",
+    "calories": 45,
+    "protein": 0.7,
+    "fat": 0.2,
+    "carbs": 10.5,
+    "sodium": 5,
+    "portionGrams": 250,
+    "portionLabel": "1杯",
+    "source": "curated",
+    "units": [
+      {
+        "label": "杯",
+        "grams": 250
+      }
+    ]
+  },
+  {
+    "name": "甜豆浆",
+    "pinyin": "tiandoujiang",
+    "category": "饮品",
+    "calories": 55,
+    "protein": 2.8,
+    "fat": 1.5,
+    "carbs": 7.5,
+    "sodium": 15,
+    "portionGrams": 300,
+    "portionLabel": "1杯",
+    "source": "curated",
+    "units": [
+      {
+        "label": "杯",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "酸梅汤",
+    "pinyin": "suanmeitang",
+    "category": "饮品",
+    "calories": 45,
+    "protein": 0.2,
+    "fat": 0.1,
+    "carbs": 11,
+    "sodium": 15,
+    "portionGrams": 300,
+    "portionLabel": "1杯",
+    "source": "curated",
+    "units": [
+      {
+        "label": "杯",
+        "grams": 300
+      }
+    ]
+  },
+  {
+    "name": "苏打水（无糖）",
+    "pinyin": "sudashuiwutang",
+    "category": "饮品",
+    "calories": 0,
+    "protein": 0,
+    "fat": 0,
+    "carbs": 0,
+    "sodium": 30,
+    "portionGrams": 330,
+    "portionLabel": "1瓶",
+    "source": "curated",
+    "units": [
+      {
+        "label": "瓶",
+        "grams": 330
+      }
+    ]
+  },
+  {
+    "name": "红酒",
+    "pinyin": "hongjiu",
+    "category": "饮品",
+    "calories": 85,
+    "protein": 0.1,
+    "fat": 0,
+    "carbs": 2.5,
+    "sodium": 5,
+    "portionGrams": 150,
+    "portionLabel": "1杯",
+    "source": "curated",
+    "units": [
+      {
+        "label": "杯",
+        "grams": 150
+      }
+    ]
+  },
+  {
+    "name": "气泡水",
+    "pinyin": "qipaoshui",
+    "category": "饮品",
+    "calories": 0,
+    "protein": 0,
+    "fat": 0,
+    "carbs": 0,
+    "sodium": 10,
+    "portionGrams": 330,
+    "portionLabel": "1瓶",
+    "source": "curated",
+    "units": [
+      {
+        "label": "瓶",
+        "grams": 330
+      }
+    ]
+  },
+  {
+    "name": "番茄酱",
+    "pinyin": "fanqiejiang",
+    "category": "调味",
+    "calories": 100,
+    "protein": 1.3,
+    "fat": 0.2,
+    "carbs": 24,
+    "sodium": 1100,
+    "portionGrams": 15,
+    "portionLabel": "1勺",
+    "source": "curated",
+    "units": [
+      {
+        "label": "勺",
+        "grams": 15
+      }
+    ]
+  },
+  {
+    "name": "豆瓣酱",
+    "pinyin": "doubanjiang",
+    "category": "调味",
+    "calories": 180,
+    "protein": 12,
+    "fat": 6,
+    "carbs": 20,
+    "sodium": 6500,
+    "portionGrams": 15,
+    "portionLabel": "1勺",
+    "source": "curated",
+    "units": [
+      {
+        "label": "勺",
+        "grams": 15
+      }
+    ]
+  },
+  {
+    "name": "甜面酱",
+    "pinyin": "tianmianjiang",
+    "category": "调味",
+    "calories": 140,
+    "protein": 5,
+    "fat": 0.5,
+    "carbs": 28,
+    "sodium": 2000,
+    "portionGrams": 15,
+    "portionLabel": "1勺",
+    "source": "curated",
+    "units": [
+      {
+        "label": "勺",
+        "grams": 15
+      }
+    ]
+  },
+  {
+    "name": "辣椒酱",
+    "pinyin": "lajiaojiang",
+    "category": "调味",
+    "calories": 90,
+    "protein": 2,
+    "fat": 3,
+    "carbs": 14,
+    "sodium": 4000,
+    "portionGrams": 15,
+    "portionLabel": "1勺",
+    "source": "curated",
+    "units": [
+      {
+        "label": "勺",
+        "grams": 15
+      }
+    ]
+  },
+  {
+    "name": "千岛酱",
+    "pinyin": "qiandaojiang",
+    "category": "调味",
+    "calories": 450,
+    "protein": 1,
+    "fat": 42,
+    "carbs": 18,
+    "sodium": 800,
+    "portionGrams": 15,
+    "portionLabel": "1勺",
+    "source": "curated",
+    "units": [
+      {
+        "label": "勺",
+        "grams": 15
+      }
+    ]
+  },
+  {
+    "name": "蛋黄酱",
+    "pinyin": "danhuangjiang",
+    "category": "调味",
+    "calories": 680,
+    "protein": 1,
+    "fat": 75,
+    "carbs": 2,
+    "sodium": 600,
+    "portionGrams": 15,
+    "portionLabel": "1勺",
+    "source": "curated",
+    "units": [
+      {
+        "label": "勺",
+        "grams": 15
+      }
+    ]
+  },
+  {
+    "name": "芝麻酱",
+    "pinyin": "zhimajiang",
+    "category": "调味",
+    "calories": 630,
+    "protein": 19,
+    "fat": 53,
+    "carbs": 22,
+    "sodium": 40,
+    "portionGrams": 15,
+    "portionLabel": "1勺",
+    "source": "curated",
+    "units": [
+      {
+        "label": "勺",
+        "grams": 15
+      }
+    ]
+  },
+  {
+    "name": "咖喱块",
+    "pinyin": "galikuai",
+    "category": "调味",
+    "calories": 510,
+    "protein": 6,
+    "fat": 34,
+    "carbs": 45,
+    "sodium": 4500,
+    "portionGrams": 20,
+    "portionLabel": "1块",
+    "source": "curated",
+    "units": [
+      {
+        "label": "块",
+        "grams": 20
+      }
+    ]
+  },
+  {
+    "name": "火锅底料",
+    "pinyin": "huoguodiliao",
+    "category": "调味",
+    "calories": 450,
+    "protein": 6,
+    "fat": 42,
+    "carbs": 10,
+    "sodium": 6500,
+    "portionGrams": 30,
+    "portionLabel": "1块",
+    "source": "curated",
+    "units": [
+      {
+        "label": "块",
+        "grams": 30
+      }
+    ]
+  },
+  {
+    "name": "料酒",
+    "pinyin": "liaojiu",
+    "category": "调味",
+    "calories": 65,
+    "protein": 0.2,
+    "fat": 0,
+    "carbs": 4,
+    "sodium": 1000,
+    "portionGrams": 15,
+    "portionLabel": "1勺",
+    "source": "curated",
+    "units": [
+      {
+        "label": "勺",
+        "grams": 15
+      }
+    ]
+  },
+  {
+    "name": "白胡椒",
+    "pinyin": "baihujiao",
+    "category": "调味",
+    "calories": 250,
+    "protein": 10,
+    "fat": 2,
+    "carbs": 60,
+    "sodium": 30,
+    "portionGrams": 2,
+    "portionLabel": "1小勺",
+    "source": "curated",
+    "units": [
+      {
+        "label": "勺",
+        "grams": 2
+      }
+    ]
+  },
+  {
+    "name": "孜然粉",
+    "pinyin": "ziranfen",
+    "category": "调味",
+    "calories": 300,
+    "protein": 18,
+    "fat": 20,
+    "carbs": 36,
+    "sodium": 60,
+    "portionGrams": 3,
+    "portionLabel": "1小勺",
+    "source": "curated",
+    "units": [
+      {
+        "label": "勺",
+        "grams": 3
+      }
+    ]
   }
 ]

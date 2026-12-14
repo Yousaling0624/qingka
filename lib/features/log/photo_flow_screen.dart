@@ -15,6 +15,7 @@ import '../../core/services/meal_combo_service.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
 import '../../core/utils/dates.dart';
+import '../../core/utils/food_source.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_detail_scaffold.dart';
 import '../../core/widgets/app_tag.dart';

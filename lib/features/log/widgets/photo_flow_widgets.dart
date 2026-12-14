@@ -461,7 +461,9 @@ class _AddItemSheetState extends ConsumerState<_AddItemSheet> {
       setState(() {
         _loading = false;
         _item = result.item;
-        _source = result.fromLibrary ? '本地食物库' : 'AI 估算';
+        _source = result.fromLibrary
+            ? '本地食物库 · ${foodSourceInfo(result.source).shortLabel}'
+            : 'AI 估算';
         _error = null;
         if (_manual) _fillManual(result.item);
       });

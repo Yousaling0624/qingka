@@ -187,7 +187,7 @@ class SettingsScreen extends ConsumerWidget {
         ),
         SizedBox(height: t.space.xxl),
         Text(
-          '食物数据来自自建中餐库与公开许可来源\n健康数据优先读取 Health Connect',
+          '食物库标注营养来源：成分表 / 精选 / 估算 / AI / 自定义\n健康数据优先读取 Health Connect',
           textAlign: TextAlign.center,
           style: t.text.caption.copyWith(height: 1.6),
         ),
@@ -225,7 +225,7 @@ class SettingsScreen extends ConsumerWidget {
             Text('一个本地优先的每日热量、宏量营养与热量缺口记录工具。', style: t.text.body),
             SizedBox(height: t.space.md),
             Text(
-              '食物库：自建中餐菜品与 USDA / 台湾食药署等公开许可来源整理。\n'
+              '食物库：基础食材来自《中国食物成分表（第6版）》公开整理数据，其余为自建菜品与家常份量估算，界面会标注营养来源。\n'
               '健康数据：Health Connect（步数、活动热量、基础代谢）；也可从华为运动健康等健康通知读取。\n'
               'AI 功能：可配置 DeepSeek / OpenAI 兼容端点，用于拍照识别、下一餐推荐、每日文案和每日目标计划。',
               style: t.text.caption.copyWith(height: 1.6),
