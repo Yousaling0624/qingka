@@ -8,7 +8,11 @@ import 'app_tokens.dart';
 /// visual language but is much cheaper on low-end Android devices.
 final ValueNotifier<bool> reduceGlassNotifier = ValueNotifier<bool>(false);
 
-/// Solid page background. The old mint glows and gradient wash are gone.
+/// Solid page background with two very faint accent glows.
+///
+/// The glows do not decorate the page as much as they give the navigation's
+/// refractive lens something to bend when a list rests above the bar. They are
+/// painted behind every page and never intercept input.
 class AppBackground extends StatelessWidget {
   const AppBackground({super.key, required this.child});
 
@@ -16,8 +20,56 @@ class AppBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ColoredBox(color: context.tokens.background, child: child);
+    final t = context.tokens;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ColoredBox(color: t.background),
+        IgnorePointer(
+          child: CustomPaint(painter: _AmbientGlowPainter(t.accent)),
+        ),
+        child,
+      ],
+    );
   }
+}
+
+/// Two low-opacity radial washes: one near the top-right, one behind the
+/// floating footer. The footer one is what the glass capsule refracts.
+class _AmbientGlowPainter extends CustomPainter {
+  const _AmbientGlowPainter(this.accent);
+
+  final Color accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    void glow(Offset center, double radius, double opacity) {
+      final rect = Rect.fromCircle(center: center, radius: radius);
+      final shader = RadialGradient(
+        colors: [
+          accent.withValues(alpha: opacity),
+          accent.withValues(alpha: 0),
+        ],
+      ).createShader(rect);
+      canvas.drawCircle(center, radius, Paint()..shader = shader);
+    }
+
+    glow(
+      Offset(size.width * 1.02, -size.height * 0.02),
+      size.width * 0.9,
+      0.055,
+    );
+    glow(
+      Offset(size.width * 0.18, size.height * 1.02),
+      size.width * 0.85,
+      0.04,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_AmbientGlowPainter oldDelegate) =>
+      oldDelegate.accent != accent;
 }
 
 /// Content surface. Despite the historical name this is now a solid white card
