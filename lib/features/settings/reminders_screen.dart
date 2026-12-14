@@ -18,7 +18,27 @@ class RemindersScreen extends ConsumerStatefulWidget {
   ConsumerState<RemindersScreen> createState() => _RemindersScreenState();
 }
 
-class _RemindersScreenState extends ConsumerState<RemindersScreen> {
+class _RemindersScreenState extends ConsumerState<RemindersScreen>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    // The user may have granted notification permission in system settings.
+    ref.invalidate(reminderPermissionProvider);
+  }
+
   Future<void> _save(ReminderSettings next) async {
     final current = ref.read(reminderSettingsProvider);
     final changes = reminderSettingsDiff(current, next);
@@ -33,10 +53,16 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
 
   Future<void> _toggleMaster(bool value) async {
     if (value) {
-      final granted = await ref
-          .read(reminderServiceProvider)
-          .requestPermission();
+      final service = ref.read(reminderServiceProvider);
+      // Read the live OS state first: permission may have been granted in
+      // system settings after this page loaded.
+      final alreadyAllowed = await service.notificationsEnabled();
       if (!mounted) return;
+      var granted = alreadyAllowed;
+      if (!alreadyAllowed) {
+        granted = await service.requestPermission();
+        if (!mounted) return;
+      }
       ref.invalidate(reminderPermissionProvider);
       if (!granted) {
         showAppSnack(context, '系统通知权限未开启，无法启用提醒', error: true);
@@ -127,10 +153,12 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
             ],
           ),
         ),
-        if (settings.enabled && denied) ...[
+        if (denied) ...[
           SizedBox(height: t.space.md),
           InlineNotice(
-            message: '系统通知权限未开启，提醒不会弹出。',
+            message: settings.enabled
+                ? '系统通知权限未开启，提醒不会弹出。'
+                : '系统通知权限未开启，开启提醒前请先允许通知。',
             icon: Icons.notifications_off_outlined,
             color: t.warningStrong,
             action: TextButton(

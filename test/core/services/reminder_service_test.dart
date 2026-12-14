@@ -12,18 +12,28 @@ class _FakeReminderBackend implements ReminderBackend {
   bool enabled = true;
   bool permissionResult = true;
   bool failSync = false;
+  bool failInitialize = false;
+  bool requestThrows = false;
+  bool checkThrows = false;
   int openSettingsCalls = 0;
 
   @override
   Future<void> initialize() async {
     initializeCalls++;
+    if (failInitialize) throw StateError('initialize failed');
   }
 
   @override
-  Future<bool> notificationsEnabled() async => enabled;
+  Future<bool> notificationsEnabled() async {
+    if (checkThrows) throw StateError('check failed');
+    return enabled;
+  }
 
   @override
-  Future<bool> requestPermission() async => permissionResult;
+  Future<bool> requestPermission() async {
+    if (requestThrows) throw StateError('request failed');
+    return permissionResult;
+  }
 
   @override
   Future<void> openSystemSettings() async {
@@ -110,16 +120,75 @@ void main() {
   });
 
   test('initialize runs once and permission helpers use the backend', () async {
-    final backend = _FakeReminderBackend()..permissionResult = false;
+    final backend = _FakeReminderBackend();
     final service = ReminderService(backend);
 
     expect(await service.notificationsEnabled(), isTrue);
+    backend
+      ..enabled = false
+      ..permissionResult = false;
     expect(await service.requestPermission(), isFalse);
     await service.openSystemSettings();
+    backend.enabled = true;
     expect(await service.sendTest(), isTrue);
 
     expect(backend.initializeCalls, 1);
     expect(backend.openSettingsCalls, 1);
     expect(backend.shown.single, ReminderService.testReminder);
+  });
+
+  test('permission helpers still work when initialization fails', () async {
+    final backend = _FakeReminderBackend()..failInitialize = true;
+    final service = ReminderService(backend);
+
+    expect(await service.notificationsEnabled(), isTrue);
+    expect(await service.requestPermission(), isTrue);
+    await service.openSystemSettings();
+
+    expect(backend.openSettingsCalls, 1);
+    expect(backend.initializeCalls, greaterThanOrEqualTo(1));
+  });
+
+  test('requestPermission trusts live permission when request fails', () async {
+    final backend = _FakeReminderBackend()
+      ..enabled = true
+      ..permissionResult = false
+      ..requestThrows = true;
+    final service = ReminderService(backend);
+
+    expect(await service.requestPermission(), isTrue);
+  });
+
+  test(
+    'requestPermission stays denied when permission is not granted',
+    () async {
+      final backend = _FakeReminderBackend()
+        ..enabled = false
+        ..permissionResult = false;
+      final service = ReminderService(backend);
+
+      expect(await service.requestPermission(), isFalse);
+    },
+  );
+
+  test(
+    'permission check errors report not enabled instead of allowed',
+    () async {
+      final backend = _FakeReminderBackend()
+        ..checkThrows = true
+        ..permissionResult = false;
+      final service = ReminderService(backend);
+
+      expect(await service.notificationsEnabled(), isFalse);
+      expect(await service.requestPermission(), isFalse);
+    },
+  );
+
+  test('sendTest reports failure when notifications are disabled', () async {
+    final backend = _FakeReminderBackend()..enabled = false;
+    final service = ReminderService(backend);
+
+    expect(await service.sendTest(), isFalse);
+    expect(backend.shown, isEmpty);
   });
 }
