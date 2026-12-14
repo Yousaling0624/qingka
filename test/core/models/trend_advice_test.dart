@@ -163,7 +163,7 @@ void main() {
       expect(result.hasMacroData, isFalse);
     });
 
-    test('safe floor is max(BMR, sex floor)', () {
+    test('safe floor is the sex-specific absolute floor', () {
       final profile = makeProfile(sex: 'male', weightKg: 75, heightCm: 175);
       final result = TrendSummary.fromData(
         rangeDays: 7,
@@ -183,11 +183,9 @@ void main() {
       expect(result.bmr, closeTo(expectedBmr, 0.001));
       expect(
         result.safeMinCalories,
-        closeTo(
-          NutritionMath.safeMinIntake(bmr: expectedBmr, sex: profile.sex),
-          0.001,
-        ),
+        closeTo(NutritionMath.calorieFloor(profile.sex), 0.001),
       );
+      expect(result.safeMinCalories, lessThan(result.bmr));
     });
 
     test('dataKey is stable until rounded trend data changes', () {

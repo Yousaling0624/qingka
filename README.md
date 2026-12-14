@@ -54,7 +54,7 @@ Key 通过 `flutter_secure_storage` 存进 Android 安全存储（key 名 `ai.ap
 
 ## 从 Health Connect 读取基础代谢
 
-「我的 → 健康数据 → Health Connect」首次授权时会同时申请基础代谢读取权限（`READ_BASAL_METABOLIC_RATE`）。体脂秤或健康 App 写入 `BasalMetabolicRateRecord` 后，轻卡取最近 7 天最新一条有效记录（500–5000 kcal/天）用于每日目标；没有记录时回退 Mifflin-St Jeor 公式。已授权但缺少基础代谢权限时，操作按钮会显示「补全授权」。
+「我的 → 健康数据 → Health Connect」首次授权时会同时申请基础代谢读取权限（`READ_BASAL_METABOLIC_RATE`）。体脂秤或健康 App 写入 `BasalMetabolicRateRecord` 后，轻卡取最近 7 天最新一条有效记录（500–5000 kcal/天）用于每日目标；没有记录时回退 Mifflin-St Jeor 公式。基础代谢只用于计算 TDEE，不是摄入下限；摄入可以低于 BMR，缺口由饮食和活动共同构成，唯一硬下限是 1200（女）/1500（男）kcal。已授权但缺少基础代谢权限时，操作按钮会显示「补全授权」。
 
 ## 视觉与主题
 

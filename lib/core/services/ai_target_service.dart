@@ -44,8 +44,9 @@ class TargetPlan {
   final bool activeFromHealth;
   final TargetPlanSource source;
 
-  /// Deficit the user asked for when the local fallback clamped it to the BMR
-  /// floor. Null for AI plans, where the model chooses the deficit itself.
+  /// Deficit the user asked for when the local fallback clamped it to the
+  /// absolute safety floor. Null for AI plans, where the model chooses the
+  /// deficit itself.
   final double? requestedDeficit;
   final String? reason;
 
@@ -122,7 +123,6 @@ class AiTargetSuggestion {
     String content, {
     required String sex,
     required double weightKg,
-    double? bmr,
     double? tdee,
   }) {
     final json = AiService.decodeJsonObject(content);
@@ -130,18 +130,17 @@ class AiTargetSuggestion {
       throw AiException('无法解析 AI 目标，请稍后重试');
     }
     final raw = json['targets'] is Map ? json['targets'] as Map : json;
-    return _fromMap(raw, sex: sex, weightKg: weightKg, bmr: bmr, tdee: tdee);
+    return _fromMap(raw, sex: sex, weightKg: weightKg, tdee: tdee);
   }
 
   static AiTargetSuggestion? fromJson(
     Map<String, dynamic> json, {
     required String sex,
     required double weightKg,
-    double? bmr,
     double? tdee,
   }) {
     try {
-      return _fromMap(json, sex: sex, weightKg: weightKg, bmr: bmr, tdee: tdee);
+      return _fromMap(json, sex: sex, weightKg: weightKg, tdee: tdee);
     } on AiException {
       return null;
     }
@@ -151,7 +150,6 @@ class AiTargetSuggestion {
     Map<dynamic, dynamic> json, {
     required String sex,
     required double weightKg,
-    double? bmr,
     double? tdee,
   }) {
     final suggestion = AiTargetSuggestion(
@@ -163,29 +161,22 @@ class AiTargetSuggestion {
       deficit: _num(json['deficit_kcal'] ?? json['deficit'], 0).toDouble(),
       reason: (json['reason']?.toString() ?? '').trim(),
     );
-    suggestion.validate(sex: sex, weightKg: weightKg, bmr: bmr, tdee: tdee);
+    suggestion.validate(sex: sex, weightKg: weightKg, tdee: tdee);
     return suggestion;
   }
 
   /// Rejects values that would produce an unsafe or nonsensical plan.
   ///
   /// The same checks run for fresh model output and for cached output, so a
-  /// corrupted or stale cache can never bypass the BMR/sex floor. When [tdee]
-  /// is provided the deficit must also agree with `tdee - calories`: the
-  /// deficit is the model's decision, but it has to describe the same plan as
-  /// the calorie target.
-  void validate({
-    required String sex,
-    required double weightKg,
-    double? bmr,
-    double? tdee,
-  }) {
-    final floor = NutritionMath.calorieFloor(sex);
-    final minIntake = bmr != null && bmr.isFinite && bmr > 0
-        ? math.max(bmr, floor)
-        : floor;
+  /// corrupted or stale cache can never bypass the sex-specific absolute
+  /// floor. When [tdee] is provided the deficit must also agree with
+  /// `tdee - calories`: the deficit is the model's decision, but it has to
+  /// describe the same plan as the calorie target. Intake may be below BMR;
+  /// only the 1200/1500 kcal absolute floor is enforced.
+  void validate({required String sex, required double weightKg, double? tdee}) {
+    final minIntake = NutritionMath.calorieFloor(sex);
     if (!calories.isFinite || calories < minIntake || calories > 6000) {
-      throw AiException('AI 给出的热量低于 BMR 或安全下限');
+      throw AiException('AI 给出的热量低于安全下限');
     }
     if (!proteinG.isFinite ||
         !fatG.isFinite ||
@@ -270,11 +261,10 @@ class AiTargetContext {
       NutritionMath.dailyDeficitFromWeeklyRate(profile.weeklyRateKg);
 
   /// Largest deficit that still keeps the calorie target at or above the
-  /// BMR/sex safety floor.
-  double get maxFeasibleDeficit => math.max(
-    0.0,
-    tdee - NutritionMath.safeMinIntake(bmr: bmr, sex: profile.sex),
-  );
+  /// sex-specific absolute floor. BMR is not a floor: intake may go below it,
+  /// with the rest of the deficit coming from activity.
+  double get maxFeasibleDeficit =>
+      math.max(0.0, tdee - NutritionMath.calorieFloor(profile.sex));
 
   String toPrompt() {
     final cutoff = startOfDay(now).subtract(const Duration(days: 13));
@@ -288,12 +278,12 @@ class AiTargetContext {
         ? recentWeights.last.weightKg - recentWeights.first.weightKg
         : null;
     final target = currentTarget;
-    // A target at (or barely above) BMR has no executable deficit. Anchoring
-    // the model to it would simply reproduce "target = BMR", so treat it as
-    // unusable instead of feeding it back as the current plan.
+    final minIntake = NutritionMath.calorieFloor(profile.sex);
+    // A current target is usable unless it is below the absolute floor or has
+    // a pathological macro split. Targets below BMR are valid under the
+    // current policy, so they are no longer treated as anomalous.
     final targetIsUsable =
-        target != null && target.carbsG >= 50 && target.calories >= bmr + 100;
-    final minIntake = NutritionMath.safeMinIntake(bmr: bmr, sex: profile.sex);
+        target != null && target.carbsG >= 50 && target.calories >= minIntake;
 
     return <String>[
       '资料：${profile.sex == 'male' ? '男' : '女'}，$age 岁，'
@@ -309,10 +299,11 @@ class AiTargetContext {
       'TDEE：${tdee.round()} kcal/天',
       '每周目标对应缺口：${weeklyDeficit.round()} kcal/天',
       '可执行缺口上限：${maxFeasibleDeficit.round()} kcal/天'
-          '（目标摄入不得低于最低摄入）',
+          '（目标摄入不得低于安全下限）',
       '当前计划缺口：${currentDeficit.round()} kcal/天'
           '（仅作参考，请按每周目标和可执行上限重新决定）',
-      '最低摄入：${minIntake.round()} kcal/天（不得低于此值）',
+      '最低摄入：${minIntake.round()} kcal/天'
+          '（男 1500 / 女 1200 的绝对安全下限；可以低于 BMR）',
       if (targetIsUsable)
         '当前目标：${target.calories} kcal，'
             '蛋白 ${target.proteinG.round()}g，'
@@ -320,8 +311,8 @@ class AiTargetContext {
             '碳水 ${target.carbsG.round()}g，'
             '钠 ${target.sodiumMg}mg',
       if (target != null && !targetIsUsable)
-        '当前目标数值异常（碳水过低、低于基础代谢或没有可执行缺口），'
-            '不要参考它；请按基础代谢、TDEE、每周目标和历史记录重新安排。',
+        '当前目标数值异常（碳水过低或低于安全下限），'
+            '不要参考它；请按 TDEE、每周目标和历史记录重新安排。',
       '',
       '近 14 天饮食记录：',
       if (logged.isEmpty)
@@ -385,7 +376,7 @@ class TargetPlanService {
   final TargetCache cache;
   final AiService ai;
 
-  static const _cacheVersion = 'v2';
+  static const _cacheVersion = 'v3';
 
   Future<TargetPlan> plan({
     required Profile profile,
@@ -425,14 +416,14 @@ class TargetPlanService {
       tdee: tdee,
       deficit: deficit,
       sex: profile.sex,
-      bmr: bmr,
     );
     final localMacros = NutritionMath.macrosFor(
       calories: localCalories,
       weightKg: profile.weightKg,
     );
-    // The BMR floor can raise the target above expenditure - planned deficit.
-    // Store the effective deficit so the saved plan and the target agree.
+    // The absolute floor can raise the target above expenditure - planned
+    // deficit. Store the effective deficit so the saved plan and the target
+    // agree.
     final localDeficit = (tdee - localCalories).clamp(0.0, 1000.0).toDouble();
     final localPlan = TargetPlan(
       calories: localCalories,
@@ -460,12 +451,7 @@ class TargetPlanService {
       now: at,
     );
     if (!forceAi) {
-      final cached = await _readCache(
-        signature,
-        profile: profile,
-        bmr: bmr,
-        tdee: tdee,
-      );
+      final cached = await _readCache(signature, profile: profile, tdee: tdee);
       if (cached != null) {
         return _planFromSuggestion(
           cached,
@@ -506,7 +492,6 @@ class TargetPlanService {
         content,
         sex: profile.sex,
         weightKg: profile.weightKg,
-        bmr: bmr,
         tdee: tdee,
       );
       await _writeCache(signature, suggestion, at);
@@ -573,7 +558,6 @@ class TargetPlanService {
   Future<AiTargetSuggestion?> _readCache(
     String signature, {
     required Profile profile,
-    required double bmr,
     required double tdee,
   }) async {
     final stored = await cache.read(SettingsKeys.aiTargetsSignature);
@@ -587,7 +571,6 @@ class TargetPlanService {
         decoded,
         sex: profile.sex,
         weightKg: profile.weightKg,
-        bmr: bmr,
         tdee: tdee,
       );
     } on FormatException {
@@ -614,12 +597,12 @@ class TargetPlanService {
 输出格式：
 {"calories":2415,"protein_g":165,"fat_g":75,"carbs_g":262,"sodium_mg":2000,"deficit_kcal":400,"reason":"一句话说明依据"}
 要求：
-- calories 为每日摄入目标，必须不低于最低摄入（基础代谢与男 1500 / 女 1200 中较高者），并尽量高于最低摄入，避免正好等于下限。
-- deficit_kcal 为计划每日缺口，必须等于 TDEE − calories（允许 ±5% 或 ±100 kcal 的取整误差），且不得超过“可执行缺口上限”。
-- 若每周目标对应的缺口超过可执行缺口上限，请在限额内取尽可能接近的值，并在 reason 中说明受安全下限或活动量限制；不要为了凑每周目标把 calories 压到最低摄入以下。
+- calories 为每日摄入目标，必须不低于男 1500 / 女 1200 kcal 的绝对安全下限；可以低于 BMR，此时缺口由饮食和活动共同创造，不要因为低于 BMR 就抬高 calories。
+- deficit_kcal 为计划每日缺口，必须等于 TDEE − calories（允许 ±1% 或 ±30 kcal 的取整误差），且不得超过“可执行缺口上限”。
+- 优先采用每周目标对应的缺口；若超过可执行缺口上限，请在限额内取尽可能接近的值，并在 reason 中说明受安全下限或活动量限制；不要为了凑每周目标把 calories 压到绝对安全下限以下。
 - protein_g 建议 1.2-2.2 g/kg 体重；fat_g 建议 0.6-1.0 g/kg；carbs_g 取剩余热量且不少于 80g；三者热量之和与 calories 的误差不超过 5%。
 - sodium_mg 在 1500-2500 之间。
-- 若提供了当前目标，且它与本次计算的缺口和热量范围不冲突，可参考它保持稳定：除非记录明显支持调整，否则差异不要超过 10%；若提示当前目标异常，完全忽略它。
+- 当前目标仅作参考：若它与本次算出的缺口和热量一致，可保持稳定；若冲突（例如缺口明显偏离每周目标），按本次计算重新安排。提示当前目标异常时完全忽略它。
 - 不要推荐极端低碳水、极低热量或快速减重；优先保证蛋白质和可持续性。
 - reason 用一句中文说明依据（包括缺口为何取该值），不要包含医疗诊断。
 - 不要输出任何 JSON 以外的文字。''';

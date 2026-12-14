@@ -370,7 +370,6 @@ class TrendAdviceService {
   static const _eatEnoughWords = ['吃够', '吃到', '不低于', '安全下限', '增加摄入'];
 
   static const _unsafeExtraWords = [
-    '低于基础代谢',
     '不吃晚饭',
     '只吃一顿',
     '一天一顿',

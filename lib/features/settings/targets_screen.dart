@@ -312,7 +312,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
               SizedBox(width: t.space.sm),
               Expanded(
                 child: Text(
-                  '自动计划优先读取 Health Connect 基础代谢；活动量使用近 7 个完整日的均值，不足 3 天时按资料里的活动水平估算。AI 会结合近 14 天饮食、体重和每周目标生成热量、宏量与每日缺口，并在当天缓存结果，避免刷新时跳动。每日摄入不会低于 BMR 和 1200/1500 kcal 的安全下限。',
+                  '自动计划优先读取 Health Connect 基础代谢；活动量使用近 7 个完整日的均值，不足 3 天时按资料里的活动水平估算。AI 会结合近 14 天饮食、体重和每周目标生成热量、宏量与每日缺口，并在当天缓存结果，避免刷新时跳动。每日摄入不会低于 1200/1500 kcal 的绝对安全下限；可以低于 BMR，缺口由饮食和活动共同创造。',
                   style: t.text.caption.copyWith(color: t.textSecondary),
                 ),
               ),
@@ -333,12 +333,9 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
       ..write(' + 活动 ${plan.activeCalories.round()} kcal（$activeSource）')
       ..write(' − 缺口 ${plan.deficit.round()} kcal');
     if (plan.deficitAdjusted) {
-      buffer.write('（原计划 ${plan.requestedDeficit!.round()}，受基础代谢下限限制）');
+      buffer.write('（原计划 ${plan.requestedDeficit!.round()}，受安全下限限制）');
     }
     buffer.write(' → 目标 ${plan.calories} kcal');
-    if (plan.calories <= plan.bmr + 1) {
-      buffer.write('\n目标已贴近基础代谢下限：当前活动量下可执行缺口有限。');
-    }
     final reason = plan.reason;
     if (reason != null && reason.isNotEmpty) {
       final trimmed = reason.length > 120
