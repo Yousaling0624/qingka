@@ -68,7 +68,7 @@ class TrendSummary {
           );
     final safeMin = profile == null
         ? NutritionMath.calorieFloor('female')
-        : NutritionMath.safeMinIntake(bmr: bmr, sex: profile.sex);
+        : NutritionMath.calorieFloor(profile.sex);
 
     final sortedWeights = [...weights]
       ..sort((a, b) => a.loggedAt.compareTo(b.loggedAt));
@@ -121,7 +121,9 @@ class TrendSummary {
   final double? weightChangePctPerWeek;
   final double bmr;
 
-  /// Hard floor for generated advice: max(BMR, 1200/1500 kcal).
+  /// Hard floor for generated advice: the 1200/1500 kcal absolute floor.
+  /// BMR is not a floor; intake may be below it when activity covers the rest
+  /// of the deficit.
   final double safeMinCalories;
 
   /// Local calendar day the summary was built for.
