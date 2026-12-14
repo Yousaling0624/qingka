@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qingka/core/theme/app_theme.dart';
 import 'package:qingka/core/theme/glass.dart';
+import 'package:qingka/core/theme/glass_tokens.dart';
 import 'package:qingka/core/widgets/floating_nav_bar.dart';
 
 Widget _host({required int index, ValueChanged<int>? onSelect}) {
@@ -19,6 +20,11 @@ Widget _host({required int index, ValueChanged<int>? onSelect}) {
 }
 
 void main() {
+  test('glass surfaces keep colour channels aligned along the rim', () {
+    expect(GlassTokens.capsuleDispersion, 0);
+    expect(GlassTokens.lensDispersion, 0);
+  });
+
   testWidgets('floating nav shows four destinations and a camera', (
     tester,
   ) async {
