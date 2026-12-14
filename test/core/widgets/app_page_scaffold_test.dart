@@ -41,6 +41,29 @@ Widget _host({
 }
 
 void main() {
+  testWidgets('blur covers the status bar and the title bar', (tester) async {
+    const statusTop = 24.0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const MediaQuery(
+          data: MediaQueryData(padding: EdgeInsets.only(top: statusTop)),
+          child: AppPageScaffold(
+            title: '首页',
+            children: [SizedBox(height: 800)],
+          ),
+        ),
+      ),
+    );
+
+    final rect = tester.getRect(find.byType(ProgressiveBlur));
+    expect(rect.top, 0);
+    expect(
+      rect.height,
+      statusTop + AppMetrics.collapsedBarHeight + AppMetrics.headerBlurFade,
+    );
+  });
+
   testWidgets('renders the large title, subtitle and blur header', (
     tester,
   ) async {
@@ -56,11 +79,26 @@ void main() {
     final header = tester.widget<ProgressiveBlur>(find.byType(ProgressiveBlur));
     expect(header.height, 68);
     expect(header.reverse, isFalse);
+    expect(header.layers, AppMetrics.headerBlurLayers);
+    expect(header.sigma, AppMetrics.headerBlurSigma);
+    expect(header.minSigma, AppMetrics.headerBlurMinSigma);
     expect(
       find.byKey(const ValueKey('progressive-blur-layer-0')),
       findsOneWidget,
     );
     expect(find.byKey(const Key('progressive-blur-scrim')), findsOneWidget);
+
+    // The scrim uses the current theme background, not a literal colour, and
+    // its last stop is fully transparent.
+    final tokens = AppTheme.light().extension<AppTokens>()!;
+    final scrim = tester.widget<DecoratedBox>(
+      find.byKey(const Key('progressive-blur-scrim')),
+    );
+    final gradient =
+        (scrim.decoration as BoxDecoration).gradient! as LinearGradient;
+    expect(gradient.colors.first, tokens.background.withValues(alpha: 0.8));
+    expect(gradient.stops, AppMetrics.headerScrimStops);
+    expect(gradient.colors.last.a, 0);
   });
 
   testWidgets('collapses one title and removes subtitles halfway', (
