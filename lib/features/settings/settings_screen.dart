@@ -9,7 +9,6 @@ import '../../core/theme/glass.dart';
 import '../../core/widgets/accent_picker.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_page_scaffold.dart';
-import '../../core/widgets/app_tag.dart';
 import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
 
@@ -24,6 +23,7 @@ class SettingsScreen extends ConsumerWidget {
     final settings = ref.watch(settingsProvider).value ?? const {};
     final aiConfig = ref.watch(aiConfigProvider).value ?? AiConfig.defaults;
     final plan = ref.watch(fastingPlanProvider);
+    final reminders = ref.watch(reminderSettingsProvider);
     final demo = settings[SettingsKeys.demoHealth] != 'false';
     final reduce = settings[SettingsKeys.reduceGlass] == 'true';
 
@@ -125,6 +125,13 @@ class SettingsScreen extends ConsumerWidget {
               onTap: () => context.push('/settings/fasting'),
             ),
             SettingsTile(
+              icon: Icons.restaurant_menu_rounded,
+              iconColor: t.accentStrong,
+              title: '我的食物',
+              subtitle: '管理自定义食物与 AI 识别菜品',
+              onTap: () => context.push('/food/manage'),
+            ),
+            SettingsTile(
               icon: Icons.backup_rounded,
               iconColor: t.featureBackup,
               title: '备份与恢复',
@@ -157,14 +164,10 @@ class SettingsScreen extends ConsumerWidget {
             ),
             SettingsTile(
               icon: Icons.notifications_none_rounded,
-              iconColor: t.textSecondary,
+              iconColor: t.accentStrong,
               title: '提醒',
-              subtitle: '喝水、吃饭和断食窗口提醒',
-              trailing: AppTag(
-                label: '后续版本',
-                foreground: t.textSecondary,
-                background: t.cardMuted,
-              ),
+              subtitle: reminders.summary,
+              onTap: () => context.push('/settings/reminders'),
             ),
             SettingsTile(
               icon: Icons.info_outline_rounded,
@@ -276,6 +279,7 @@ class SettingsScreen extends ConsumerWidget {
       ref.invalidate(todayHealthProvider);
       ref.invalidate(healthStatusProvider);
       ref.invalidate(notificationHealthStateProvider);
+      ref.invalidate(reminderPermissionProvider);
       ref.invalidate(sevenDayAverageProvider);
       ref.invalidate(daySummariesProvider);
       ref.invalidate(aiConfigProvider);

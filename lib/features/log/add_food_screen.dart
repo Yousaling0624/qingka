@@ -10,11 +10,18 @@ import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
 import '../../core/utils/dates.dart';
+import '../../core/utils/food_history.dart';
+import '../../core/utils/meal_copy.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_detail_scaffold.dart';
 import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/number_input_formatter.dart';
+
+const _historyRecent = '最近';
+const _historyFrequent = '常吃';
+
+const _filters = [_historyRecent, _historyFrequent, ..._categories];
 
 const _categories = [
   '全部',
@@ -56,7 +63,7 @@ class AddFoodScreen extends ConsumerStatefulWidget {
 
 class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
   final _search = TextEditingController();
-  String _category = '全部';
+  String _filter = '全部';
 
   @override
   void initState() {
@@ -72,10 +79,16 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
     super.dispose();
   }
 
+  bool get _isHistoryFilter =>
+      _filter == _historyRecent || _filter == _historyFrequent;
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final results = ref.watch(foodSearchResultsProvider);
+    final historyAsync = ref.watch(foodHistoryProvider);
+    final query = _search.text.trim();
+    final showHistory = _isHistoryFilter && query.isEmpty;
     return AppDetailScaffold(
       title: '添加食物',
       subtitle:
@@ -146,14 +159,14 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
               child: ListView.separated(
                 padding: EdgeInsets.zero,
                 scrollDirection: Axis.horizontal,
-                itemCount: _categories.length,
+                itemCount: _filters.length,
                 separatorBuilder: (_, _) => SizedBox(width: t.space.sm),
                 itemBuilder: (context, index) {
-                  final category = _categories[index];
+                  final filter = _filters[index];
                   return GlassPill(
-                    label: category,
-                    selected: _category == category,
-                    onTap: () => setState(() => _category = category),
+                    label: filter,
+                    selected: _filter == filter,
+                    onTap: () => setState(() => _filter = filter),
                   );
                 },
               ),
@@ -161,77 +174,94 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
             SizedBox(height: t.space.gap),
           ]),
         ),
-        ...results.when(
-          loading: () => <Widget>[
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.symmetric(vertical: t.space.xxl),
-                child: Center(
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: t.accentStrong,
+        if (showHistory)
+          ..._buildHistorySlivers(historyAsync)
+        else
+          ...results.when(
+            loading: () => <Widget>[
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: t.space.xxl),
+                  child: Center(
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: t.accentStrong,
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
-          error: (error, _) => <Widget>[
-            SliverToBoxAdapter(
-              child: AppCard(
-                child: Row(
-                  children: [
-                    Icon(Icons.error_outline_rounded, color: t.warningStrong),
-                    SizedBox(width: t.space.sm),
-                    Expanded(
-                      child: Text(
-                        '加载失败：$error',
-                        style: t.text.caption.copyWith(color: t.warningStrong),
+            ],
+            error: (error, _) => <Widget>[
+              SliverToBoxAdapter(
+                child: AppCard(
+                  child: Row(
+                    children: [
+                      Icon(Icons.error_outline_rounded, color: t.warningStrong),
+                      SizedBox(width: t.space.sm),
+                      Expanded(
+                        child: Text(
+                          '加载失败：$error',
+                          style: t.text.caption.copyWith(
+                            color: t.warningStrong,
+                          ),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ],
-          data: (foods) {
-            final filtered = _category == '全部'
-                ? foods
-                : foods.where((food) => food.category == _category).toList();
-            if (filtered.isEmpty) {
-              return <Widget>[
-                const SliverToBoxAdapter(
-                  child: AppCard(
-                    child: EmptyState(
-                      icon: Icons.search_off_rounded,
-                      title: '没有找到',
-                      message: '换个关键词，或创建一个自定义食物。',
+            ],
+            data: (foods) {
+              List<Food> filtered;
+              if (_isHistoryFilter) {
+                final ids = _historyItems(historyAsync.value)
+                    .map((item) => item.food.id);
+                final idSet = ids.toSet();
+                filtered = foods
+                    .where((food) => idSet.contains(food.id))
+                    .toList();
+              } else {
+                filtered = _filter == '全部'
+                    ? foods
+                    : foods.where((food) => food.category == _filter).toList();
+              }
+              if (filtered.isEmpty) {
+                return <Widget>[
+                  SliverToBoxAdapter(
+                    child: AppCard(
+                      child: EmptyState(
+                        icon: Icons.search_off_rounded,
+                        title: '没有找到',
+                        message: _isHistoryFilter
+                            ? '在「$_filter」里没有匹配的食物，换个关键词或切回全部分类。'
+                            : '换个关键词，或创建一个自定义食物。',
+                      ),
                     ),
+                  ),
+                ];
+              }
+              // Lazy so large food libraries only build the visible rows. The
+              // rows share card surfaces and round only at the list ends, which
+              // keeps the grouped-card look without an eager Column.
+              return <Widget>[
+                SliverList.builder(
+                  itemCount: filtered.length,
+                  itemBuilder: (context, index) => _FoodRow(
+                    food: filtered[index],
+                    first: index == 0,
+                    last: index == filtered.length - 1,
+                    onTap: () => showPortionSheet(
+                      context,
+                      filtered[index],
+                      widget.mealType,
+                      widget.day,
+                    ),
+                    onQuickAdd: () => _quickAdd(filtered[index]),
                   ),
                 ),
               ];
-            }
-            // Lazy so large food libraries only build the visible rows. The
-            // rows share card surfaces and round only at the list ends, which
-            // keeps the grouped-card look without an eager Column.
-            return <Widget>[
-              SliverList.builder(
-                itemCount: filtered.length,
-                itemBuilder: (context, index) => _FoodRow(
-                  food: filtered[index],
-                  first: index == 0,
-                  last: index == filtered.length - 1,
-                  onTap: () => showPortionSheet(
-                    context,
-                    filtered[index],
-                    widget.mealType,
-                    widget.day,
-                  ),
-                  onQuickAdd: () => _quickAdd(filtered[index]),
-                ),
-              ),
-            ];
-          },
-        ),
+            },
+          ),
       ],
     );
   }
@@ -239,6 +269,139 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
   void _openPhoto() {
     final day = Uri.encodeComponent(widget.day.toIso8601String());
     context.push('/photo?meal=${widget.mealType}&day=$day');
+  }
+
+  List<FoodHistoryItem> _historyItems(FoodHistory? history) {
+    if (history == null) return const [];
+    return _filter == _historyRecent ? history.recent : history.frequent;
+  }
+
+  List<Widget> _buildHistorySlivers(AsyncValue<FoodHistory> historyAsync) {
+    final t = context.tokens;
+    if (historyAsync.isLoading && historyAsync.value == null) {
+      return [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: t.space.xxl),
+            child: Center(
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: t.accentStrong,
+              ),
+            ),
+          ),
+        ),
+      ];
+    }
+    if (historyAsync.hasError) {
+      return [
+        SliverToBoxAdapter(
+          child: AppCard(
+            child: Row(
+              children: [
+                Icon(Icons.error_outline_rounded, color: t.warningStrong),
+                SizedBox(width: t.space.sm),
+                Expanded(
+                  child: Text(
+                    '加载失败：${historyAsync.error}',
+                    style: t.text.caption.copyWith(color: t.warningStrong),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ];
+    }
+    final items = _historyItems(historyAsync.value);
+    if (items.isEmpty) {
+      final recent = _filter == _historyRecent;
+      return [
+        SliverToBoxAdapter(
+          child: AppCard(
+            child: EmptyState(
+              icon: recent
+                  ? Icons.history_rounded
+                  : Icons.local_fire_department_outlined,
+              title: recent ? '还没有最近记录' : '还没有常吃记录',
+              message: '记录几餐后，记录过的食物会出现在这里，一键再记一次。',
+            ),
+          ),
+        ),
+      ];
+    }
+    return [
+      SliverList.builder(
+        itemCount: items.length,
+        itemBuilder: (context, index) {
+          final item = items[index];
+          final entry = item.lastEntry;
+          final portion = formatPortion(
+            grams: entry.grams,
+            unitLabel: entry.unitLabel,
+            unitAmount: entry.unitAmount,
+          );
+          final subtitle =
+              '上次 $portion · ${formatRelativeDay(item.lastEatenAt)}'
+              '${_filter == _historyFrequent ? ' · 共 ${item.count} 次' : ''}';
+          return _FoodRow(
+            food: item.food,
+            first: index == 0,
+            last: index == items.length - 1,
+            subtitleOverride: subtitle,
+            quickAddTooltip: '再记一次 ${item.food.name}',
+            onTap: () => showPortionSheet(
+              context,
+              item.food,
+              widget.mealType,
+              widget.day,
+            ),
+            onQuickAdd: () => _quickAddHistory(item),
+          );
+        },
+      ),
+    ];
+  }
+
+  /// History quick-add repeats the last logged portion snapshot (not the
+  /// food's default) on the currently selected day and meal.
+  Future<void> _quickAddHistory(FoodHistoryItem item) async {
+    final db = ref.read(databaseProvider);
+    final messenger = ScaffoldMessenger.of(context);
+    final entry = item.lastEntry;
+    final id = const Uuid().v4();
+    final portion = formatPortion(
+      grams: entry.grams,
+      unitLabel: entry.unitLabel,
+      unitAmount: entry.unitAmount,
+    );
+    try {
+      await db.addMealEntry(
+        copyEntryAs(
+          entry: entry,
+          id: id,
+          eatenAt: entryTimeFor(widget.day, widget.mealType),
+          mealType: widget.mealType,
+        ),
+      );
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            '已添加 ${entry.name} · $portion · '
+            '${formatNutrient(entry.calories)} kcal',
+          ),
+          duration: const Duration(seconds: 4),
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () => db.deleteMealEntry(id),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      showAppSnack(context, '添加失败：$e', error: true);
+    }
   }
 
   /// Huawei-style "+" on a row: add the default portion immediately, with an
@@ -306,6 +469,8 @@ class _FoodRow extends StatelessWidget {
     required this.last,
     required this.onTap,
     required this.onQuickAdd,
+    this.subtitleOverride,
+    this.quickAddTooltip,
   });
 
   final Food food;
@@ -313,6 +478,8 @@ class _FoodRow extends StatelessWidget {
   final bool last;
   final VoidCallback onTap;
   final VoidCallback onQuickAdd;
+  final String? subtitleOverride;
+  final String? quickAddTooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -333,6 +500,10 @@ class _FoodRow extends StatelessWidget {
     final detail = unit == null
         ? '$portionText · 蛋白 ${formatNutrient(food.proteinPer100g)}g'
         : '$portionText · 每100g ${formatNutrient(food.caloriesPer100g)} kcal';
+    final subtitle =
+        subtitleOverride ??
+        '${food.category} · $detail'
+            '${food.source == 'estimate' ? ' · 估算' : ''}';
     return ClipRRect(
       borderRadius: BorderRadius.vertical(
         top: first ? radius : Radius.zero,
@@ -381,8 +552,7 @@ class _FoodRow extends StatelessWidget {
                         ),
                         SizedBox(height: t.space.xxxs),
                         Text(
-                          '${food.category} · $detail'
-                          '${food.source == 'estimate' ? ' · 估算' : ''}',
+                          subtitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: t.text.caption,
@@ -392,7 +562,7 @@ class _FoodRow extends StatelessWidget {
                   ),
                   SizedBox(width: t.space.sm),
                   Tooltip(
-                    message: '快速添加 ${food.portionLabel}',
+                    message: quickAddTooltip ?? '快速添加 ${food.portionLabel}',
                     child: SizedBox(
                       width: 32,
                       height: 32,

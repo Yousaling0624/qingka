@@ -1,3 +1,4 @@
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
@@ -33,15 +34,21 @@ class _FixedSelectedDayNotifier extends SelectedDayNotifier {
 
 List<Override> _overrides({
   List<MealEntry> entries = const <MealEntry>[],
+  List<MealEntry> previousEntries = const <MealEntry>[],
   DailyEnergyBudget? budget = _budget,
   DateTime? selectedDay,
+  AppDatabase? db,
 }) {
   return [
     selectedDayProvider.overrideWith(
       () => _FixedSelectedDayNotifier(selectedDay ?? _selectedDay),
     ),
     todayEntriesProvider.overrideWith((ref) => Stream.value(entries)),
+    previousDayEntriesProvider.overrideWith(
+      (ref) => Stream.value(previousEntries),
+    ),
     dailyEnergyBudgetProvider.overrideWithValue(budget),
+    if (db != null) databaseProvider.overrideWithValue(db),
   ];
 }
 
@@ -90,6 +97,7 @@ void main() {
     expect(find.byTooltip('添加晚餐'), findsOneWidget);
     expect(find.byTooltip('添加加餐'), findsOneWidget);
     expect(find.text('0 kcal'), findsNothing);
+    expect(find.text('复制前一天的记录'), findsNothing);
     expect(find.text('点右上角 + 记录这一餐'), findsNothing);
     expect(find.text('拍照记录'), findsNothing);
     expect(find.text('手动添加'), findsNothing);
@@ -336,6 +344,121 @@ void main() {
     await tester.pump();
     expect(_field(tester, '热量').controller!.text, '349.12');
     expect(_field(tester, '蛋白质').controller!.text, '7.88');
+  });
+
+  testWidgets('copy card duplicates the previous day with preserved times', (
+    tester,
+  ) async {
+    _useTallViewport(tester);
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final previous = [
+      makeMealEntry(
+        id: 'prev-breakfast',
+        mealType: 'breakfast',
+        name: '鸡蛋',
+        grams: 100,
+        unitLabel: '个',
+        unitGrams: 50,
+        unitAmount: 2,
+        calories: 174,
+        eatenAt: DateTime(2026, 1, 14, 8, 15),
+      ),
+      makeMealEntry(
+        id: 'prev-lunch',
+        mealType: 'lunch',
+        name: '米饭',
+        calories: 176,
+        eatenAt: DateTime(2026, 1, 14, 12, 30),
+      ),
+    ];
+
+    await tester.pumpWidget(
+      _app(
+        overrides: _overrides(previousEntries: previous, db: db),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('复制前一天的记录'), findsOneWidget);
+    expect(find.textContaining('1月14日 周三 · 2 条 · 350 kcal'), findsOneWidget);
+
+    await tester.tap(find.text('复制前一天的记录'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('已复制前一天的 2 条记录'), findsOneWidget);
+    final copied = await db.select(db.mealEntries).get();
+    expect(copied, hasLength(2));
+    final breakfast = copied.firstWhere((e) => e.mealType == 'breakfast');
+    expect(breakfast.name, '鸡蛋');
+    expect(breakfast.eatenAt, DateTime(2026, 1, 15, 8, 15));
+    expect(breakfast.unitLabel, '个');
+    expect(breakfast.unitAmount, 2);
+    expect(breakfast.calories, 174);
+    final lunch = copied.firstWhere((e) => e.mealType == 'lunch');
+    expect(lunch.eatenAt, DateTime(2026, 1, 15, 12, 30));
+    expect(lunch.foodId, 'food-1');
+
+    // Undo removes every copied row again.
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(await db.select(db.mealEntries).get(), isEmpty);
+  });
+
+  testWidgets('entry action sheet offers 再记一次 and copies to today', (
+    tester,
+  ) async {
+    _useTallViewport(tester);
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final entry = makeMealEntry(
+      id: 'old-entry',
+      foodId: null,
+      name: '自制沙拉',
+      mealType: 'dinner',
+      grams: 220,
+      unitLabel: '份',
+      unitGrams: 110,
+      unitAmount: 2,
+      calories: 320,
+      proteinG: 18,
+      fatG: 12,
+      carbsG: 35,
+      sodiumMg: 410,
+    );
+
+    await tester.pumpWidget(
+      _app(
+        overrides: _overrides(entries: [entry], db: db),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.longPress(find.text('自制沙拉'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('再记一次'), findsOneWidget);
+    expect(find.text('按同样份量记到今天'), findsOneWidget);
+
+    await tester.tap(find.text('再记一次'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('已记到今天 · 自制沙拉'), findsOneWidget);
+    final inserted = await db.select(db.mealEntries).get();
+    expect(inserted, hasLength(1));
+    final copy = inserted.single;
+    expect(copy.id, isNot('old-entry'));
+    expect(copy.name, '自制沙拉');
+    expect(copy.mealType, 'dinner');
+    expect(copy.grams, 220);
+    expect(copy.unitLabel, '份');
+    expect(copy.unitGrams, 110);
+    expect(copy.unitAmount, 2);
+    expect(copy.calories, 320);
+    expect(copy.proteinG, 18);
+    expect(copy.sodiumMg, 410);
+    final now = DateTime.now();
+    expect(isSameDay(copy.eatenAt, now), isTrue);
   });
 }
 
