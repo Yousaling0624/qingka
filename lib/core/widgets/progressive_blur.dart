@@ -19,6 +19,11 @@ import '../theme/glass.dart';
 /// sample; the stacked layers keep every blur attached to the real backdrop and
 /// accumulate more blur towards the strong edge.
 ///
+/// Each layer uses a progressively larger sigma towards the strong edge. The
+/// widest layer gets [minSigma], because its clipped bottom edge meets the
+/// unblurred page and must not leave a visible line. The scrim fades to fully
+/// transparent at the same bottom edge.
+///
 /// The widget never handles pointer events; the page title and actions are
 /// painted in a separate layer above it.
 class ProgressiveBlur extends StatelessWidget {
@@ -27,36 +32,43 @@ class ProgressiveBlur extends StatelessWidget {
     required this.height,
     this.layers = AppMetrics.headerBlurLayers,
     this.sigma = AppMetrics.headerBlurSigma,
+    this.minSigma = AppMetrics.headerBlurMinSigma,
     required this.scrimColor,
-    this.scrimOpacity = AppMetrics.headerScrimOpacity,
     this.reverse = false,
   }) : assert(height >= 0),
        assert(layers > 0),
        assert(sigma >= 0),
-       assert(scrimOpacity >= 0 && scrimOpacity <= 1);
+       assert(minSigma >= 0 && minSigma <= sigma);
 
   /// Height of the blurred region, including the status bar when used at the
-  /// top of the screen.
+  /// top of the screen. The scrim covers exactly the same height.
   final double height;
 
   /// Number of stacked blur layers. The layer count controls how many discrete
   /// steps the ramp has; more layers make the transition smoother.
   final int layers;
 
-  /// Blur sigma of each individual layer. Because layers accumulate, the
-  /// effective blur at the strongest edge is roughly `sigma * layers`.
+  /// Blur sigma of the narrowest (strongest-edge) layer.
   final double sigma;
 
-  /// Page background colour used by the readability scrim.
-  final Color scrimColor;
+  /// Blur sigma of the widest layer. The widest layer's clipped bottom edge is
+  /// the only one that meets unblurred content, so it gets the smallest sigma
+  /// to keep that boundary invisible.
+  final double minSigma;
 
-  /// Opacity of the scrim at the strongest edge. It fades to zero at the other
-  /// edge.
-  final double scrimOpacity;
+  /// Page background colour used by the readability scrim. Pass the current
+  /// theme background rather than a literal colour.
+  final Color scrimColor;
 
   /// When false the blur is strongest at the top; when true it is strongest at
   /// the bottom (used behind the floating navigation bar).
   final bool reverse;
+
+  double _sigmaForLayer(int index) {
+    if (layers == 1) return sigma;
+    final position = index / (layers - 1);
+    return minSigma + (sigma - minSigma) * position;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -66,9 +78,10 @@ class ProgressiveBlur extends StatelessWidget {
       begin: begin,
       end: end,
       colors: [
-        scrimColor.withValues(alpha: scrimOpacity),
-        scrimColor.withValues(alpha: 0),
+        for (final opacity in AppMetrics.headerScrimOpacities)
+          scrimColor.withValues(alpha: opacity),
       ],
+      stops: AppMetrics.headerScrimStops,
     );
 
     return IgnorePointer(
@@ -97,8 +110,8 @@ class ProgressiveBlur extends StatelessWidget {
                         key: ValueKey('progressive-blur-layer-$i'),
                         child: BackdropFilter(
                           filter: ImageFilter.blur(
-                            sigmaX: sigma,
-                            sigmaY: sigma,
+                            sigmaX: _sigmaForLayer(i),
+                            sigmaY: _sigmaForLayer(i),
                           ),
                           child: const SizedBox.expand(),
                         ),

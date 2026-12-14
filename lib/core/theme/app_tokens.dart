@@ -723,15 +723,28 @@ abstract final class AppMetrics {
 
   /// Progressive header blur used by the four root tabs.
   ///
-  /// Eight stacked layers of [headerBlurSigma] accumulate towards the strong
-  /// edge, which produces a smooth ramp without wrapping the backdrop filter
-  /// in a mask. [headerBlurFade] is the clear transition band below the
-  /// collapsed bar. The scrim keeps status bar icons legible over blurred
-  /// content.
-  static const int headerBlurLayers = 8;
-  static const double headerBlurSigma = 3;
-  static const double headerScrimOpacity = 0.75;
+  /// Sixteen stacked layers accumulate towards the strong edge, which produces
+  /// a smooth ramp without wrapping the backdrop filter in a mask. The widest
+  /// layer uses [headerBlurMinSigma] so its clipped bottom edge is effectively
+  /// invisible; [headerBlurSigma] is the sigma of the narrowest layer.
+  /// [headerBlurFade] is the clear transition band below the collapsed bar. The
+  /// scrim keeps status bar icons legible over blurred content.
+  static const int headerBlurLayers = 16;
+  static const double headerBlurSigma = 1.5;
+  static const double headerBlurMinSigma = 0;
   static const double headerBlurFade = 24;
+
+  /// Five-stop readability scrim. Colours come from the current page
+  /// background; only the alpha values are listed here. The last stop is fully
+  /// transparent so the scrim disappears exactly at the bottom of the header.
+  static const List<double> headerScrimOpacities = <double>[
+    0.8,
+    0.5,
+    0.2,
+    0.05,
+    0,
+  ];
+  static const List<double> headerScrimStops = <double>[0, 0.3, 0.55, 0.8, 1];
 
   /// Width reserved for the trailing header actions when measuring the large
   /// title, so the title never runs underneath the "第 N 天" tag or icon button.
