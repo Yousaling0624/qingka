@@ -4453,6 +4453,575 @@ class FastingSessionsCompanion extends UpdateCompanion<FastingSession> {
   }
 }
 
+class $GoalMilestonesTable extends GoalMilestones
+    with TableInfo<$GoalMilestonesTable, GoalMilestone> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $GoalMilestonesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('weight'),
+  );
+  static const VerificationMeta _percentMeta = const VerificationMeta(
+    'percent',
+  );
+  @override
+  late final GeneratedColumn<int> percent = GeneratedColumn<int>(
+    'percent',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _labelMeta = const VerificationMeta('label');
+  @override
+  late final GeneratedColumn<String> label = GeneratedColumn<String>(
+    'label',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _targetWeightKgMeta = const VerificationMeta(
+    'targetWeightKg',
+  );
+  @override
+  late final GeneratedColumn<double> targetWeightKg = GeneratedColumn<double>(
+    'target_weight_kg',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _achievedWeightKgMeta = const VerificationMeta(
+    'achievedWeightKg',
+  );
+  @override
+  late final GeneratedColumn<double> achievedWeightKg = GeneratedColumn<double>(
+    'achieved_weight_kg',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _goalWeightKgMeta = const VerificationMeta(
+    'goalWeightKg',
+  );
+  @override
+  late final GeneratedColumn<double> goalWeightKg = GeneratedColumn<double>(
+    'goal_weight_kg',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _achievedAtMeta = const VerificationMeta(
+    'achievedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> achievedAt = GeneratedColumn<DateTime>(
+    'achieved_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    kind,
+    percent,
+    label,
+    targetWeightKg,
+    achievedWeightKg,
+    goalWeightKg,
+    achievedAt,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'goal_milestones';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<GoalMilestone> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    }
+    if (data.containsKey('percent')) {
+      context.handle(
+        _percentMeta,
+        percent.isAcceptableOrUnknown(data['percent']!, _percentMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_percentMeta);
+    }
+    if (data.containsKey('label')) {
+      context.handle(
+        _labelMeta,
+        label.isAcceptableOrUnknown(data['label']!, _labelMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_labelMeta);
+    }
+    if (data.containsKey('target_weight_kg')) {
+      context.handle(
+        _targetWeightKgMeta,
+        targetWeightKg.isAcceptableOrUnknown(
+          data['target_weight_kg']!,
+          _targetWeightKgMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_targetWeightKgMeta);
+    }
+    if (data.containsKey('achieved_weight_kg')) {
+      context.handle(
+        _achievedWeightKgMeta,
+        achievedWeightKg.isAcceptableOrUnknown(
+          data['achieved_weight_kg']!,
+          _achievedWeightKgMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_achievedWeightKgMeta);
+    }
+    if (data.containsKey('goal_weight_kg')) {
+      context.handle(
+        _goalWeightKgMeta,
+        goalWeightKg.isAcceptableOrUnknown(
+          data['goal_weight_kg']!,
+          _goalWeightKgMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_goalWeightKgMeta);
+    }
+    if (data.containsKey('achieved_at')) {
+      context.handle(
+        _achievedAtMeta,
+        achievedAt.isAcceptableOrUnknown(data['achieved_at']!, _achievedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_achievedAtMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  GoalMilestone map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return GoalMilestone(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      percent: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}percent'],
+      )!,
+      label: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}label'],
+      )!,
+      targetWeightKg: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}target_weight_kg'],
+      )!,
+      achievedWeightKg: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}achieved_weight_kg'],
+      )!,
+      goalWeightKg: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}goal_weight_kg'],
+      )!,
+      achievedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}achieved_at'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $GoalMilestonesTable createAlias(String alias) {
+    return $GoalMilestonesTable(attachedDatabase, alias);
+  }
+}
+
+class GoalMilestone extends DataClass implements Insertable<GoalMilestone> {
+  final String id;
+  final String kind;
+  final int percent;
+  final String label;
+  final double targetWeightKg;
+  final double achievedWeightKg;
+  final double goalWeightKg;
+  final DateTime achievedAt;
+  final DateTime createdAt;
+  const GoalMilestone({
+    required this.id,
+    required this.kind,
+    required this.percent,
+    required this.label,
+    required this.targetWeightKg,
+    required this.achievedWeightKg,
+    required this.goalWeightKg,
+    required this.achievedAt,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['kind'] = Variable<String>(kind);
+    map['percent'] = Variable<int>(percent);
+    map['label'] = Variable<String>(label);
+    map['target_weight_kg'] = Variable<double>(targetWeightKg);
+    map['achieved_weight_kg'] = Variable<double>(achievedWeightKg);
+    map['goal_weight_kg'] = Variable<double>(goalWeightKg);
+    map['achieved_at'] = Variable<DateTime>(achievedAt);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  GoalMilestonesCompanion toCompanion(bool nullToAbsent) {
+    return GoalMilestonesCompanion(
+      id: Value(id),
+      kind: Value(kind),
+      percent: Value(percent),
+      label: Value(label),
+      targetWeightKg: Value(targetWeightKg),
+      achievedWeightKg: Value(achievedWeightKg),
+      goalWeightKg: Value(goalWeightKg),
+      achievedAt: Value(achievedAt),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory GoalMilestone.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return GoalMilestone(
+      id: serializer.fromJson<String>(json['id']),
+      kind: serializer.fromJson<String>(json['kind']),
+      percent: serializer.fromJson<int>(json['percent']),
+      label: serializer.fromJson<String>(json['label']),
+      targetWeightKg: serializer.fromJson<double>(json['targetWeightKg']),
+      achievedWeightKg: serializer.fromJson<double>(json['achievedWeightKg']),
+      goalWeightKg: serializer.fromJson<double>(json['goalWeightKg']),
+      achievedAt: serializer.fromJson<DateTime>(json['achievedAt']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'kind': serializer.toJson<String>(kind),
+      'percent': serializer.toJson<int>(percent),
+      'label': serializer.toJson<String>(label),
+      'targetWeightKg': serializer.toJson<double>(targetWeightKg),
+      'achievedWeightKg': serializer.toJson<double>(achievedWeightKg),
+      'goalWeightKg': serializer.toJson<double>(goalWeightKg),
+      'achievedAt': serializer.toJson<DateTime>(achievedAt),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  GoalMilestone copyWith({
+    String? id,
+    String? kind,
+    int? percent,
+    String? label,
+    double? targetWeightKg,
+    double? achievedWeightKg,
+    double? goalWeightKg,
+    DateTime? achievedAt,
+    DateTime? createdAt,
+  }) => GoalMilestone(
+    id: id ?? this.id,
+    kind: kind ?? this.kind,
+    percent: percent ?? this.percent,
+    label: label ?? this.label,
+    targetWeightKg: targetWeightKg ?? this.targetWeightKg,
+    achievedWeightKg: achievedWeightKg ?? this.achievedWeightKg,
+    goalWeightKg: goalWeightKg ?? this.goalWeightKg,
+    achievedAt: achievedAt ?? this.achievedAt,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  GoalMilestone copyWithCompanion(GoalMilestonesCompanion data) {
+    return GoalMilestone(
+      id: data.id.present ? data.id.value : this.id,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      percent: data.percent.present ? data.percent.value : this.percent,
+      label: data.label.present ? data.label.value : this.label,
+      targetWeightKg: data.targetWeightKg.present
+          ? data.targetWeightKg.value
+          : this.targetWeightKg,
+      achievedWeightKg: data.achievedWeightKg.present
+          ? data.achievedWeightKg.value
+          : this.achievedWeightKg,
+      goalWeightKg: data.goalWeightKg.present
+          ? data.goalWeightKg.value
+          : this.goalWeightKg,
+      achievedAt: data.achievedAt.present
+          ? data.achievedAt.value
+          : this.achievedAt,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('GoalMilestone(')
+          ..write('id: $id, ')
+          ..write('kind: $kind, ')
+          ..write('percent: $percent, ')
+          ..write('label: $label, ')
+          ..write('targetWeightKg: $targetWeightKg, ')
+          ..write('achievedWeightKg: $achievedWeightKg, ')
+          ..write('goalWeightKg: $goalWeightKg, ')
+          ..write('achievedAt: $achievedAt, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    kind,
+    percent,
+    label,
+    targetWeightKg,
+    achievedWeightKg,
+    goalWeightKg,
+    achievedAt,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is GoalMilestone &&
+          other.id == this.id &&
+          other.kind == this.kind &&
+          other.percent == this.percent &&
+          other.label == this.label &&
+          other.targetWeightKg == this.targetWeightKg &&
+          other.achievedWeightKg == this.achievedWeightKg &&
+          other.goalWeightKg == this.goalWeightKg &&
+          other.achievedAt == this.achievedAt &&
+          other.createdAt == this.createdAt);
+}
+
+class GoalMilestonesCompanion extends UpdateCompanion<GoalMilestone> {
+  final Value<String> id;
+  final Value<String> kind;
+  final Value<int> percent;
+  final Value<String> label;
+  final Value<double> targetWeightKg;
+  final Value<double> achievedWeightKg;
+  final Value<double> goalWeightKg;
+  final Value<DateTime> achievedAt;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const GoalMilestonesCompanion({
+    this.id = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.percent = const Value.absent(),
+    this.label = const Value.absent(),
+    this.targetWeightKg = const Value.absent(),
+    this.achievedWeightKg = const Value.absent(),
+    this.goalWeightKg = const Value.absent(),
+    this.achievedAt = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  GoalMilestonesCompanion.insert({
+    required String id,
+    this.kind = const Value.absent(),
+    required int percent,
+    required String label,
+    required double targetWeightKg,
+    required double achievedWeightKg,
+    required double goalWeightKg,
+    required DateTime achievedAt,
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       percent = Value(percent),
+       label = Value(label),
+       targetWeightKg = Value(targetWeightKg),
+       achievedWeightKg = Value(achievedWeightKg),
+       goalWeightKg = Value(goalWeightKg),
+       achievedAt = Value(achievedAt);
+  static Insertable<GoalMilestone> custom({
+    Expression<String>? id,
+    Expression<String>? kind,
+    Expression<int>? percent,
+    Expression<String>? label,
+    Expression<double>? targetWeightKg,
+    Expression<double>? achievedWeightKg,
+    Expression<double>? goalWeightKg,
+    Expression<DateTime>? achievedAt,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (kind != null) 'kind': kind,
+      if (percent != null) 'percent': percent,
+      if (label != null) 'label': label,
+      if (targetWeightKg != null) 'target_weight_kg': targetWeightKg,
+      if (achievedWeightKg != null) 'achieved_weight_kg': achievedWeightKg,
+      if (goalWeightKg != null) 'goal_weight_kg': goalWeightKg,
+      if (achievedAt != null) 'achieved_at': achievedAt,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  GoalMilestonesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? kind,
+    Value<int>? percent,
+    Value<String>? label,
+    Value<double>? targetWeightKg,
+    Value<double>? achievedWeightKg,
+    Value<double>? goalWeightKg,
+    Value<DateTime>? achievedAt,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return GoalMilestonesCompanion(
+      id: id ?? this.id,
+      kind: kind ?? this.kind,
+      percent: percent ?? this.percent,
+      label: label ?? this.label,
+      targetWeightKg: targetWeightKg ?? this.targetWeightKg,
+      achievedWeightKg: achievedWeightKg ?? this.achievedWeightKg,
+      goalWeightKg: goalWeightKg ?? this.goalWeightKg,
+      achievedAt: achievedAt ?? this.achievedAt,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (percent.present) {
+      map['percent'] = Variable<int>(percent.value);
+    }
+    if (label.present) {
+      map['label'] = Variable<String>(label.value);
+    }
+    if (targetWeightKg.present) {
+      map['target_weight_kg'] = Variable<double>(targetWeightKg.value);
+    }
+    if (achievedWeightKg.present) {
+      map['achieved_weight_kg'] = Variable<double>(achievedWeightKg.value);
+    }
+    if (goalWeightKg.present) {
+      map['goal_weight_kg'] = Variable<double>(goalWeightKg.value);
+    }
+    if (achievedAt.present) {
+      map['achieved_at'] = Variable<DateTime>(achievedAt.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('GoalMilestonesCompanion(')
+          ..write('id: $id, ')
+          ..write('kind: $kind, ')
+          ..write('percent: $percent, ')
+          ..write('label: $label, ')
+          ..write('targetWeightKg: $targetWeightKg, ')
+          ..write('achievedWeightKg: $achievedWeightKg, ')
+          ..write('goalWeightKg: $goalWeightKg, ')
+          ..write('achievedAt: $achievedAt, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -4466,6 +5035,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $FastingSessionsTable fastingSessions = $FastingSessionsTable(
     this,
   );
+  late final $GoalMilestonesTable goalMilestones = $GoalMilestonesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -4479,6 +5049,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     healthSamples,
     appSettings,
     fastingSessions,
+    goalMilestones,
   ];
 }
 
@@ -6752,6 +7323,301 @@ typedef $$FastingSessionsTableProcessedTableManager =
       FastingSession,
       PrefetchHooks Function()
     >;
+typedef $$GoalMilestonesTableCreateCompanionBuilder =
+    GoalMilestonesCompanion Function({
+      required String id,
+      Value<String> kind,
+      required int percent,
+      required String label,
+      required double targetWeightKg,
+      required double achievedWeightKg,
+      required double goalWeightKg,
+      required DateTime achievedAt,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+typedef $$GoalMilestonesTableUpdateCompanionBuilder =
+    GoalMilestonesCompanion Function({
+      Value<String> id,
+      Value<String> kind,
+      Value<int> percent,
+      Value<String> label,
+      Value<double> targetWeightKg,
+      Value<double> achievedWeightKg,
+      Value<double> goalWeightKg,
+      Value<DateTime> achievedAt,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$GoalMilestonesTableFilterComposer
+    extends Composer<_$AppDatabase, $GoalMilestonesTable> {
+  $$GoalMilestonesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get percent => $composableBuilder(
+    column: $table.percent,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get targetWeightKg => $composableBuilder(
+    column: $table.targetWeightKg,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get achievedWeightKg => $composableBuilder(
+    column: $table.achievedWeightKg,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get goalWeightKg => $composableBuilder(
+    column: $table.goalWeightKg,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get achievedAt => $composableBuilder(
+    column: $table.achievedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$GoalMilestonesTableOrderingComposer
+    extends Composer<_$AppDatabase, $GoalMilestonesTable> {
+  $$GoalMilestonesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get percent => $composableBuilder(
+    column: $table.percent,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get targetWeightKg => $composableBuilder(
+    column: $table.targetWeightKg,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get achievedWeightKg => $composableBuilder(
+    column: $table.achievedWeightKg,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get goalWeightKg => $composableBuilder(
+    column: $table.goalWeightKg,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get achievedAt => $composableBuilder(
+    column: $table.achievedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$GoalMilestonesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $GoalMilestonesTable> {
+  $$GoalMilestonesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<int> get percent =>
+      $composableBuilder(column: $table.percent, builder: (column) => column);
+
+  GeneratedColumn<String> get label =>
+      $composableBuilder(column: $table.label, builder: (column) => column);
+
+  GeneratedColumn<double> get targetWeightKg => $composableBuilder(
+    column: $table.targetWeightKg,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get achievedWeightKg => $composableBuilder(
+    column: $table.achievedWeightKg,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get goalWeightKg => $composableBuilder(
+    column: $table.goalWeightKg,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get achievedAt => $composableBuilder(
+    column: $table.achievedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$GoalMilestonesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $GoalMilestonesTable,
+          GoalMilestone,
+          $$GoalMilestonesTableFilterComposer,
+          $$GoalMilestonesTableOrderingComposer,
+          $$GoalMilestonesTableAnnotationComposer,
+          $$GoalMilestonesTableCreateCompanionBuilder,
+          $$GoalMilestonesTableUpdateCompanionBuilder,
+          (
+            GoalMilestone,
+            BaseReferences<_$AppDatabase, $GoalMilestonesTable, GoalMilestone>,
+          ),
+          GoalMilestone,
+          PrefetchHooks Function()
+        > {
+  $$GoalMilestonesTableTableManager(
+    _$AppDatabase db,
+    $GoalMilestonesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$GoalMilestonesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$GoalMilestonesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$GoalMilestonesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<int> percent = const Value.absent(),
+                Value<String> label = const Value.absent(),
+                Value<double> targetWeightKg = const Value.absent(),
+                Value<double> achievedWeightKg = const Value.absent(),
+                Value<double> goalWeightKg = const Value.absent(),
+                Value<DateTime> achievedAt = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => GoalMilestonesCompanion(
+                id: id,
+                kind: kind,
+                percent: percent,
+                label: label,
+                targetWeightKg: targetWeightKg,
+                achievedWeightKg: achievedWeightKg,
+                goalWeightKg: goalWeightKg,
+                achievedAt: achievedAt,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                Value<String> kind = const Value.absent(),
+                required int percent,
+                required String label,
+                required double targetWeightKg,
+                required double achievedWeightKg,
+                required double goalWeightKg,
+                required DateTime achievedAt,
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => GoalMilestonesCompanion.insert(
+                id: id,
+                kind: kind,
+                percent: percent,
+                label: label,
+                targetWeightKg: targetWeightKg,
+                achievedWeightKg: achievedWeightKg,
+                goalWeightKg: goalWeightKg,
+                achievedAt: achievedAt,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$GoalMilestonesTable, GoalMilestone>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $GoalMilestonesTable,
+                    GoalMilestone
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$GoalMilestonesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $GoalMilestonesTable,
+      GoalMilestone,
+      $$GoalMilestonesTableFilterComposer,
+      $$GoalMilestonesTableOrderingComposer,
+      $$GoalMilestonesTableAnnotationComposer,
+      $$GoalMilestonesTableCreateCompanionBuilder,
+      $$GoalMilestonesTableUpdateCompanionBuilder,
+      (
+        GoalMilestone,
+        BaseReferences<_$AppDatabase, $GoalMilestonesTable, GoalMilestone>,
+      ),
+      GoalMilestone,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -6772,4 +7638,6 @@ class $AppDatabaseManager {
       $$AppSettingsTableTableManager(_db, _db.appSettings);
   $$FastingSessionsTableTableManager get fastingSessions =>
       $$FastingSessionsTableTableManager(_db, _db.fastingSessions);
+  $$GoalMilestonesTableTableManager get goalMilestones =>
+      $$GoalMilestonesTableTableManager(_db, _db.goalMilestones);
 }

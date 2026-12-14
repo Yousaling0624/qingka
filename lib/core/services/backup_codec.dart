@@ -20,6 +20,7 @@ class BackupPayload {
     required this.health,
     required this.settings,
     required this.fasting,
+    this.goalMilestones = const [],
     this.exportedAt,
   });
 
@@ -31,6 +32,7 @@ class BackupPayload {
   final List<HealthSample> health;
   final List<AppSetting> settings;
   final List<FastingSession> fasting;
+  final List<GoalMilestone> goalMilestones;
   final DateTime? exportedAt;
 }
 
@@ -53,6 +55,7 @@ class BackupCodec {
     required List<HealthSample> health,
     required List<AppSetting> settings,
     required List<FastingSession> fasting,
+    List<GoalMilestone> goalMilestones = const [],
     DateTime? exportedAt,
   }) {
     return {
@@ -67,6 +70,7 @@ class BackupCodec {
       'healthSamples': health.map((row) => row.toJson()).toList(),
       'settings': settings.map((row) => row.toJson()).toList(),
       'fastingSessions': fasting.map((row) => row.toJson()).toList(),
+      'goalMilestones': goalMilestones.map((row) => row.toJson()).toList(),
     };
   }
 
@@ -122,6 +126,10 @@ class BackupCodec {
       fasting: _parseList(
         data['fastingSessions'],
         (json) => FastingSession.fromJson(json),
+      ),
+      goalMilestones: _parseList(
+        data['goalMilestones'],
+        (json) => GoalMilestone.fromJson(json),
       ),
       exportedAt: DateTime.tryParse('${data['exportedAt'] ?? ''}'),
     );

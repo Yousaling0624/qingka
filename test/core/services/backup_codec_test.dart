@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qingka/core/db/app_database.dart';
 import 'package:qingka/core/services/backup_codec.dart';
 
 import '../../support/fixtures.dart';
@@ -48,6 +49,38 @@ void main() {
     expect(data['healthSamples'], isA<List<dynamic>>());
     expect(data['settings'], isA<List<dynamic>>());
     expect(data['fastingSessions'], isA<List<dynamic>>());
+    expect(data['goalMilestones'], isA<List<dynamic>>());
+  });
+
+  test('round-trips goal milestone records', () {
+    final milestone = GoalMilestone(
+      id: 'weight-25',
+      kind: 'weight',
+      percent: 25,
+      label: '25%',
+      targetWeightKg: 72.5,
+      achievedWeightKg: 72.4,
+      goalWeightKg: 65,
+      achievedAt: DateTime(2026, 1, 10),
+      createdAt: DateTime(2026, 1, 10),
+    );
+    final encoded = BackupCodec.encode(
+      profiles: [makeProfile()],
+      targets: const [],
+      foods: const [],
+      entries: const [],
+      weights: const [],
+      health: const [],
+      settings: const [],
+      fasting: const [],
+      goalMilestones: [milestone],
+    );
+    final decoded = BackupCodec.decode(jsonEncode(encoded));
+
+    expect(decoded.goalMilestones, hasLength(1));
+    expect(decoded.goalMilestones.single.id, 'weight-25');
+    expect(decoded.goalMilestones.single.percent, 25);
+    expect(decoded.goalMilestones.single.achievedAt, DateTime(2026, 1, 10));
   });
 
   test('round-trips all backup rows through JSON', () {
@@ -105,6 +138,7 @@ void main() {
     expect(payload.health, isEmpty);
     expect(payload.settings, isEmpty);
     expect(payload.fasting, isEmpty);
+    expect(payload.goalMilestones, isEmpty);
   });
 
   test('ignores non-map items in a collection', () {

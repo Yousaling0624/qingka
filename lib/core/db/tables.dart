@@ -112,6 +112,26 @@ class AppSettings extends Table {
   Set<Column> get primaryKey => {key};
 }
 
+/// Persisted achievement records for goal-progress milestones.
+///
+/// Weight milestones use deterministic ids (`weight-25`, `weight-50`, ...) so
+/// syncing is idempotent and each node keeps its first-achieved date/weight
+/// even if later logs rebound.
+class GoalMilestones extends Table {
+  TextColumn get id => text()();
+  TextColumn get kind => text().withDefault(const Constant('weight'))();
+  IntColumn get percent => integer()();
+  TextColumn get label => text()();
+  RealColumn get targetWeightKg => real()();
+  RealColumn get achievedWeightKg => real()();
+  RealColumn get goalWeightKg => real()();
+  DateTimeColumn get achievedAt => dateTime()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 class FastingSessions extends Table {
   TextColumn get id => text()();
   DateTimeColumn get startAt => dateTime()();

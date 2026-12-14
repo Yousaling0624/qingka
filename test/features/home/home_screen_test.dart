@@ -6,6 +6,7 @@ import 'package:qingka/core/models/models.dart';
 import 'package:qingka/core/providers.dart';
 import 'package:qingka/core/theme/app_theme.dart';
 import 'package:qingka/core/utils/nutrition.dart';
+import 'package:qingka/core/utils/streak.dart';
 import 'package:qingka/features/home/home_screen.dart';
 
 import '../../support/fixtures.dart';
@@ -61,6 +62,9 @@ void main() {
           ),
           weightLogsProvider.overrideWith(
             (ref) => Stream.value(const <WeightLog>[]),
+          ),
+          logStreakProvider.overrideWithValue(
+            const LogStreak(current: 0, longest: 0, todayLogged: false),
           ),
           daySummariesProvider.overrideWith(
             (ref) async => const <DaySummary>[],
@@ -305,6 +309,9 @@ void main() {
           ),
           weightLogsProvider.overrideWith(
             (ref) => Stream.value(const <WeightLog>[]),
+          ),
+          logStreakProvider.overrideWithValue(
+            const LogStreak(current: 0, longest: 0, todayLogged: false),
           ),
           daySummariesProvider.overrideWith(
             (ref) async => const <DaySummary>[],
