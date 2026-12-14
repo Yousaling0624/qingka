@@ -270,7 +270,10 @@ class _FloatingNavBarState extends State<FloatingNavBar>
           ?row,
           IgnorePointer(
             child: CustomPaint(
-              painter: _CapsuleBorderPainter(radius: t.radii.nav),
+              painter: _CapsuleBorderPainter(
+                radius: t.radii.nav,
+                dark: t.isDark,
+              ),
             ),
           ),
         ],
@@ -289,19 +292,28 @@ class _FloatingNavBarState extends State<FloatingNavBar>
       );
     }
 
+    final dark = t.isDark;
     return LiquidGlassLayer(
-      settings: const LiquidGlassSettings(
+      settings: LiquidGlassSettings(
         refractionHeight: GlassTokens.capsuleRefractionHeight,
         refractionAmount: GlassTokens.capsuleRefractionAmount,
         frost: GlassTokens.capsuleFrostSigma,
         dispersion: GlassTokens.capsuleDispersion,
-        highlight: GlassTokens.capsuleHighlight,
+        highlight: dark
+            ? GlassTokens.capsuleHighlightDark
+            : GlassTokens.capsuleHighlightLight,
         contourStrength: GlassTokens.capsuleContourStrength,
         contourDirectionality: GlassTokens.capsuleContourDirectionality,
         bevelShadowStrength: GlassTokens.capsuleBevelShadowStrength,
       ),
       defaultAppearance: LiquidGlassAppearance(
-        tint: Colors.white.withValues(alpha: GlassTokens.capsuleTintOpacity),
+        // The capsule face is a thin layer of the theme card colour: a white
+        // wash in light mode and a smoked charcoal tint in dark mode.
+        tint: t.card.withValues(
+          alpha: dark
+              ? GlassTokens.capsuleTintOpacityDark
+              : GlassTokens.capsuleTintOpacityLight,
+        ),
         colorModel: const LiquidGlassColorModel.direct(
           saturation: GlassTokens.capsuleSaturation,
           transmissionGamma: GlassTokens.capsuleTransmissionGamma,
@@ -383,8 +395,8 @@ class _FloatingNavBarState extends State<FloatingNavBar>
       shape: const LiquidRoundedSuperellipse(
         borderRadius: GlassTokens.lensRadius,
       ),
-      child: const SizedBox.expand(
-        child: CustomPaint(painter: _LensEdgePainter()),
+      child: SizedBox.expand(
+        child: CustomPaint(painter: _LensEdgePainter(dark: t.isDark)),
       ),
     );
   }
@@ -612,12 +624,15 @@ class _CameraSlot extends StatelessWidget {
   }
 }
 
-/// 1px white gradient rim on the outer capsule: bright top-left, quiet
-/// bottom-right. Painted above the glass and below the icons.
+/// 1px gradient rim on the outer capsule. Light mode keeps a crisp white
+/// highlight (bright top-left, quiet bottom-right); dark mode falls back to a
+/// faint hairline so the capsule is not outlined in white. Painted above the
+/// glass and below the icons.
 class _CapsuleBorderPainter extends CustomPainter {
-  const _CapsuleBorderPainter({required this.radius});
+  const _CapsuleBorderPainter({required this.radius, required this.dark});
 
   final double radius;
+  final bool dark;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -635,10 +650,14 @@ class _CapsuleBorderPainter extends CustomPainter {
       end: Alignment.bottomRight,
       colors: [
         GlassTokens.highlightWhite.withValues(
-          alpha: GlassTokens.capsuleBorderTopOpacity,
+          alpha: dark
+              ? GlassTokens.capsuleBorderTopOpacityDark
+              : GlassTokens.capsuleBorderTopOpacityLight,
         ),
         GlassTokens.highlightWhite.withValues(
-          alpha: GlassTokens.capsuleBorderBottomOpacity,
+          alpha: dark
+              ? GlassTokens.capsuleBorderBottomOpacityDark
+              : GlassTokens.capsuleBorderBottomOpacityLight,
         ),
       ],
     ).createShader(rect);
@@ -653,14 +672,16 @@ class _CapsuleBorderPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CapsuleBorderPainter oldDelegate) =>
-      oldDelegate.radius != radius;
+      oldDelegate.radius != radius || oldDelegate.dark != dark;
 }
 
 /// The lens thickness: bright top and bottom walls plus faint dark side
 /// walls. The package supplies the refracted rim and glint; this painter adds
 /// the crisp 1px lines called out by the design.
 class _LensEdgePainter extends CustomPainter {
-  const _LensEdgePainter();
+  const _LensEdgePainter({required this.dark});
+
+  final bool dark;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -706,10 +727,20 @@ class _LensEdgePainter extends CustomPainter {
       canvas.drawRect(line, Paint()..shader = shader);
     }
 
-    highlight(1.5, GlassTokens.lensTopHighlightOpacity);
-    highlight(size.height - 2.5, GlassTokens.lensBottomHighlightOpacity);
+    highlight(
+      1.5,
+      dark
+          ? GlassTokens.lensTopHighlightOpacityDark
+          : GlassTokens.lensTopHighlightOpacityLight,
+    );
+    highlight(
+      size.height - 2.5,
+      dark
+          ? GlassTokens.lensBottomHighlightOpacityDark
+          : GlassTokens.lensBottomHighlightOpacityLight,
+    );
   }
 
   @override
-  bool shouldRepaint(_LensEdgePainter oldDelegate) => false;
+  bool shouldRepaint(_LensEdgePainter oldDelegate) => oldDelegate.dark != dark;
 }
