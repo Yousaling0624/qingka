@@ -723,11 +723,14 @@ abstract final class AppMetrics {
 
   /// Progressive header blur used by the four root tabs.
   ///
-  /// The blur is strongest at the very top and fades to zero across the
-  /// header; [headerBlurFade] is the clear transition band below the collapsed
-  /// bar. The scrim keeps status bar icons legible over blurred content.
-  static const double headerBlurSigma = 20;
-  static const double headerScrimOpacity = 0.8;
+  /// Eight stacked layers of [headerBlurSigma] accumulate towards the strong
+  /// edge, which produces a smooth ramp without wrapping the backdrop filter
+  /// in a mask. [headerBlurFade] is the clear transition band below the
+  /// collapsed bar. The scrim keeps status bar icons legible over blurred
+  /// content.
+  static const int headerBlurLayers = 8;
+  static const double headerBlurSigma = 3;
+  static const double headerScrimOpacity = 0.75;
   static const double headerBlurFade = 24;
 
   /// Width reserved for the trailing header actions when measuring the large
