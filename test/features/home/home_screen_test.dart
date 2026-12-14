@@ -98,7 +98,7 @@ void main() {
     expect(find.text('/1800kcal'), findsNothing);
 
     // Demo health is a single quiet line instead of a banner.
-    expect(find.text('演示健康数据 · 可在「我的」中关闭'), findsOneWidget);
+    expect(find.text('演示健康数据 · 在「我的 → 健康数据」接入真实数据'), findsOneWidget);
 
     // Bento half cards summarise fasting, weight, today and the 7-day window.
     expect(find.text('轻断食'), findsOneWidget);
@@ -251,6 +251,76 @@ void main() {
     expect(title.data, '晚上好，今天也稳稳的');
     expect(find.text('蛋白质还差 38g，晚餐加一份鸡胸或豆腐。'), findsOneWidget);
     expect(find.byIcon(Icons.auto_awesome_rounded), findsOneWidget);
+  });
+
+  testWidgets('home labels activity that comes from a health notification', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 3600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final now = DateTime(2026, 1, 15, 12);
+    const plan = FastingPlan(
+      enabled: true,
+      startHour: 12,
+      endHour: 20,
+      protocol: '16:8',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          todayEntriesProvider.overrideWith(
+            (ref) => Stream.value(const <MealEntry>[]),
+          ),
+          macroTargetsProvider.overrideWith(
+            (ref) => const MacroTargets(
+              calories: 1800,
+              proteinG: 120,
+              fatG: 60,
+              carbsG: 195,
+              sodiumMg: 2000,
+            ),
+          ),
+          todayHealthProvider.overrideWith(
+            (ref) async => const HealthSummary(
+              activeCalories: 280,
+              steps: 7200,
+              source: '通知 · 华为运动健康',
+              access: HealthAccessState.authorized,
+              fromNotification: true,
+            ),
+          ),
+          sevenDayAverageProvider.overrideWith((ref) async => 280),
+          healthDemoProvider.overrideWithValue(false),
+          plannedDeficitProvider.overrideWithValue(0),
+          nowProvider.overrideWith((ref) => Stream.value(now)),
+          fastingPlanProvider.overrideWithValue(plan),
+          fastingStatusProvider.overrideWithValue(plan.status(now)),
+          recommendationsProvider.overrideWith(
+            (ref) async => const RecommendationResult(),
+          ),
+          weightLogsProvider.overrideWith(
+            (ref) => Stream.value(const <WeightLog>[]),
+          ),
+          daySummariesProvider.overrideWith(
+            (ref) async => const <DaySummary>[],
+          ),
+          dailyCopyProvider.overrideWith(_FallbackCopyNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(body: HomeScreen(onOpenLog: () {})),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('活动 280 · 通知'), findsOneWidget);
+    expect(find.text('演示健康数据 · 在「我的 → 健康数据」接入真实数据'), findsNothing);
   });
 }
 

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qingka/core/models/models.dart';
 import 'package:qingka/core/providers.dart';
+import 'package:qingka/core/services/notification_health_service.dart';
 import 'package:qingka/core/theme/app_theme.dart';
 import 'package:qingka/features/settings/health_settings_screen.dart';
 
@@ -11,8 +12,14 @@ Future<void> _pumpScreen(
   required bool demo,
   required HealthSummary today,
   required HealthSummary status,
+  NotificationHealthState notification = const NotificationHealthState(
+    supported: true,
+    accessGranted: false,
+    items: [],
+  ),
+  bool notificationEnabled = true,
 }) async {
-  tester.view.physicalSize = const Size(360, 1800);
+  tester.view.physicalSize = const Size(360, 2200);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -21,10 +28,17 @@ Future<void> _pumpScreen(
     ProviderScope(
       overrides: [
         settingsProvider.overrideWith(
-          (ref) => Stream.value({SettingsKeys.demoHealth: demo.toString()}),
+          (ref) => Stream.value({
+            SettingsKeys.demoHealth: demo.toString(),
+            SettingsKeys.notificationHealthEnabled: notificationEnabled
+                .toString(),
+          }),
         ),
         todayHealthProvider.overrideWith((ref) async => today),
         healthStatusProvider.overrideWith((ref) async => status),
+        notificationHealthStateProvider.overrideWith(
+          (ref) => Stream.value(notification),
+        ),
       ],
       child: MaterialApp(
         theme: AppTheme.light(),
@@ -146,5 +160,129 @@ void main() {
     expect(find.text('0 kcal', findRichText: true), findsOneWidget);
     expect(find.text('0 步', findRichText: true), findsOneWidget);
     expect(find.text('同步'), findsOneWidget);
+  });
+
+  testWidgets('notification card guides the user to grant access', (
+    tester,
+  ) async {
+    final empty = HealthSummary.empty(access: HealthAccessState.unauthorized);
+    await _pumpScreen(tester, demo: false, today: empty, status: empty);
+
+    expect(find.text('健康通知'), findsOneWidget);
+    expect(find.text('从通知读取'), findsOneWidget);
+    expect(find.text('未开启通知使用权'), findsOneWidget);
+    expect(find.text('去开启通知使用权'), findsOneWidget);
+    expect(find.textContaining('只读取这些健康 App 的通知'), findsOneWidget);
+    expect(find.text('只读取健康 App 的通知，仅存本机'), findsOneWidget);
+    expect(find.text('如何开启'), findsOneWidget);
+  });
+
+  testWidgets('notification data shows values, source and current-use tag', (
+    tester,
+  ) async {
+    final notification = NotificationHealthState(
+      supported: true,
+      accessGranted: true,
+      items: const [],
+      today: NotificationHealthSample(
+        activeCalories: 280,
+        steps: 7200,
+        sourceLabel: '华为运动健康',
+        sourcePackage: 'com.huawei.health',
+        updatedAt: DateTime(2026, 1, 15, 18, 20),
+      ),
+    );
+    await _pumpScreen(
+      tester,
+      demo: false,
+      today: HealthSummary(
+        activeCalories: 280,
+        steps: 7200,
+        source: '通知 · 华为运动健康',
+        updatedAt: DateTime(2026, 1, 15, 18, 20),
+        access: HealthAccessState.authorized,
+        fromNotification: true,
+      ),
+      status: HealthSummary.empty(access: HealthAccessState.unauthorized),
+      notification: notification,
+    );
+
+    expect(find.text('已读取 · 华为运动健康'), findsOneWidget);
+    expect(find.text('280 kcal', findRichText: true), findsOneWidget);
+    expect(find.text('7,200 步', findRichText: true), findsOneWidget);
+    expect(find.text('来自 华为运动健康 · 更新于 1月15日 18:20'), findsOneWidget);
+    expect(find.text('当前使用'), findsOneWidget);
+    expect(find.text('同步最新通知'), findsOneWidget);
+    expect(find.textContaining('通知更新后会自动同步'), findsOneWidget);
+  });
+
+  testWidgets('demo mode offers to switch to notification data', (
+    tester,
+  ) async {
+    final notification = NotificationHealthState(
+      supported: true,
+      accessGranted: true,
+      items: const [],
+      today: NotificationHealthSample(
+        activeCalories: 280,
+        steps: 7200,
+        sourceLabel: '华为运动健康',
+        sourcePackage: 'com.huawei.health',
+        updatedAt: DateTime(2026, 1, 15, 18, 20),
+      ),
+    );
+    await _pumpScreen(
+      tester,
+      demo: true,
+      today: const HealthSummary(
+        activeCalories: 350,
+        steps: 6288,
+        source: '演示数据',
+        access: HealthAccessState.demo,
+      ),
+      status: HealthSummary.empty(access: HealthAccessState.unauthorized),
+      notification: notification,
+    );
+
+    expect(find.textContaining('通知里已读到今日活动 280 kcal、7,200 步'), findsOneWidget);
+    expect(find.text('使用'), findsOneWidget);
+  });
+
+  testWidgets('disabled notification reading hides stored values', (
+    tester,
+  ) async {
+    final notification = NotificationHealthState(
+      supported: true,
+      accessGranted: true,
+      items: const [],
+      today: NotificationHealthSample(
+        activeCalories: 280,
+        steps: 7200,
+        sourceLabel: '华为运动健康',
+        sourcePackage: 'com.huawei.health',
+        updatedAt: DateTime(2026, 1, 15, 18, 20),
+      ),
+    );
+    await _pumpScreen(
+      tester,
+      demo: false,
+      today: const HealthSummary(
+        activeCalories: 280,
+        steps: 7200,
+        source: '通知 · 华为运动健康',
+        access: HealthAccessState.authorized,
+        fromNotification: true,
+      ),
+      status: HealthSummary.empty(access: HealthAccessState.unauthorized),
+      notification: notification,
+      notificationEnabled: false,
+    );
+
+    expect(find.text('已关闭'), findsOneWidget);
+    expect(find.text('开启通知读取'), findsOneWidget);
+    expect(find.text('280 kcal', findRichText: true), findsNothing);
+    expect(find.text('7,200 步', findRichText: true), findsNothing);
+    expect(find.textContaining('来自 华为运动健康'), findsNothing);
+    expect(find.textContaining('已关闭通知读取'), findsOneWidget);
   });
 }

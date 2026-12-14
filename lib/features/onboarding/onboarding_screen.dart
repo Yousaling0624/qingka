@@ -40,6 +40,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   double _weeklyRate = -0.5;
   bool _fasting = true;
   bool _demoHealth = true;
+  bool _notificationHealth = true;
   bool _saving = false;
 
   @override
@@ -160,6 +161,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             .toString(),
       );
       await db.setSetting(SettingsKeys.demoHealth, _demoHealth.toString());
+      await db.setSetting(
+        SettingsKeys.notificationHealthEnabled,
+        _notificationHealth.toString(),
+      );
       await db.setSetting(SettingsKeys.notificationsEnabled, 'false');
       await db.setSetting(SettingsKeys.aiEnabled, 'true');
       if (!mounted) return;

@@ -16,6 +16,7 @@ class SettingsKeys {
   static const fastingEndHour = 'fasting.endHour';
   static const fastingProtocol = 'fasting.protocol';
   static const demoHealth = 'health.demo';
+  static const notificationHealthEnabled = 'health.notification.enabled';
   static const notificationsEnabled = 'notifications.enabled';
   static const reduceGlass = 'ui.reduceGlass';
   static const goalMode = 'targets.goalMode';
@@ -94,6 +95,7 @@ class HealthSummary {
     this.stepsGranted = true,
     this.activeCaloriesGranted = true,
     this.canInstall = false,
+    this.fromNotification = false,
   });
 
   final double activeCalories;
@@ -108,6 +110,10 @@ class HealthSummary {
   final bool stepsGranted;
   final bool activeCaloriesGranted;
   final bool canInstall;
+
+  /// True when [activeCalories] / [steps] were parsed from a health-app
+  /// notification instead of Health Connect.
+  final bool fromNotification;
 
   bool get hasData => activeCalories > 0 || steps > 0;
 

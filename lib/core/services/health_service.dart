@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:health/health.dart';
@@ -6,6 +8,7 @@ import '../db/app_database.dart';
 import '../models/models.dart';
 import '../utils/dates.dart';
 import '../utils/nutrition.dart';
+import 'notification_health_service.dart';
 
 /// Thin seam over the `health` plugin so permission and availability branches
 /// can be exercised without the platform channel.
@@ -100,12 +103,31 @@ HealthAccessState resolveHealthAccess({
   }
 }
 
+/// Picks the summary the home page should show.
+///
+/// Health Connect stays authoritative whenever it is authorized and has data;
+/// notifications only fill the gap when Health Connect is unavailable,
+/// unauthorized, failed, or has no samples for today. Kept pure for tests.
+HealthSummary selectHealthSummary({
+  required HealthSummary healthConnect,
+  HealthSummary? notification,
+}) {
+  if (notification == null) return healthConnect;
+  if (healthConnect.authorized && healthConnect.hasData) return healthConnect;
+  return notification;
+}
+
 class HealthService {
-  HealthService(this.db, {HealthAdapter? adapter})
-    : _adapter = adapter ?? PluginHealthAdapter();
+  HealthService(
+    this.db, {
+    HealthAdapter? adapter,
+    NotificationHealthService? notificationHealth,
+  }) : _adapter = adapter ?? PluginHealthAdapter(),
+       _notificationHealth = notificationHealth ?? NotificationHealthService();
 
   final AppDatabase db;
   final HealthAdapter _adapter;
+  final NotificationHealthService _notificationHealth;
 
   static const _stepsType = HealthDataType.STEPS;
   static const _activeCaloriesType = HealthDataType.ACTIVE_ENERGY_BURNED;
@@ -127,6 +149,25 @@ class HealthService {
       return summary;
     }
 
+    final healthConnect = await fetchHealthConnectStatus();
+    if (healthConnect.authorized && healthConnect.hasData) {
+      return healthConnect;
+    }
+    final notification = await _notificationFallback();
+    final selected = selectHealthSummary(
+      healthConnect: healthConnect,
+      notification: notification,
+    );
+    if (selected.fromNotification) {
+      await _storeNotificationSample(today, selected);
+    }
+    return selected;
+  }
+
+  /// Health Connect only, without the notification fallback. The settings page
+  /// shows this under the Health Connect card so the two sources stay legible.
+  Future<HealthSummary> fetchHealthConnectStatus() async {
+    final today = startOfDay(DateTime.now());
     try {
       await _adapter.configure();
       final sdkStatus =
@@ -153,6 +194,63 @@ class HealthService {
     } catch (e) {
       debugPrint('Health Connect fetch failed: $e');
       return _failureSummary(today);
+    }
+  }
+
+  Future<HealthSummary?> _notificationFallback() async {
+    try {
+      final enabled = await db.getSetting(
+        SettingsKeys.notificationHealthEnabled,
+      );
+      if (enabled == 'false') return null;
+      final state = await _notificationHealth.load();
+      if (!state.supported || !state.accessGranted) return null;
+      final sample = state.today;
+      if (sample == null || !sample.hasData) return null;
+      return HealthSummary(
+        activeCalories: sample.activeCalories,
+        steps: sample.steps,
+        source: '通知 · ${sample.sourceLabel}',
+        updatedAt: sample.updatedAt,
+        access: HealthAccessState.authorized,
+        fromNotification: true,
+      );
+    } catch (e) {
+      debugPrint('Notification health fallback failed: $e');
+      return null;
+    }
+  }
+
+  /// Stores notification values for trends without ever overwriting real
+  /// Health Connect samples. Cumulative daily values only move upwards.
+  Future<void> _storeNotificationSample(
+    DateTime today,
+    HealthSummary summary,
+  ) async {
+    try {
+      final existing = await db.getHealthSample(today);
+      if (existing != null &&
+          existing.source == 'health_connect' &&
+          (existing.activeCalories > 0 || existing.steps > 0)) {
+        return;
+      }
+      var active = summary.activeCalories;
+      var steps = summary.steps;
+      if (existing != null && existing.source == 'notification') {
+        active = math.max(active, existing.activeCalories);
+        steps = math.max(steps, existing.steps);
+      }
+      await db.upsertHealthSample(
+        HealthSamplesCompanion.insert(
+          day: today,
+          source: 'notification',
+          activeCalories: Value(active),
+          totalCalories: Value(active),
+          steps: Value(steps),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Notification health sample write failed: $e');
     }
   }
 
@@ -265,15 +363,20 @@ class HealthService {
       stepsGranted: stepsGranted,
       activeCaloriesGranted: activeCaloriesGranted,
     );
-    await db.upsertHealthSample(
-      HealthSamplesCompanion.insert(
-        day: today,
-        source: 'health_connect',
-        activeCalories: Value(active),
-        totalCalories: Value(active),
-        steps: Value(steps),
-      ),
-    );
+    // An authorized Health Connect read with no samples must not erase values
+    // that were already read from a health notification earlier today.
+    final existing = await db.getHealthSample(today);
+    if (hasData || existing?.source != 'notification') {
+      await db.upsertHealthSample(
+        HealthSamplesCompanion.insert(
+          day: today,
+          source: 'health_connect',
+          activeCalories: Value(active),
+          totalCalories: Value(active),
+          steps: Value(steps),
+        ),
+      );
+    }
     return summary;
   }
 
@@ -313,6 +416,7 @@ class HealthService {
           updatedAt: cached.updatedAt,
           stale: true,
           access: HealthAccessState.failed,
+          fromNotification: cached.source == 'notification',
           message: '读取 Health Connect 失败，当前显示上次同步的数据，请稍后重试。',
         );
       }

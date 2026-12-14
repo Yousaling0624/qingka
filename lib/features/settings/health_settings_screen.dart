@@ -4,10 +4,12 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
+import '../../core/services/notification_health_service.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/dates.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_detail_scaffold.dart';
+import '../../core/widgets/app_tag.dart';
 import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
 
@@ -22,6 +24,8 @@ class HealthSettingsScreen extends ConsumerStatefulWidget {
 class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
     with WidgetsBindingObserver {
   bool _busy = false;
+  bool _notificationBusy = false;
+  bool _awaitingNotificationAccess = false;
 
   @override
   void initState() {
@@ -38,16 +42,23 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
-    // Permissions may have changed in the Health Connect app while this page
-    // was in the background.
+    // Permissions may have changed in Health Connect or the system
+    // notification-access page while this page was in the background.
     ref.invalidate(healthStatusProvider);
     ref.invalidate(todayHealthProvider);
+    ref.invalidate(notificationHealthStateProvider);
+    if (_awaitingNotificationAccess) {
+      _awaitingNotificationAccess = false;
+      _checkNotificationAccess();
+    }
   }
 
   void _invalidateHealthProviders() {
-    ref.invalidate(settingsProvider);
+    // The Drift settings stream emits on its own after a write; invalidating it
+    // here would briefly rebuild the notification toggle with a stale value.
     ref.invalidate(todayHealthProvider);
     ref.invalidate(healthStatusProvider);
+    ref.invalidate(notificationHealthStateProvider);
     ref.invalidate(sevenDayAverageProvider);
   }
 
@@ -57,6 +68,78 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
         .setSetting(SettingsKeys.demoHealth, value.toString());
     if (!mounted) return;
     _invalidateHealthProviders();
+  }
+
+  Future<void> _setNotificationEnabled(bool value) async {
+    await ref
+        .read(databaseProvider)
+        .setSetting(SettingsKeys.notificationHealthEnabled, value.toString());
+    // The settings stream drives notificationHealthStateProvider and
+    // todayHealthProvider, so the card and home update without a manual
+    // invalidate that could race the stream and briefly re-enable capture.
+  }
+
+  Future<void> _openNotificationSettings() async {
+    final opened = await ref
+        .read(notificationHealthServiceProvider)
+        .openSettings();
+    if (!mounted) return;
+    if (!opened) {
+      showAppSnack(context, '无法打开系统设置，请手动前往「设置 → 通知使用权 → 轻卡」', error: true);
+      return;
+    }
+    // The system page takes over the screen; check the result on resume.
+    _awaitingNotificationAccess = true;
+  }
+
+  Future<void> _checkNotificationAccess() async {
+    try {
+      final state = await ref.read(notificationHealthStateProvider.future);
+      if (!mounted) return;
+      if (state.accessGranted) {
+        _invalidateHealthProviders();
+        showAppSnack(context, '已开启通知使用权，轻卡会自动读取健康通知');
+      } else {
+        showAppSnack(context, '还没有开启通知使用权，可再试一次', error: true);
+      }
+    } catch (e) {
+      debugPrint('Notification access check failed: $e');
+      if (!mounted) return;
+      showAppSnack(context, '检查通知使用权失败，请稍后重试', error: true);
+    }
+  }
+
+  Future<void> _refreshNotificationData() async {
+    if (_notificationBusy) return;
+    setState(() => _notificationBusy = true);
+    try {
+      ref.invalidate(notificationHealthStateProvider);
+      final state = await ref.read(notificationHealthStateProvider.future);
+      _invalidateHealthProviders();
+      if (!mounted) return;
+      final sample = state.today;
+      showAppSnack(
+        context,
+        sample == null
+            ? '还没有读到健康通知，打开华为运动健康的活动通知后再试'
+            : '已读取通知 · 活动 ${sample.activeCalories.round()} kcal',
+      );
+    } catch (e) {
+      debugPrint('Notification refresh failed: $e');
+      if (!mounted) return;
+      showAppSnack(context, '读取通知失败，请稍后重试', error: true);
+    } finally {
+      if (mounted) setState(() => _notificationBusy = false);
+    }
+  }
+
+  Future<void> _useNotificationData() async {
+    await ref
+        .read(databaseProvider)
+        .setSetting(SettingsKeys.demoHealth, 'false');
+    if (!mounted) return;
+    _invalidateHealthProviders();
+    showAppSnack(context, '已关闭演示数据，首页将使用通知里的活动热量');
   }
 
   Future<void> _handlePrimaryAction(HealthSummary real) async {
@@ -71,7 +154,7 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
       // 重试 only read the status granted by the system.
       final summary = needsAuthorization
           ? await service.authorize()
-          : await service.fetchToday(demo: false);
+          : await service.fetchHealthConnectStatus();
       if (!mounted) return;
 
       if (summary.authorized) {
@@ -222,8 +305,44 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
           ),
           SizedBox(height: t.space.md),
           const _HelpPoint(
+            text: '华为运动健康不写入 Health Connect 时，可以在下方「从通知读取」开启通知使用权。',
+          ),
+          SizedBox(height: t.space.md),
+          const _HelpPoint(
             text: '未授权时步数与活动热量会显示 —；如需先体验，可开启「使用演示数据」，它不会读取真实健康数据。',
           ),
+        ],
+      ),
+    );
+  }
+
+  void _showNotificationHelp() {
+    final t = context.tokens;
+    showAppSheet<void>(
+      context,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('如何从通知读取', style: t.text.section),
+          SizedBox(height: t.space.md),
+          const _HelpPoint(
+            text: '在华为运动健康里打开今日活动 / 步数通知。不同版本入口可能不同，通常在「我的 → 设置 → 消息通知」，或手表的活动通知卡片。',
+          ),
+          SizedBox(height: t.space.md),
+          const _HelpPoint(
+            text: '点「去开启通知使用权」，在系统列表中找到「轻卡」并允许。系统设置路径通常是「设置 → 通知使用权 → 轻卡」。',
+          ),
+          SizedBox(height: t.space.md),
+          const _HelpPoint(
+            text: '回到轻卡。通知里出现「今日活动热量 / 步数」后会自动读取；不同版本文案不同，只要包含活动热量或步数就能识别。',
+          ),
+          SizedBox(height: t.space.md),
+          const _HelpPoint(
+            text: '轻卡只读取华为运动健康等健康 App 的通知，不保存其他通知内容，也不会上传。没有步数时只更新活动热量。',
+          ),
+          SizedBox(height: t.space.md),
+          const _HelpPoint(text: '如果首页还在演示数据，关闭演示后才会使用通知数据；也可以在本页点「使用通知数据」。'),
         ],
       ),
     );
@@ -240,6 +359,17 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
     final displayAsync = demo ? demoHealthAsync : realHealthAsync;
     final display = displayAsync.value;
     final notice = _notice(demo: demo, summary: display, t: t);
+    final notificationAsync = ref.watch(notificationHealthStateProvider);
+    final notificationState = notificationAsync.value;
+    final notificationEnabled = ref.watch(notificationHealthEnabledProvider);
+    final usingNotification =
+        !demo && demoHealthAsync.value?.fromNotification == true;
+    final notificationSample = notificationState?.today;
+    final offerNotificationData =
+        demo &&
+        notificationEnabled &&
+        notificationState?.accessGranted == true &&
+        notificationSample != null;
 
     return AppDetailScaffold(
       title: '健康数据',
@@ -269,6 +399,27 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
           ),
         ),
         if (notice != null) ...[SizedBox(height: t.space.md), notice],
+        if (offerNotificationData) ...[
+          SizedBox(height: t.space.md),
+          InlineNotice(
+            message:
+                '通知里已读到今日${_notificationSampleSummary(notificationSample)}，关闭演示数据后首页会使用它。',
+            icon: Icons.notifications_active_rounded,
+            action: TextButton(
+              onPressed: _useNotificationData,
+              child: const Text('使用'),
+            ),
+          ),
+        ],
+        SizedBox(height: t.space.lg),
+        _notificationCard(
+          state: notificationState,
+          loading: notificationAsync.isLoading && !notificationAsync.hasValue,
+          enabled: notificationEnabled,
+          usingNotification: usingNotification,
+          busy: _notificationBusy,
+          t: t,
+        ),
         SizedBox(height: t.space.lg),
         SettingsGroup(
           children: [
@@ -276,7 +427,7 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
               icon: Icons.science_rounded,
               iconColor: t.textSecondary,
               title: '使用演示数据',
-              subtitle: '模拟器或还没接 Health Connect 时使用',
+              subtitle: '模拟器、还没接 Health Connect 或健康通知时使用',
               trailing: FeatureSwitch(
                 value: demo,
                 color: t.featureHealth,
@@ -298,6 +449,240 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
         ),
       ],
     );
+  }
+
+  Widget _notificationCard({
+    required NotificationHealthState? state,
+    required bool loading,
+    required bool enabled,
+    required bool usingNotification,
+    required bool busy,
+    required AppTokens t,
+  }) {
+    final supported = state?.supported == true;
+    final accessGranted = state?.accessGranted == true;
+    final sample = state?.today;
+    final statusLabel = _notificationStatusLabel(state, enabled: enabled);
+    final statusColor = _notificationStatusColor(statusLabel, t);
+    final description = _notificationDescription(state, enabled: enabled);
+
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              FeatureIcon(
+                icon: Icons.notifications_active_rounded,
+                color: t.featureHealth,
+              ),
+              SizedBox(width: t.space.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('健康通知', style: t.text.cardTitle),
+                    SizedBox(height: t.space.xxs),
+                    Row(
+                      children: [
+                        Container(
+                          width: t.space.xs,
+                          height: t.space.xs,
+                          decoration: BoxDecoration(
+                            color: statusColor,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        SizedBox(width: t.space.xs),
+                        Flexible(
+                          child: Text(
+                            statusLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.text.caption,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              if (usingNotification) ...[
+                SizedBox(width: t.space.sm),
+                AppTag(
+                  label: '当前使用',
+                  foreground: t.accentStrong,
+                  background: t.accentSoft,
+                ),
+              ],
+            ],
+          ),
+          if (loading) ...[
+            SizedBox(height: t.space.lg),
+            Center(
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: t.accentStrong,
+              ),
+            ),
+          ] else ...[
+            SizedBox(height: t.space.md),
+            Text(description, style: t.text.caption.copyWith(height: 1.5)),
+            if (sample != null && enabled) ...[
+              SizedBox(height: t.space.lg),
+              Row(
+                children: [
+                  Expanded(
+                    child: StatColumn(
+                      label: '活动热量',
+                      value: sample.activeCalories > 0
+                          ? '${sample.activeCalories.round()}'
+                          : '—',
+                      unit: sample.activeCalories > 0 ? 'kcal' : null,
+                      color: sample.activeCalories > 0
+                          ? t.featureHealth
+                          : t.textSecondary,
+                      alignment: CrossAxisAlignment.start,
+                    ),
+                  ),
+                  Expanded(
+                    child: StatColumn(
+                      label: '步数',
+                      value: sample.steps > 0
+                          ? _formatSteps(sample.steps)
+                          : '—',
+                      unit: sample.steps > 0 ? '步' : null,
+                      alignment: CrossAxisAlignment.start,
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(height: t.space.md),
+              Text(
+                '来自 ${sample.sourceLabel} · 更新于 ${formatDateTime(sample.updatedAt)}',
+                style: t.text.caption,
+              ),
+            ],
+            if (!enabled) ...[
+              SizedBox(height: t.space.md),
+              PillButton(
+                label: '开启通知读取',
+                style: PillButtonStyle.secondary,
+                expand: true,
+                onPressed: () => _setNotificationEnabled(true),
+              ),
+            ] else if (!accessGranted) ...[
+              SizedBox(height: t.space.md),
+              PillButton(
+                label: '去开启通知使用权',
+                style: PillButtonStyle.primary,
+                expand: true,
+                loading: busy,
+                onPressed: _openNotificationSettings,
+              ),
+              SizedBox(height: t.space.sm),
+              Text('系统设置 → 通知使用权 → 轻卡', style: t.text.caption),
+            ] else ...[
+              SizedBox(height: t.space.md),
+              PillButton(
+                label: sample == null ? '重新读取' : '同步最新通知',
+                style: PillButtonStyle.secondary,
+                expand: true,
+                loading: busy,
+                onPressed: _refreshNotificationData,
+              ),
+            ],
+          ],
+          SizedBox(height: t.space.md),
+          Container(height: t.space.hairline, color: t.divider),
+          SizedBox(height: t.space.sm),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('从通知读取', style: t.text.bodyStrong),
+                    SizedBox(height: t.space.xxxs),
+                    Text('关闭后不再读取通知里的步数与活动热量', style: t.text.caption),
+                  ],
+                ),
+              ),
+              SizedBox(width: t.space.sm),
+              FeatureSwitch(
+                value: enabled,
+                color: t.featureHealth,
+                onChanged: supported ? _setNotificationEnabled : null,
+              ),
+            ],
+          ),
+          SizedBox(height: t.space.sm),
+          Row(
+            children: [
+              Icon(Icons.lock_outline_rounded, size: 14, color: t.textTertiary),
+              SizedBox(width: t.space.xs),
+              Expanded(
+                child: Text('只读取健康 App 的通知，仅存本机', style: t.text.caption),
+              ),
+              TextButton(
+                onPressed: _showNotificationHelp,
+                child: const Text('如何开启'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _notificationStatusLabel(
+    NotificationHealthState? state, {
+    required bool enabled,
+  }) {
+    if (state == null) return '读取中';
+    if (!state.supported) return '不支持';
+    if (!enabled) return '已关闭';
+    if (!state.accessGranted) return '未开启通知使用权';
+    if (state.today == null) return '已开启 · 今日无数据';
+    return '已读取 · ${state.today!.sourceLabel}';
+  }
+
+  Color _notificationStatusColor(String label, AppTokens t) {
+    if (label.startsWith('已读取') || label == '已开启 · 今日无数据') {
+      return t.accent;
+    }
+    if (label == '未开启通知使用权' || label == '不支持') {
+      return t.warningStrong;
+    }
+    return t.textSecondary;
+  }
+
+  String _notificationDescription(
+    NotificationHealthState? state, {
+    required bool enabled,
+  }) {
+    if (state == null) return '正在读取通知状态…';
+    if (!state.supported) return '当前平台不支持从通知读取健康数据。';
+    if (!enabled) {
+      return '已关闭通知读取。开启后可从华为运动健康等通知中获取步数与活动热量。';
+    }
+    if (!state.accessGranted) {
+      return '华为运动健康等 App 会在通知里显示今日步数和活动热量。轻卡只读取这些健康 App 的通知，内容只保存在本机。';
+    }
+    if (state.today == null) {
+      return '通知使用权已开启。在华为运动健康里打开今日活动通知后，这里会自动出现步数与活动热量。';
+    }
+    return '来自通知的今日活动数据。通知更新后会自动同步；没有步数时只更新活动热量。';
+  }
+
+  String _notificationSampleSummary(NotificationHealthSample? sample) {
+    if (sample == null) return '活动数据';
+    final parts = <String>[
+      if (sample.activeCalories > 0) '活动 ${sample.activeCalories.round()} kcal',
+      if (sample.steps > 0) '${_formatSteps(sample.steps)} 步',
+    ];
+    return parts.isEmpty ? '活动数据' : parts.join('、');
   }
 
   Widget _statusCard({

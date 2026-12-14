@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/providers.dart';
+import '../../core/services/notification_health_service.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/glass.dart';
 import '../../core/utils/dates.dart';
@@ -21,13 +22,38 @@ class AppShell extends ConsumerStatefulWidget {
   ConsumerState<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends ConsumerState<AppShell> {
+class _AppShellState extends ConsumerState<AppShell>
+    with WidgetsBindingObserver {
   int _index = 0;
 
   String get _meal => mealTypeForTime(DateTime.now());
 
   String get _day =>
       startOfDay(DateTime.now()).toIso8601String().split('T').first;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    // The user may have granted notification access or opened Health Connect
+    // while the app was in the background.
+    ref.invalidate(notificationHealthStateProvider);
+    ref.invalidate(todayHealthProvider);
+    ref.invalidate(healthStatusProvider);
+    ref.invalidate(sevenDayAverageProvider);
+    ref.invalidate(daySummariesProvider);
+  }
 
   void _openCamera() {
     context.push('/photo?meal=$_meal&day=$_day&source=camera');
@@ -56,6 +82,19 @@ class _AppShellState extends ConsumerState<AppShell> {
         ref.read(selectedDayProvider.notifier).rollOver(now);
       }
     });
+    ref.listen<AsyncValue<NotificationHealthState>>(
+      notificationHealthStateProvider,
+      (previous, next) {
+        final state = next.value;
+        if (state == null) return;
+        if (previous?.value?.signature == state.signature) return;
+        // A health notification arrived while the app was open: refresh the
+        // home budget and the trends summary without waiting for a pull.
+        ref.invalidate(todayHealthProvider);
+        ref.invalidate(sevenDayAverageProvider);
+        ref.invalidate(daySummariesProvider);
+      },
+    );
 
     final pages = [
       HomeScreen(onOpenLog: () => setState(() => _index = 1)),

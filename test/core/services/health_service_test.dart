@@ -96,6 +96,57 @@ void main() {
     });
   });
 
+  group('selectHealthSummary', () {
+    HealthSummary notification() => const HealthSummary(
+      activeCalories: 280,
+      steps: 7200,
+      source: '通知 · 华为运动健康',
+      access: HealthAccessState.authorized,
+      fromNotification: true,
+    );
+
+    test('Health Connect with data stays authoritative', () {
+      final selected = selectHealthSummary(
+        healthConnect: _summary(access: HealthAccessState.authorized),
+        notification: notification(),
+      );
+      expect(selected.source, 'Health Connect');
+      expect(selected.fromNotification, isFalse);
+    });
+
+    test('notification fills in when Health Connect has no data', () {
+      final selected = selectHealthSummary(
+        healthConnect: _summary(
+          access: HealthAccessState.authorizedNoData,
+          activeCalories: 0,
+          steps: 0,
+        ),
+        notification: notification(),
+      );
+      expect(selected.source, '通知 · 华为运动健康');
+      expect(selected.fromNotification, isTrue);
+      expect(selected.activeCalories, 280);
+    });
+
+    test('notification fills in when Health Connect is unauthorized', () {
+      final selected = selectHealthSummary(
+        healthConnect: HealthSummary.empty(
+          access: HealthAccessState.unauthorized,
+        ),
+        notification: notification(),
+      );
+      expect(selected.fromNotification, isTrue);
+    });
+
+    test('no notification leaves the Health Connect summary untouched', () {
+      final healthConnect = _summary(access: HealthAccessState.authorized);
+      expect(
+        selectHealthSummary(healthConnect: healthConnect),
+        same(healthConnect),
+      );
+    });
+  });
+
   group('HealthSummary derived flags', () {
     test('authorized connection exposes numbers and is not demo', () {
       final summary = _summary(access: HealthAccessState.authorized);

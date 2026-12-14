@@ -36,7 +36,8 @@
 - 下一餐推荐卡片；断食窗口倒计时；快捷记录入口；中央相机 FAB。
 
 ### 4. 热量消耗
-- 数据源优先级：Health Connect（`health` 包）→ Gadgetbridge 导出/数据库 → 华为 root hook（可选，独立模块）→ 手动/估算。
+- 数据源优先级：Health Connect（`health` 包）→ 健康通知（华为运动健康等，需系统「通知使用权」）→ Gadgetbridge 导出/数据库 → 华为 root hook（可选，独立模块）→ 手动/估算。
+- 通知读取只处理健康 App 白名单（`com.huawei.health` 等），原文仅存应用私有存储、按天清理；解析为当日累计步数/活动热量，不做累加。
 - 口径：BMR（Mifflin-St Jeor）+ 活动消耗；总消耗 = 活动 + 基础代谢，避免重复计算。
 - 手表/健康数据未同步：用最近 7 天均值估算，标“待更新”，下拉刷新。
 - 必须有 demo/手动数据模式，没手表也能开发和演示。
@@ -58,7 +59,7 @@
 - 7 日移动平均、目标线；缺口/宏量周月图。
 
 ### 8. 设置
-- 目标、健康数据源、AI 模型（OpenAI-compatible base URL/key/model、预设、测试连接）、断食、通知、备份/导出、关于。
+- 目标、健康数据源（Health Connect / 健康通知）、AI 模型（OpenAI-compatible base URL/key/model、预设、测试连接）、断食、通知、备份/导出、关于。
 
 ### 9. 数据与食物库
 - Drift/SQLite；UUID、`updated_at`、tombstone，为以后同步留路。
@@ -91,7 +92,8 @@
 
 ## 风险 / 待验证
 
-- 一加 13T 国行是否有 Health Connect（`com.google.android.apps.healthdata`）；若无，走 Gadgetbridge 导出/DB 或 root hook。
+- 一加 13T 国行是否有 Health Connect（`com.google.android.apps.healthdata`）；若无，走健康通知、Gadgetbridge 导出/DB 或 root hook。
+- 华为运动健康通知文案随版本/机型变化；需要真机验证并维护关键词规则，无法识别时回退演示/估算。
 - Gadgetbridge GT4 支持为 “Mostly supported”；与华为运动健康共存可能冲突；需实测。
 - 拍照识别卡路里误差约 20–25%；UI 必须显示区间 + 人工确认。
 - 底栏背景模糊在 Android 上的性能；需真机验证，且可关闭。
