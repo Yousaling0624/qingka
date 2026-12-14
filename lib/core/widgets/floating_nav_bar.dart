@@ -14,13 +14,15 @@ import 'app_card.dart';
 
 /// Floating capsule navigation for the five root destinations.
 ///
-/// The capsule and the selection lens are real liquid glass surfaces: the
-/// capsule frosts the page behind it, and the lens refracts the icon row with
-/// a dispersive bevel. The camera stays a solid accent circle inside the bar.
+/// The outer capsule is a liquid glass plate that frosts the page behind it
+/// and never changes while a selection is being made. The selection indicator
+/// has two states: at rest it is an opaque rounded block tucked slightly
+/// inside the capsule wall; while it travels (tap, drag or settle) it swells
+/// into a liquid glass lens that refracts the icon row and overflows the
+/// capsule edge. The camera stays a solid accent circle inside the bar.
 ///
-/// Layout and routing are unchanged from the previous bar. Only the surface,
-/// the selection indicator and its drag motion are new. [reduceGlassNotifier]
-/// swaps both glass surfaces for opaque equivalents without changing layout.
+/// [reduceGlassNotifier] swaps the capsule and moving lens for opaque
+/// equivalents without changing layout.
 class FloatingNavBar extends StatefulWidget {
   const FloatingNavBar({
     super.key,
@@ -39,12 +41,17 @@ class FloatingNavBar extends StatefulWidget {
   static const Key capsuleKey = ValueKey('floating-nav-capsule');
   static const Key lensKey = ValueKey('floating-nav-lens');
 
+  /// Preview/test hook: exercises the glass branch even when the test engine
+  /// reports shader filters as unsupported. Never set in the app.
+  @visibleForTesting
+  static bool debugForceGlass = false;
+
   @override
   State<FloatingNavBar> createState() => _FloatingNavBarState();
 }
 
 class _FloatingNavBarState extends State<FloatingNavBar>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   static const int _destinationCount = 4;
   static const double _cameraSlotWidth =
       AppMetrics.bottomNavCameraSize + AppSpacing.s16;
@@ -52,6 +59,11 @@ class _FloatingNavBarState extends State<FloatingNavBar>
   /// Continuous destination position: `0..3`, including the camera gap.
   late final AnimationController _position;
   final ValueNotifier<double> _stretch = ValueNotifier<double>(0);
+
+  /// `0` = opaque resting block, `1` = liquid glass lens. It rises while the
+  /// indicator is being dragged or is travelling to its new tab and falls
+  /// again once the spring settles.
+  late final AnimationController _activity;
 
   double _width = 0;
   double _target = 0;
@@ -68,6 +80,11 @@ class _FloatingNavBarState extends State<FloatingNavBar>
     _position = AnimationController.unbounded(vsync: this, value: _target)
       ..addListener(_syncStretchFromVelocity);
     _position.addStatusListener(_onPositionStatus);
+    _activity = AnimationController(
+      vsync: this,
+      duration: GlassTokens.lensMorphIn,
+      reverseDuration: GlassTokens.lensMorphOut,
+    );
   }
 
   @override
@@ -84,6 +101,7 @@ class _FloatingNavBarState extends State<FloatingNavBar>
   @override
   void dispose() {
     _stretchDecay?.cancel();
+    _activity.dispose();
     _position
       ..removeListener(_syncStretchFromVelocity)
       ..removeStatusListener(_onPositionStatus)
@@ -92,12 +110,25 @@ class _FloatingNavBarState extends State<FloatingNavBar>
     super.dispose();
   }
 
+  void _setLensActive(bool active) {
+    if (AppMotion.reduce(context)) {
+      _activity.value = active ? 1 : 0;
+      return;
+    }
+    if (active) {
+      _activity.forward();
+    } else {
+      _activity.reverse();
+    }
+  }
+
   void _springTo(double target, {double velocity = 0}) {
     _target = target;
     if (AppMotion.reduce(context)) {
       _position.stop();
       _position.value = target;
       _stretch.value = 0;
+      _activity.value = 0;
       return;
     }
     final spring = SpringDescription.withDampingRatio(
@@ -123,8 +154,13 @@ class _FloatingNavBarState extends State<FloatingNavBar>
   }
 
   void _onPositionStatus(AnimationStatus status) {
-    if (status.isAnimating || _dragging) return;
+    if (status.isAnimating) {
+      _setLensActive(true);
+      return;
+    }
+    if (_dragging) return;
     _stretch.value = 0;
+    _setLensActive(false);
   }
 
   void _onDragStart(DragStartDetails details) {
@@ -137,6 +173,7 @@ class _FloatingNavBarState extends State<FloatingNavBar>
         .progressForX(details.localPosition.dx)
         .clamp(0.0, _destinationCount - 1.0);
     _stretch.value = 0;
+    _setLensActive(true);
   }
 
   void _onDragUpdate(DragUpdateDetails details) {
@@ -204,7 +241,8 @@ class _FloatingNavBarState extends State<FloatingNavBar>
                 final solid =
                     blurDisabled ||
                     t.navStyle == NavStyle.solid ||
-                    !ui.ImageFilter.isShaderFilterSupported ||
+                    (!ui.ImageFilter.isShaderFilterSupported &&
+                        !FloatingNavBar.debugForceGlass) ||
                     reduceMotion;
                 final row = Padding(
                   padding: const EdgeInsets.symmetric(
@@ -225,26 +263,20 @@ class _FloatingNavBarState extends State<FloatingNavBar>
                   onHorizontalDragCancel: _onDragCancel,
                   child: Stack(
                     fit: StackFit.expand,
+                    // The moving lens swells a couple of dp past the capsule
+                    // edge; let it paint outside the bar's box.
+                    clipBehavior: Clip.none,
                     children: [
                       RepaintBoundary(
                         key: FloatingNavBar.capsuleKey,
-                        child: _buildCapsule(
-                          context,
-                          t,
-                          solid: solid,
-                          // The opaque fallback paints the lens behind the
-                          // row so the selected icon stays legible. Real glass
-                          // transmits the row, so it stays inside the glass
-                          // surface and is refracted by the lens.
-                          row: solid ? null : row,
-                        ),
+                        child: _buildCapsule(context, t, solid: solid),
                       ),
-                      _buildLens(context, t, solid: solid),
-                      if (solid)
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(t.radii.nav),
-                          child: row,
-                        ),
+                      // The resting block and solid fallback sit behind the
+                      // row so the selected icon stays legible on top of an
+                      // opaque surface.
+                      _buildRestLens(context, t, solid: solid),
+                      row,
+                      _buildMovingGlassLens(context, t, solid: solid),
                     ],
                   ),
                 );
@@ -260,23 +292,13 @@ class _FloatingNavBarState extends State<FloatingNavBar>
     BuildContext context,
     AppTokens t, {
     required bool solid,
-    required Widget? row,
   }) {
     final radius = BorderRadius.circular(t.radii.nav);
     final surface = SizedBox.expand(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          ?row,
-          IgnorePointer(
-            child: CustomPaint(
-              painter: _CapsuleBorderPainter(
-                radius: t.radii.nav,
-                dark: t.isDark,
-              ),
-            ),
-          ),
-        ],
+      child: IgnorePointer(
+        child: CustomPaint(
+          painter: _CapsuleBorderPainter(radius: t.radii.nav, dark: t.isDark),
+        ),
       ),
     );
 
@@ -329,30 +351,55 @@ class _FloatingNavBarState extends State<FloatingNavBar>
     );
   }
 
-  Widget _buildLens(BuildContext context, AppTokens t, {required bool solid}) {
+  /// Interpolated lens rect and radius for the current activity value.
+  ({Rect rect, double radius}) _lensShape(double activity) {
+    final m = activity.clamp(0.0, 1.0);
+    final geometry = _geometry;
+    final position = _position.value.clamp(0.0, _destinationCount - 1.0);
+    final center = geometry.xForProgress(position);
+    final width = ui.lerpDouble(geometry.restLensWidth, geometry.lensWidth, m)!;
+    final height = ui.lerpDouble(
+      GlassTokens.lensRestHeight,
+      GlassTokens.lensActiveHeight,
+      m,
+    )!;
+    final radius = ui.lerpDouble(GlassTokens.lensRestRadius, height / 2, m)!;
+    final top = (AppMetrics.bottomNavBarHeight - height) / 2;
+    return (
+      rect: Rect.fromLTWH(center - width / 2, top, width, height),
+      radius: radius,
+    );
+  }
+
+  Widget _buildRestLens(
+    BuildContext context,
+    AppTokens t, {
+    required bool solid,
+  }) {
     return AnimatedBuilder(
-      animation: Listenable.merge([_position, _stretch]),
-      child: RepaintBoundary(
-        key: FloatingNavBar.lensKey,
-        child: _buildLensSurface(t, solid: solid),
-      ),
+      animation: Listenable.merge([_position, _stretch, _activity]),
       builder: (context, child) {
-        final geometry = _TabGeometry(_width);
-        final position = _position.value.clamp(0.0, _destinationCount - 1.0);
+        final shape = _lensShape(_activity.value);
         final stretch = _stretch.value.clamp(0.0, 1.0);
-        final center = geometry.xForProgress(position);
-        final width = geometry.lensWidth;
-        return Positioned(
-          left: center - width / 2,
-          top: (AppMetrics.bottomNavBarHeight - GlassTokens.lensHeight) / 2,
-          width: width,
-          height: GlassTokens.lensHeight,
+        final opacity = solid ? 1.0 : 1 - _activity.value.clamp(0.0, 1.0);
+        return Positioned.fromRect(
+          rect: shape.rect,
           child: IgnorePointer(
             child: Transform.scale(
               scaleX: 1 + GlassTokens.stretchRatio * stretch,
               scaleY: 1 - GlassTokens.squashRatio * stretch,
               alignment: Alignment.center,
-              child: child,
+              child: RepaintBoundary(
+                key: FloatingNavBar.lensKey,
+                child: Opacity(
+                  opacity: opacity,
+                  child: _buildRestSurface(
+                    t,
+                    radius: shape.radius,
+                    solid: solid,
+                  ),
+                ),
+              ),
             ),
           ),
         );
@@ -360,46 +407,85 @@ class _FloatingNavBarState extends State<FloatingNavBar>
     );
   }
 
-  Widget _buildLensSurface(AppTokens t, {required bool solid}) {
-    final radius = BorderRadius.circular(GlassTokens.lensRadius);
+  Widget _buildRestSurface(
+    AppTokens t, {
+    required double radius,
+    required bool solid,
+  }) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        // Both fills are fully opaque: the resting selection is a solid
+        // card-toned block, while the blur-disabled fallback keeps the
+        // accent tint used before.
+        color: solid ? t.tintOf(t.accentStrong, 0.16) : t.cardMuted,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: t.divider, width: t.space.hairline),
+      ),
+      child: const SizedBox.expand(),
+    );
+  }
 
-    if (solid) {
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          color: t.tintOf(t.accentStrong, 0.16),
-          borderRadius: radius,
-          border: Border.all(color: t.divider, width: t.space.hairline),
-        ),
-        child: const SizedBox.expand(),
-      );
-    }
-
-    return LiquidGlass.withOwnLayer(
-      settings: const LiquidGlassSettings(
-        refractionHeight: GlassTokens.lensRefractionHeight,
-        refractionAmount: GlassTokens.lensRefractionAmount,
-        refractionFitsShape: false,
-        backdropShrink: GlassTokens.lensBackdropShrink,
-        frost: GlassTokens.lensFrostSigma,
-        dispersion: GlassTokens.lensDispersion,
-        highlight: GlassTokens.lensHighlight,
-        contourStrength: GlassTokens.lensContourStrength,
-        contourDirectionality: GlassTokens.lensContourDirectionality,
-        bevelShadowStrength: GlassTokens.lensBevelShadowStrength,
-      ),
-      appearance: LiquidGlassAppearance(
-        tint: t.accent.withValues(alpha: GlassTokens.lensTintOpacity),
-        colorModel: const LiquidGlassColorModel.direct(
-          saturation: GlassTokens.lensSaturation,
-          transmissionGamma: GlassTokens.lensTransmissionGamma,
-        ),
-      ),
-      shape: const LiquidRoundedSuperellipse(
-        borderRadius: GlassTokens.lensRadius,
-      ),
-      child: SizedBox.expand(
-        child: CustomPaint(painter: _LensEdgePainter(dark: t.isDark)),
-      ),
+  /// Liquid glass lens painted above the row while the indicator moves.
+  ///
+  /// It is omitted entirely at rest so the resting block stays truly opaque
+  /// and the bar does not pay for a second glass layer when idle.
+  Widget _buildMovingGlassLens(
+    BuildContext context,
+    AppTokens t, {
+    required bool solid,
+  }) {
+    if (solid) return const SizedBox.shrink();
+    return AnimatedBuilder(
+      animation: Listenable.merge([_position, _stretch, _activity]),
+      builder: (context, child) {
+        final activity = _activity.value.clamp(0.0, 1.0);
+        if (activity <= 0.001) return const SizedBox.shrink();
+        final shape = _lensShape(activity);
+        final stretch = _stretch.value.clamp(0.0, 1.0);
+        return Positioned.fromRect(
+          rect: shape.rect,
+          child: IgnorePointer(
+            child: Transform.scale(
+              scaleX: 1 + GlassTokens.stretchRatio * stretch,
+              scaleY: 1 - GlassTokens.squashRatio * stretch,
+              alignment: Alignment.center,
+              child: Opacity(
+                opacity: activity,
+                child: LiquidGlass.withOwnLayer(
+                  settings: const LiquidGlassSettings(
+                    refractionHeight: GlassTokens.lensRefractionHeight,
+                    refractionAmount: GlassTokens.lensRefractionAmount,
+                    refractionFitsShape: false,
+                    backdropShrink: GlassTokens.lensBackdropShrink,
+                    frost: GlassTokens.lensFrostSigma,
+                    dispersion: GlassTokens.lensDispersion,
+                    highlight: GlassTokens.lensHighlight,
+                    contourStrength: GlassTokens.lensContourStrength,
+                    contourDirectionality:
+                        GlassTokens.lensContourDirectionality,
+                    bevelShadowStrength: GlassTokens.lensBevelShadowStrength,
+                  ),
+                  appearance: LiquidGlassAppearance(
+                    tint: t.accent.withValues(
+                      alpha: GlassTokens.lensTintOpacity,
+                    ),
+                    colorModel: const LiquidGlassColorModel.direct(
+                      saturation: GlassTokens.lensSaturation,
+                      transmissionGamma: GlassTokens.lensTransmissionGamma,
+                    ),
+                  ),
+                  shape: LiquidRoundedSuperellipse(borderRadius: shape.radius),
+                  child: SizedBox.expand(
+                    child: CustomPaint(
+                      painter: _LensEdgePainter(dark: t.isDark),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -422,6 +508,9 @@ class _TabGeometry {
   );
 
   double get lensWidth => slotWidth + GlassTokens.lensHorizontalOutset * 2;
+
+  double get restLensWidth =>
+      slotWidth + GlassTokens.lensRestHorizontalOutset * 2;
 
   List<double> get _centers {
     final slot = slotWidth;
