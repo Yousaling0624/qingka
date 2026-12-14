@@ -10,7 +10,7 @@ import '../../core/theme/glass.dart';
 import '../../core/utils/dates.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/floating_nav_bar.dart';
-import '../../core/widgets/progressive_blur_header.dart';
+import '../../core/widgets/progressive_blur.dart';
 import '../home/home_screen.dart';
 import '../log/log_screen.dart';
 import '../settings/settings_screen.dart';
@@ -130,7 +130,7 @@ class _AppShellState extends ConsumerState<AppShell>
                   left: 0,
                   right: 0,
                   bottom: 0,
-                  child: ProgressiveBlurHeader(
+                  child: ProgressiveBlur(
                     height: bottomFadeHeight,
                     reverse: true,
                     scrimColor: context.tokens.background,
