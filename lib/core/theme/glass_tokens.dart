@@ -10,11 +10,11 @@ abstract final class GlassTokens {
   // Outer capsule
   // ---------------------------------------------------------------------------
 
-  /// Backdrop blur sigma. Light mode stays clear so shapes and colours behind
-  /// the capsule read through it; dark mode keeps a slightly heavier frost
-  /// because its smoked tint already dims the backdrop.
-  static const double capsuleFrostSigmaLight = 4;
-  static const double capsuleFrostSigmaDark = 8;
+  /// Backdrop blur sigma. Light mode stays very clear so shapes and colours
+  /// behind the capsule read through it; dark mode uses a slightly stronger
+  /// blur because its smoked tint already dims the backdrop.
+  static const double capsuleFrostSigmaLight = 2;
+  static const double capsuleFrostSigmaDark = 5;
 
   /// Tint mixed over the refracted backdrop. Light mode uses a very thin
   /// white wash so the capsule looks like clear glass rather than frosted
