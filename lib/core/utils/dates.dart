@@ -24,6 +24,23 @@ String formatShortDate(DateTime date) => '${date.month}/${date.day}';
 
 String formatTime(DateTime date) => DateFormat('HH:mm').format(date);
 
+/// Calendar-day label relative to [now]: 今天 / 昨天 / 前天 / N天前 (and the
+/// reverse for future dates). Uses UTC dates so DST shifts never skew the count.
+String formatRelativeDay(DateTime date, {DateTime? now}) {
+  final today = startOfDay(now ?? DateTime.now());
+  final day = startOfDay(date);
+  final todayUtc = DateTime.utc(today.year, today.month, today.day);
+  final dayUtc = DateTime.utc(day.year, day.month, day.day);
+  final diff = todayUtc.difference(dayUtc).inDays;
+  if (diff == 0) return '今天';
+  if (diff == 1) return '昨天';
+  if (diff == 2) return '前天';
+  if (diff > 2) return '$diff天前';
+  if (diff == -1) return '明天';
+  if (diff == -2) return '后天';
+  return '${-diff}天后';
+}
+
 String formatDateTime(DateTime date) =>
     '${date.month}月${date.day}日 ${formatTime(date)}';
 

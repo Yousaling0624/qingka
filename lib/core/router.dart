@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/log/add_food_screen.dart';
+import '../features/log/custom_food_list_screen.dart';
 import '../features/log/custom_food_screen.dart';
 import '../features/log/photo_flow_screen.dart';
 import '../features/settings/ai_settings_screen.dart';
@@ -9,8 +10,10 @@ import '../features/settings/backup_screen.dart';
 import '../features/settings/fasting_settings_screen.dart';
 import '../features/settings/health_settings_screen.dart';
 import '../features/settings/profile_screen.dart';
+import '../features/settings/reminders_screen.dart';
 import '../features/settings/targets_screen.dart';
 import '../features/shell/root_gate.dart';
+import '../core/db/app_database.dart' show Food;
 import 'utils/dates.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -33,7 +36,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/food/new',
-        builder: (context, state) => const CustomFoodScreen(),
+        builder: (context, state) => CustomFoodScreen(
+          existing: state.extra is Food ? state.extra as Food : null,
+        ),
+      ),
+      GoRoute(
+        path: '/food/manage',
+        builder: (context, state) => const CustomFoodListScreen(),
       ),
       GoRoute(
         path: '/settings/profile',
@@ -54,6 +63,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/settings/fasting',
         builder: (context, state) => const FastingSettingsScreen(),
+      ),
+      GoRoute(
+        path: '/settings/reminders',
+        builder: (context, state) => const RemindersScreen(),
       ),
       GoRoute(
         path: '/settings/backup',

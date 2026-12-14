@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -6,18 +8,56 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/models/models.dart';
 import 'core/providers.dart';
 import 'core/router.dart';
+import 'core/services/home_widget_service.dart';
 import 'core/theme/app_motion.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/glass.dart';
 
-class QingKaApp extends ConsumerWidget {
+class QingKaApp extends ConsumerStatefulWidget {
   const QingKaApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<QingKaApp> createState() => _QingKaAppState();
+}
+
+class _QingKaAppState extends ConsumerState<QingKaApp> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _syncReminders();
+      _syncWidget();
+    });
+  }
+
+  void _syncReminders() {
+    final settings = ref.read(reminderSettingsProvider);
+    final plan = ref.read(fastingPlanProvider);
+    unawaited(
+      ref
+          .read(reminderServiceProvider)
+          .sync(settings: settings, fastingPlan: plan),
+    );
+  }
+
+  void _syncWidget() {
+    final payload = ref.read(homeWidgetPayloadProvider);
+    if (payload == null) return;
+    unawaited(ref.read(homeWidgetServiceProvider).update(payload));
+  }
+
+  @override
+  Widget build(BuildContext context) {
     ref.listen<AsyncValue<Map<String, String>>>(settingsProvider, (_, next) {
       final reduce = next.value?[SettingsKeys.reduceGlass] == 'true';
       reduceGlassNotifier.value = reduce;
+    });
+    ref.listen<String>(reminderSignatureProvider, (_, _) => _syncReminders());
+    ref.listen<HomeWidgetPayload?>(homeWidgetPayloadProvider, (_, next) {
+      if (next != null) {
+        unawaited(ref.read(homeWidgetServiceProvider).update(next));
+      }
     });
 
     final prefs = ref.watch(uiPreferencesProvider);

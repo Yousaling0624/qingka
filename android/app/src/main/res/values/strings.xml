@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_label">轻卡今日</string>
+    <string name="widget_description">显示今日还可吃热量、摄入与营养进度</string>
+    <string name="widget_default_caption">还可吃</string>
+    <string name="widget_caption_empty">今日热量</string>
+    <string name="widget_open_hint">打开轻卡</string>
+    <string name="widget_empty_detail">记录饮食后查看还可吃多少</string>
+    <string name="widget_refresh_value">刷新</string>
+    <string name="widget_stale_detail">打开轻卡刷新今日数据</string>
+    <string name="widget_intake_budget">已摄入 %1$s / 预算 %2$s kcal</string>
+    <string name="widget_updated">更新 %1$s</string>
+</resources>

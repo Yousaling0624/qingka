@@ -9,6 +9,7 @@ import '../../core/models/food_units.dart';
 import '../../core/providers.dart';
 import '../../core/services/ai_service.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../core/utils/number_format.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_detail_scaffold.dart';
 import '../../core/widgets/bento.dart';
@@ -30,7 +31,10 @@ const _customCategories = [
 ];
 
 class CustomFoodScreen extends ConsumerStatefulWidget {
-  const CustomFoodScreen({super.key});
+  const CustomFoodScreen({super.key, this.existing});
+
+  /// When set, the form edits this food in place instead of creating a new one.
+  final Food? existing;
 
   @override
   ConsumerState<CustomFoodScreen> createState() => _CustomFoodScreenState();
@@ -60,6 +64,33 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
   String _category = '菜品';
   bool _saving = false;
   bool _estimating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.existing;
+    if (existing == null) return;
+    _name.text = existing.name;
+    _category = existing.category;
+    _calories.text = formatEditableNumber(existing.caloriesPer100g);
+    _protein.text = formatEditableNumber(existing.proteinPer100g);
+    _fat.text = formatEditableNumber(existing.fatPer100g);
+    _carbs.text = formatEditableNumber(existing.carbsPer100g);
+    _sodium.text = formatEditableNumber(existing.sodiumPer100g);
+    _portionGrams.text = formatEditableNumber(existing.defaultPortionGrams);
+    _portionLabel.text = existing.portionLabel;
+    final units = resolveFoodUnits(
+      unitsJson: existing.unitsJson,
+      portionLabel: existing.portionLabel,
+      portionGrams: existing.defaultPortionGrams,
+    );
+    for (final unit in units) {
+      final draft = _UnitDraft();
+      draft.label.text = unit.label;
+      draft.grams.text = formatEditableNumber(unit.grams);
+      _units.add(draft);
+    }
+  }
 
   @override
   void dispose() {
@@ -202,31 +233,62 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
 
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
+    final existing = widget.existing;
     try {
-      await ref
-          .read(databaseProvider)
-          .addCustomFood(
-            FoodsCompanion.insert(
-              id: const Uuid().v4(),
-              name: name,
-              pinyin: const Value(''),
-              category: _category,
-              caloriesPer100g: calories,
-              proteinPer100g: protein,
-              fatPer100g: fat,
-              carbsPer100g: carbs,
-              sodiumPer100g: sodium,
-              defaultPortionGrams: Value(portion),
-              portionLabel: Value(label),
-              unitsJson: Value(encodeFoodUnits(units)),
-              source: const Value('custom'),
-              isCustom: const Value(true),
-            ),
-          );
+      final db = ref.read(databaseProvider);
+      final duplicate = await db.findFoodByName(name);
+      if (duplicate != null && duplicate.id != existing?.id) {
+        if (!mounted) return;
+        setState(() => _saving = false);
+        showAppSnack(context, '已有同名食物「$name」，换个名字或直接编辑已有食物', error: true);
+        return;
+      }
+      if (existing == null) {
+        await db.addCustomFood(
+          FoodsCompanion.insert(
+            id: const Uuid().v4(),
+            name: name,
+            pinyin: const Value(''),
+            category: _category,
+            caloriesPer100g: calories,
+            proteinPer100g: protein,
+            fatPer100g: fat,
+            carbsPer100g: carbs,
+            sodiumPer100g: sodium,
+            defaultPortionGrams: Value(portion),
+            portionLabel: Value(label),
+            unitsJson: Value(encodeFoodUnits(units)),
+            source: const Value('custom'),
+            isCustom: const Value(true),
+          ),
+        );
+      } else {
+        await db.patchFood(
+          existing.id,
+          FoodsCompanion(
+            name: Value(name),
+            category: Value(_category),
+            caloriesPer100g: Value(calories),
+            proteinPer100g: Value(protein),
+            fatPer100g: Value(fat),
+            carbsPer100g: Value(carbs),
+            sodiumPer100g: Value(sodium),
+            defaultPortionGrams: Value(portion),
+            portionLabel: Value(label),
+            unitsJson: Value(encodeFoodUnits(units)),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
+      }
       ref.invalidate(foodsProvider);
+      ref.invalidate(foodHistoryProvider);
       if (!mounted) return;
       Navigator.of(context).pop();
-      messenger.showSnackBar(SnackBar(content: Text('已创建自定义食物：$name')));
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(existing == null ? '已创建自定义食物：$name' : '已更新自定义食物：$name'),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -237,8 +299,12 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final editing = widget.existing != null;
+    final categories = _customCategories.contains(_category)
+        ? _customCategories
+        : [_category, ..._customCategories];
     return AppDetailScaffold(
-      title: '自定义食物',
+      title: editing ? '编辑食物' : '自定义食物',
       onBack: () => context.pop(),
       bottomBar: PillButton(
         label: '保存',
@@ -271,7 +337,7 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
                   decoration: const InputDecoration(),
                   dropdownColor: t.card,
                   items: [
-                    for (final category in _customCategories)
+                    for (final category in categories)
                       DropdownMenuItem(value: category, child: Text(category)),
                   ],
                   onChanged: (value) {
