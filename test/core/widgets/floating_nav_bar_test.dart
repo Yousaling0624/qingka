@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
 import 'package:qingka/core/theme/app_theme.dart';
 import 'package:qingka/core/theme/glass.dart';
 import 'package:qingka/core/theme/glass_tokens.dart';
@@ -124,5 +125,99 @@ void main() {
 
     expect(selected, 2);
     expect(find.byKey(FloatingNavBar.lensKey), findsOneWidget);
+  });
+
+  group('selection indicator states', () {
+    setUp(() => FloatingNavBar.debugForceGlass = true);
+    tearDown(() => FloatingNavBar.debugForceGlass = false);
+
+    testWidgets('at rest it is opaque and inset from the capsule wall', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_host(index: 0));
+      await tester.pumpAndSettle();
+
+      final capsule = tester.getRect(find.byKey(FloatingNavBar.capsuleKey));
+      final lens = tester.getRect(find.byKey(FloatingNavBar.lensKey));
+
+      expect(lens.height, closeTo(GlassTokens.lensRestHeight, 0.01));
+      expect(lens.top - capsule.top, closeTo(GlassTokens.lensRestInset, 0.01));
+      expect(
+        capsule.bottom - lens.bottom,
+        closeTo(GlassTokens.lensRestInset, 0.01),
+      );
+      expect(
+        lens.left - capsule.left,
+        closeTo(GlassTokens.lensRestInset, 0.01),
+      );
+
+      final box = tester.widget<DecoratedBox>(
+        find
+            .descendant(
+              of: find.byKey(FloatingNavBar.lensKey),
+              matching: find.byType(DecoratedBox),
+            )
+            .first,
+      );
+      final decoration = box.decoration as BoxDecoration;
+      expect(decoration.color!.a, 1.0);
+
+      // Only the capsule plate keeps a glass layer while idle.
+      expect(find.byType(LiquidGlass), findsOneWidget);
+    });
+
+    testWidgets('while travelling it becomes glass and then settles back', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_host(index: 0));
+      await tester.pumpAndSettle();
+
+      await tester.pumpWidget(_host(index: 2));
+      await tester.pump(const Duration(milliseconds: 40));
+
+      expect(find.byType(LiquidGlass), findsNWidgets(2));
+      final moving = tester.getRect(find.byKey(FloatingNavBar.lensKey));
+      expect(moving.height, greaterThan(GlassTokens.lensRestHeight));
+      final fade = tester.widget<Opacity>(
+        find.descendant(
+          of: find.byKey(FloatingNavBar.lensKey),
+          matching: find.byType(Opacity),
+        ),
+      );
+      expect(fade.opacity, lessThan(1));
+
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LiquidGlass), findsOneWidget);
+      final settled = tester.getRect(find.byKey(FloatingNavBar.lensKey));
+      expect(settled.height, closeTo(GlassTokens.lensRestHeight, 0.01));
+    });
+
+    testWidgets('dragging keeps the lens in its glass state', (tester) async {
+      await tester.pumpWidget(_host(index: 0));
+      await tester.pumpAndSettle();
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byKey(FloatingNavBar.lensKey)),
+      );
+      await gesture.moveBy(const Offset(60, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.byType(LiquidGlass), findsNWidgets(2));
+      expect(
+        tester.getRect(find.byKey(FloatingNavBar.lensKey)).height,
+        closeTo(GlassTokens.lensActiveHeight, 0.01),
+      );
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LiquidGlass), findsOneWidget);
+      expect(
+        tester.getRect(find.byKey(FloatingNavBar.lensKey)).height,
+        closeTo(GlassTokens.lensRestHeight, 0.01),
+      );
+    });
   });
 }

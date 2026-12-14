@@ -1,5 +1,7 @@
 import 'package:flutter/animation.dart';
 
+import 'app_tokens.dart';
+
 /// Tunable optical and motion values for the floating liquid-glass navigation.
 ///
 /// Keep every hand-tuned number here so the feel can be adjusted on a real
@@ -73,18 +75,34 @@ abstract final class GlassTokens {
   static const double lensBackdropShrink = 0;
   static const double lensTintOpacity = 0.05;
 
-  /// How far the capsule reaches past its tab on each side (about 8dp).
-  static const double lensHorizontalOutset = 8;
+  /// How far the moving glass lens reaches past its tab on each side.
+  static const double lensHorizontalOutset = 12;
 
   /// Horizontal inset of the tab row from the capsule wall. The end tabs need
   /// this room so their lens is not clipped by the capsule.
   static const double capsuleContentInset = 9;
 
-  /// Lens height and capsule radius. Kept in sync with
-  /// [AppMetrics.bottomNavBarHeight]. The taller lens keeps the icon and
-  /// label in the flat centre while only the rim refracts.
-  static const double lensHeight = 60;
-  static const double lensRadius = lensHeight / 2;
+  /// Resting selection: an opaque rounded block tucked inside the capsule.
+  /// It stays clear of the capsule wall by [lensRestInset] on every side so
+  /// the plate keeps a visible rim around it.
+  static const double lensRestInset = 5;
+  static const double lensRestHeight =
+      AppMetrics.bottomNavBarHeight - lensRestInset * 2;
+
+  /// Rest horizontal outset from the tab slot. Together with
+  /// [lensRestInset] inside [capsuleContentInset] this puts the block 5dp
+  /// from the capsule wall, matching the vertical gap.
+  static const double lensRestHorizontalOutset =
+      capsuleContentInset - lensRestInset;
+  static const double lensRestRadius = 22;
+
+  /// Moving lens: the glass bulb swells past the capsule edge so its
+  /// refraction and rim read as a floating bubble while it travels.
+  static const double lensActiveHeight = AppMetrics.bottomNavBarHeight + 12;
+
+  /// Morph timing between the resting block and the moving glass lens.
+  static const Duration lensMorphIn = Duration(milliseconds: 140);
+  static const Duration lensMorphOut = Duration(milliseconds: 220);
 
   /// Scale applied to the selected icon and label at rest.
   static const double lensContentScale = 1.10;
