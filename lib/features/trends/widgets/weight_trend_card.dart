@@ -3,11 +3,13 @@ part of '../trends_screen.dart';
 class _WeightTrendCard extends StatelessWidget {
   const _WeightTrendCard({
     required this.weights,
+    required this.projection,
     required this.goalWeight,
     required this.onAddWeight,
   });
 
   final List<WeightLog> weights;
+  final WeightProjection projection;
   final double? goalWeight;
   final VoidCallback onAddWeight;
 
@@ -55,7 +57,11 @@ class _WeightTrendCard extends StatelessWidget {
             ],
           ),
           SizedBox(height: t.space.sm),
-          _WeightSummary(weights: weights, goalWeight: goalWeight),
+          _WeightSummary(
+            weights: weights,
+            projection: projection,
+            goalWeight: goalWeight,
+          ),
           if (hasChart) ...[
             SizedBox(height: t.space.lg),
             _WeightChart(weights: weights),
@@ -67,9 +73,14 @@ class _WeightTrendCard extends StatelessWidget {
 }
 
 class _WeightSummary extends StatelessWidget {
-  const _WeightSummary({required this.weights, required this.goalWeight});
+  const _WeightSummary({
+    required this.weights,
+    required this.projection,
+    required this.goalWeight,
+  });
 
   final List<WeightLog> weights;
+  final WeightProjection projection;
   final double? goalWeight;
 
   @override
@@ -118,8 +129,46 @@ class _WeightSummary extends StatelessWidget {
             ),
           ),
         ],
+        if (_projectionLine(t) case final line?) ...[
+          SizedBox(height: t.space.xxs),
+          Text(
+            line.$1,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: t.text.caption.copyWith(
+              color: line.$2,
+              fontWeight: line.$3 ? FontWeight.w500 : null,
+            ),
+          ),
+        ],
       ],
     );
+  }
+
+  (String, Color, bool)? _projectionLine(AppTokens t) {
+    final goal = goalWeight;
+    if (goal == null) return null;
+    if (projection.achieved) {
+      return ('已达到目标体重', t.accentStrong, true);
+    }
+    final rate = projection.weeklyRateKg;
+    if (projection.directionMismatch && rate != null) {
+      return (
+        '近 14 天 ${formatWeeklyRate(rate)} kg/周 · 与目标方向相反',
+        t.warningStrong,
+        true,
+      );
+    }
+    final estimated = projection.estimatedDate;
+    if (rate != null && estimated != null) {
+      return (
+        '近 14 天 ${formatWeeklyRate(rate)} kg/周 · 预计 '
+            '${estimated.month}月${estimated.day}日 达到目标',
+        t.textSecondary,
+        true,
+      );
+    }
+    return ('多记录几次体重，可估算达成时间', t.textSecondary, false);
   }
 }
 

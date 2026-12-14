@@ -27,6 +27,9 @@ part 'app_database.g.dart';
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(driftDatabase(name: 'qingka'));
 
+  /// In-memory database for unit and widget tests that exercise writes.
+  AppDatabase.forTesting(super.e);
+
   @override
   int get schemaVersion => 2;
 
@@ -280,6 +283,28 @@ class AppDatabase extends _$AppDatabase {
   Future<void> updateFood(FoodsCompanion food) =>
       into(foods).insertOnConflictUpdate(food);
 
+  /// Updates only the fields present in [patch], leaving creation metadata and
+  /// ownership columns (source/isCustom/pinyin) untouched.
+  Future<void> patchFood(String id, FoodsCompanion patch) =>
+      (update(foods)..where((f) => f.id.equals(id))).write(patch);
+
+  Future<void> deleteFood(String id) =>
+      (delete(foods)..where((f) => f.id.equals(id))).go();
+
+  /// Foods the user can manage: their own custom foods and AI-recognized rows.
+  Stream<List<Food>> watchManageableFoods() {
+    return (select(foods)
+          ..where(
+            (f) =>
+                f.isCustom.equals(true) | f.source.isIn(const ['custom', 'ai']),
+          )
+          ..orderBy([
+            (f) => OrderingTerm.desc(f.updatedAt),
+            (f) => OrderingTerm.asc(f.name),
+          ]))
+        .watch();
+  }
+
   // ---------- meal entries ----------
 
   Stream<List<MealEntry>> watchEntriesForDay(DateTime day) {
@@ -318,8 +343,20 @@ class AppDatabase extends _$AppDatabase {
   Future<void> addMealEntry(MealEntriesCompanion entry) =>
       into(mealEntries).insert(entry);
 
+  Future<void> addMealEntries(Iterable<MealEntriesCompanion> entries) async {
+    final rows = entries.toList();
+    if (rows.isEmpty) return;
+    await batch((batch) => batch.insertAll(mealEntries, rows));
+  }
+
   Future<void> deleteMealEntry(String id) =>
       (delete(mealEntries)..where((e) => e.id.equals(id))).go();
+
+  Future<void> deleteMealEntries(Iterable<String> ids) async {
+    final list = ids.toList();
+    if (list.isEmpty) return;
+    await (delete(mealEntries)..where((e) => e.id.isIn(list))).go();
+  }
 
   Future<void> updateMealEntry(String id, MealEntriesCompanion patch) =>
       (update(mealEntries)..where((e) => e.id.equals(id))).write(
@@ -331,6 +368,20 @@ class AppDatabase extends _$AppDatabase {
   Stream<List<WeightLog>> watchWeightLogs() => (select(
     weightLogs,
   )..orderBy([(w) => OrderingTerm.asc(w.loggedAt)])).watch();
+
+  Future<List<WeightLog>> getWeightLogs() => (select(
+    weightLogs,
+  )..orderBy([(w) => OrderingTerm.asc(w.loggedAt)])).get();
+
+  Future<List<WeightLog>> getWeightLogsBetween(DateTime start, DateTime end) =>
+      (select(weightLogs)
+            ..where(
+              (w) =>
+                  w.loggedAt.isBiggerOrEqualValue(start) &
+                  w.loggedAt.isSmallerThanValue(end),
+            )
+            ..orderBy([(w) => OrderingTerm.asc(w.loggedAt)]))
+          .get();
 
   Future<void> addWeightLog(WeightLogsCompanion log) =>
       into(weightLogs).insert(log);
@@ -397,6 +448,18 @@ class AppDatabase extends _$AppDatabase {
   Future<void> setSetting(String key, String value) => into(
     appSettings,
   ).insertOnConflictUpdate(AppSettingsCompanion.insert(key: key, value: value));
+
+  /// Writes several settings atomically so stream listeners only see one new
+  /// snapshot (used by reminder toggles and time pickers).
+  Future<void> setSettings(Map<String, String> values) async {
+    if (values.isEmpty) return;
+    await batch((batch) {
+      batch.insertAllOnConflictUpdate(appSettings, [
+        for (final entry in values.entries)
+          AppSettingsCompanion.insert(key: entry.key, value: entry.value),
+      ]);
+    });
+  }
 
   Stream<Map<String, String>> watchAllSettings() =>
       select(appSettings)

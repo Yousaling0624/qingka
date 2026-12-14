@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'data/meal_combos.dart';
 import 'db/app_database.dart';
 import 'models/models.dart';
+import 'models/reminders.dart';
 import 'models/trend_advice.dart';
 import 'services/ai_recommendation_service.dart';
 import 'services/ai_service.dart';
@@ -15,12 +16,15 @@ import 'services/backup_service.dart';
 import 'services/daily_copy_service.dart';
 import 'services/food_library_service.dart';
 import 'services/health_service.dart';
+import 'services/home_widget_service.dart';
 import 'services/notification_health_service.dart';
 import 'services/photo_crop_service.dart';
 import 'services/recommendation_engine.dart';
+import 'services/reminder_service.dart';
 import 'services/trend_advice_service.dart';
 import 'theme/ui_preferences.dart';
 import 'utils/dates.dart';
+import 'utils/food_history.dart';
 import 'utils/nutrition.dart';
 
 final uiPreferencesStoreProvider = Provider<UiPreferencesStore>((ref) {
@@ -237,6 +241,28 @@ final todayEntriesProvider = StreamProvider<List<MealEntry>>((ref) {
   return db.watchEntriesForDay(day);
 });
 
+/// Entries logged on the calendar day before the currently selected day.
+/// Drives the "复制前一天的记录" action on the log screen.
+final previousDayEntriesProvider = StreamProvider<List<MealEntry>>((ref) {
+  final db = ref.watch(databaseProvider);
+  final day = ref.watch(selectedDayProvider);
+  final previous = DateTime(day.year, day.month, day.day - 1);
+  return db.watchEntriesForDay(previous);
+});
+
+/// Recent and frequent foods from the last 60 days, used by the add-food
+/// screen shortcuts. Invalidate after changing the foods table.
+final foodHistoryProvider = StreamProvider<FoodHistory>((ref) {
+  final db = ref.watch(databaseProvider);
+  final now = DateTime.now();
+  final start = DateTime(now.year, now.month, now.day - 59);
+  final end = DateTime(now.year, now.month, now.day + 1);
+  return db.watchEntriesBetween(start, end).asyncMap((entries) async {
+    final foods = await db.getAllFoods();
+    return buildFoodHistory(entries: entries, foods: foods);
+  });
+});
+
 final dayTotalsProvider = Provider<DayTotals>((ref) {
   final entries = ref.watch(todayEntriesProvider).value ?? const <MealEntry>[];
   return DayTotals.fromEntries(entries);
@@ -251,8 +277,24 @@ final dailyEnergyBudgetProvider = Provider<DailyEnergyBudget?>((ref) {
   if (profile == null) return null;
   final health = ref.watch(todayHealthProvider).value;
   final average = ref.watch(sevenDayAverageProvider).value ?? 0;
-  final fallbackActive = average > 0
-      ? average
+  return _dailyEnergyBudget(
+    profile: profile,
+    health: health,
+    sevenDayAverage: average,
+    plannedDeficit: ref.watch(plannedDeficitProvider),
+    intake: ref.watch(dayTotalsProvider).calories,
+  );
+});
+
+DailyEnergyBudget _dailyEnergyBudget({
+  required Profile profile,
+  required HealthSummary? health,
+  required double sevenDayAverage,
+  required double plannedDeficit,
+  required double intake,
+}) {
+  final fallbackActive = sevenDayAverage > 0
+      ? sevenDayAverage
       : NutritionMath.estimatedActiveCalories(profile.activityLevel);
   final formulaBmr = NutritionMath.bmr(
     sex: profile.sex,
@@ -268,10 +310,50 @@ final dailyEnergyBudgetProvider = Provider<DailyEnergyBudget?>((ref) {
   return DailyEnergyBudget(
     bmr: bmr,
     activeCalories: health?.activeCalories ?? fallbackActive,
-    plannedDeficit: ref.watch(plannedDeficitProvider),
-    intake: ref.watch(dayTotalsProvider).calories,
+    plannedDeficit: plannedDeficit,
+    intake: intake,
     sex: profile.sex,
   );
+}
+
+/// Today's real entries regardless of which day the log tab is browsing.
+final todayActualEntriesProvider = StreamProvider<List<MealEntry>>((ref) {
+  final db = ref.watch(databaseProvider);
+  // Hourly tick so the widget rolls over to the new day at midnight.
+  final clock = ref.watch(clockHourProvider);
+  final today = startOfDay(clock);
+  return db.watchEntriesForDay(today);
+});
+
+/// Snapshot pushed to the Android home-screen widget. Null until a profile
+/// exists, so a fresh install leaves the widget in its "打开轻卡" state.
+final homeWidgetPayloadProvider = Provider<HomeWidgetPayload?>((ref) {
+  final profile = ref.watch(profileProvider).value;
+  if (profile == null) return null;
+  final health = ref.watch(todayHealthProvider).value;
+  final average = ref.watch(sevenDayAverageProvider).value ?? 0;
+  final entries =
+      ref.watch(todayActualEntriesProvider).value ?? const <MealEntry>[];
+  final totals = DayTotals.fromEntries(entries);
+  final budget = _dailyEnergyBudget(
+    profile: profile,
+    health: health,
+    sevenDayAverage: average,
+    plannedDeficit: ref.watch(plannedDeficitProvider),
+    intake: totals.calories,
+  );
+  // Watch the hour bucket so the day boundary refreshes the snapshot, but
+  // stamp the payload with the real clock time of this rebuild.
+  ref.watch(clockHourProvider);
+  return buildHomeWidgetPayload(
+    budget: budget,
+    totals: totals,
+    now: DateTime.now(),
+  );
+});
+
+final homeWidgetServiceProvider = Provider<HomeWidgetService>((ref) {
+  return const HomeWidgetService();
 });
 
 final healthDemoProvider = Provider<bool>((ref) {
@@ -361,6 +443,32 @@ final fastingStatusProvider = Provider<FastingStatus>((ref) {
   return plan.status(now);
 });
 
+final reminderSettingsProvider = Provider<ReminderSettings>((ref) {
+  final settings = ref.watch(settingsProvider).value ?? const {};
+  return ReminderSettings.fromSettings(settings);
+});
+
+final reminderServiceProvider = Provider<ReminderService>((ref) {
+  return ReminderService(LocalNotificationBackend());
+});
+
+final reminderSettingsStoreProvider = Provider<ReminderSettingsStore>((ref) {
+  return DbReminderSettingsStore(ref.watch(databaseProvider));
+});
+
+/// Changes only when the reminder schedule (or the fasting window it follows)
+/// changes, so unrelated settings writes do not re-post alarms.
+final reminderSignatureProvider = Provider<String>((ref) {
+  final settings = ref.watch(reminderSettingsProvider);
+  final plan = ref.watch(fastingPlanProvider);
+  return '${settings.scheduleSignature}#${plan.enabled ? 1 : 0}'
+      '|${plan.startHour}|${plan.endHour}';
+});
+
+final reminderPermissionProvider = FutureProvider<bool>((ref) async {
+  return ref.watch(reminderServiceProvider).notificationsEnabled();
+});
+
 final preferencesAvoidProvider = Provider<Set<String>>((ref) {
   final settings = ref.watch(settingsProvider).value ?? const {};
   final raw = settings[SettingsKeys.preferencesAvoid] ?? '';
@@ -395,6 +503,12 @@ final foodSearchResultsProvider = StreamProvider<List<Food>>((ref) {
 final foodsProvider = FutureProvider<List<Food>>((ref) async {
   final db = ref.watch(databaseProvider);
   return db.getAllFoods();
+});
+
+/// Foods managed from 「我的食物」: user-created rows and AI-recognized rows.
+final manageableFoodsProvider = StreamProvider<List<Food>>((ref) {
+  final db = ref.watch(databaseProvider);
+  return db.watchManageableFoods();
 });
 
 class RecommendationSeedNotifier extends Notifier<int> {

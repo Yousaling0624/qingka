@@ -97,7 +97,7 @@ void main() {
     expect(find.text('未授权'), findsOneWidget);
     expect(find.text('—', findRichText: true), findsNWidgets(3));
     expect(find.text('去授权'), findsOneWidget);
-    expect(find.textContaining('授权后可读取步数与活动热量'), findsOneWidget);
+    expect(find.textContaining('授权后可读取步数、活动热量、基础代谢与体重'), findsOneWidget);
     expect(find.text('同步'), findsNothing);
   });
 
@@ -135,6 +135,9 @@ void main() {
       access: HealthAccessState.authorized,
       basalGranted: true,
       basalCalories: 2504,
+      weightGranted: true,
+      latestWeightKg: 72.4,
+      weightAt: DateTime(2026, 1, 15, 7, 40),
     );
     await _pumpScreen(tester, demo: false, today: connected, status: connected);
 
@@ -143,6 +146,11 @@ void main() {
     expect(find.text('8,123 步', findRichText: true), findsOneWidget);
     expect(find.text('2,504 kcal', findRichText: true), findsOneWidget);
     expect(find.textContaining('基础代谢来自 Health Connect'), findsOneWidget);
+    expect(
+      find.textContaining('体重 72.4 kg 来自 Health Connect（1月15日 07:40）'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('已同步到体重记录'), findsOneWidget);
     expect(find.text('同步'), findsOneWidget);
     expect(find.text('更新于 1月15日 18:30'), findsOneWidget);
     expect(find.textContaining('当前显示演示数据'), findsNothing);
@@ -157,6 +165,7 @@ void main() {
       source: 'Health Connect',
       access: HealthAccessState.authorizedNoData,
       basalGranted: true,
+      weightGranted: true,
     );
     await _pumpScreen(tester, demo: false, today: noData, status: noData);
 
@@ -165,6 +174,7 @@ void main() {
     expect(find.text('0 kcal', findRichText: true), findsOneWidget);
     expect(find.text('0 步', findRichText: true), findsOneWidget);
     expect(find.textContaining('暂未写入基础代谢'), findsOneWidget);
+    expect(find.text('Health Connect 暂未写入体重记录。'), findsOneWidget);
     expect(find.text('同步'), findsOneWidget);
   });
 
@@ -290,5 +300,27 @@ void main() {
     expect(find.text('7,200 步', findRichText: true), findsNothing);
     expect(find.textContaining('来自 华为运动健康'), findsNothing);
     expect(find.textContaining('已关闭通知读取'), findsOneWidget);
+  });
+
+  testWidgets('missing weight permission is called out and offers completion', (
+    tester,
+  ) async {
+    final partial = HealthSummary(
+      activeCalories: 420,
+      steps: 8123,
+      source: 'Health Connect',
+      updatedAt: DateTime(2026, 1, 15, 18, 30),
+      access: HealthAccessState.authorized,
+      stepsGranted: true,
+      activeCaloriesGranted: true,
+      basalGranted: true,
+      basalCalories: 2504,
+      weightGranted: false,
+    );
+    await _pumpScreen(tester, demo: false, today: partial, status: partial);
+
+    expect(find.text('补全授权'), findsOneWidget);
+    expect(find.text('未授权体重，无法读取最新体重；可点「补全授权」。'), findsOneWidget);
+    expect(find.text('同步'), findsNothing);
   });
 }
