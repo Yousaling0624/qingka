@@ -718,37 +718,8 @@ abstract final class AppMetrics {
   /// Distance from the status bar to the top of the large page title.
   static const double largeTitleTopInset = 56;
 
-  /// Height of the collapsed title bar shown once the large title scrolls away.
+  /// Height of the small centred title shown once the large title scrolls away.
   static const double collapsedBarHeight = 44;
-
-  /// Progressive header blur used by the four root tabs.
-  ///
-  /// Sixteen stacked layers accumulate towards the strong edge, which produces
-  /// a smooth ramp without wrapping the backdrop filter in a mask. The widest
-  /// layer uses [headerBlurMinSigma] so its clipped bottom edge is effectively
-  /// invisible; [headerBlurSigma] is the sigma of the narrowest layer.
-  /// [headerBlurFade] is the clear transition band below the collapsed bar. The
-  /// scrim keeps status bar icons legible over blurred content.
-  static const int headerBlurLayers = 16;
-  static const double headerBlurSigma = 1.5;
-  static const double headerBlurMinSigma = 0;
-  static const double headerBlurFade = 24;
-
-  /// Five-stop readability scrim. Colours come from the current page
-  /// background; only the alpha values are listed here. The last stop is fully
-  /// transparent so the scrim disappears exactly at the bottom of the header.
-  static const List<double> headerScrimOpacities = <double>[
-    0.8,
-    0.5,
-    0.2,
-    0.05,
-    0,
-  ];
-  static const List<double> headerScrimStops = <double>[0, 0.3, 0.55, 0.8, 1];
-
-  /// Width reserved for the trailing header actions when measuring the large
-  /// title, so the title never runs underneath the "第 N 天" tag or icon button.
-  static const double headerActionSlotWidth = 96;
 
   /// Compact top bar used by pushed detail pages: back target plus centred
   /// title. It is deliberately shorter than a root page's large title.
