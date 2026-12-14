@@ -261,7 +261,7 @@ extension on _OnboardingScreenState {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('最后两件事', style: t.text.pageTitle),
+          Text('最后几步', style: t.text.pageTitle),
           SizedBox(height: t.space.sm),
           Text('之后都可以在「我的」里修改。', style: t.text.subtitle),
           SizedBox(height: t.space.xl),
@@ -282,6 +282,15 @@ extension on _OnboardingScreenState {
                   subtitle: '模拟器或还没接 Health Connect 时使用，之后可切换真实数据',
                   value: _demoHealth,
                   onChanged: (value) => rebuild(() => _demoHealth = value),
+                ),
+                SizedBox(height: t.space.lg),
+                _SwitchRow(
+                  icon: Icons.notifications_active_rounded,
+                  title: '从健康通知读取活动热量',
+                  subtitle: '华为运动健康等 App；稍后在「我的 → 健康数据」开启通知使用权',
+                  value: _notificationHealth,
+                  onChanged: (value) =>
+                      rebuild(() => _notificationHealth = value),
                 ),
               ],
             ),

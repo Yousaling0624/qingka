@@ -10,6 +10,7 @@ import '../../core/theme/app_tokens.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/nutrition.dart';
 import '../../core/widgets/animated_number.dart';
+import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_page_scaffold.dart';
 import '../../core/widgets/app_tag.dart';
 import '../../core/widgets/bento.dart';
@@ -35,6 +36,10 @@ class HomeScreen extends ConsumerWidget {
     final plan = ref.watch(fastingPlanProvider);
     final fasting = ref.watch(fastingStatusProvider);
     final demoHealth = ref.watch(healthDemoProvider);
+    final todayHealth = ref.watch(todayHealthProvider).value;
+    final activitySource = !demoHealth && todayHealth?.fromNotification == true
+        ? '通知'
+        : null;
     final now = ref.watch(nowProvider).value ?? DateTime.now();
     final weights = ref.watch(weightLogsProvider).value ?? const <WeightLog>[];
     final summaries =
@@ -104,6 +109,7 @@ class HomeScreen extends ConsumerWidget {
         ),
       ],
       onRefresh: () async {
+        ref.invalidate(notificationHealthStateProvider);
         ref.invalidate(todayHealthProvider);
         ref.invalidate(sevenDayAverageProvider);
         ref.invalidate(daySummariesProvider);
@@ -111,7 +117,13 @@ class HomeScreen extends ConsumerWidget {
         await ref.read(todayHealthProvider.future);
       },
       children: [
-        if (demoHealth) ...[const _DemoLine(), SizedBox(height: t.space.gap)],
+        if (demoHealth) ...[
+          PressableScale(
+            onTap: () => context.push('/settings/health'),
+            child: const _DemoLine(),
+          ),
+          SizedBox(height: t.space.gap),
+        ],
         StaggeredEntrance(
           index: 0,
           child: _EnergyCard(
@@ -120,6 +132,7 @@ class HomeScreen extends ConsumerWidget {
             targetCalories: targetCalories,
             bmr: bmr,
             activeCalories: activeCalories,
+            activitySource: activitySource,
             plannedDeficit: plannedDeficit,
             targets: targets,
             totals: totals,

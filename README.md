@@ -19,8 +19,8 @@
 - 每日文案：AI 生成首页问候与一条当日提示，每天最多请求一次；失败或未配置时使用确定性兜底文案。
 - 轻断食：16:8 / 18:6 / 14:10 / 20:4，进食窗口倒计时与进度。
 - 趋势：7 / 14 / 30 天热量缺口柱状图、体重折线图、长按十字线与目标线。
-- 健康数据：Health Connect 优先；演示模式兜底；首页标明来源与滞后。
-- 设置：资料、目标、AI、健康数据、轻断食、备份与恢复、关闭底栏模糊、清空数据。
+- 健康数据：Health Connect 优先；Android 通知使用权可读取华为运动健康等健康 App 通知中的步数与活动热量；演示模式兜底；首页标明来源与滞后。
+- 设置：资料、目标、AI、健康数据（Health Connect / 健康通知）、轻断食、备份与恢复、关闭底栏模糊、清空数据。
 - 备份：导出普通 JSON（不含 API Key），可从 JSON 恢复。
 - 日界线 00:00；跨零点自动切换「今天」。
 
@@ -39,6 +39,19 @@ AI 功能使用 OpenAI 兼容的 `GET /models` 与 `POST /chat/completions`，�
 
 Key 通过 `flutter_secure_storage` 存进 Android 安全存储（key 名 `ai.apiKey`），不会写入 SQLite、源码或备份 JSON。本项目不使用 `.env` 注入 AI Key。
 
+## 从通知读取活动热量（华为运动健康等）
+
+华为运动健康不直接写 Health Connect，但会在通知里展示今日步数与活动热量。轻卡通过 Android `NotificationListenerService` 读取这些健康 App 的通知：
+
+1. 在华为运动健康里打开今日活动 / 步数通知。入口随版本不同，通常在「我的 → 设置 → 消息通知」，或手表的活动通知卡片。
+2. 打开「我的 → 健康数据 → 健康通知」，点「去开启通知使用权」，在系统「通知使用权」列表里允许「轻卡」。
+3. 回到轻卡；通知里出现「今日活动热量 / 步数」后会自动读取。若首页仍是演示数据，点提示里的「使用」关闭演示。
+
+- 只监听 `com.huawei.health` 等健康 App 的白名单包名，其他通知内容不保存；通知原文只存在应用私有 SharedPreferences，按天清理，不写入 SQLite、备份或日志。
+- 通知里的数值按当日累计值处理：同一指标取最新一条通知覆盖，不做累加；没有步数时只更新活动热量。
+- 数据优先级：Health Connect（有数据时）→ 健康通知 → 最近 7 天均值 / 活动量估算。
+- 不同版本的通知文案可能不同；解析器支持常见中英文「活动热量 / 消耗 / 千卡 / 步数」写法，并会忽略目标值、单次运动与周/月汇总。
+
 ## 视觉与主题
 
 - 颜色、字号、间距、圆角全部来自 `lib/core/theme/app_tokens.dart`，页面通过 `context.tokens` 读取；浅色背景 `#F0F1F3`、卡片 `#FFFFFF`，深色背景 `#0B0B0C`、卡片 `#1C1C1E`。
@@ -53,7 +66,7 @@ Key 通过 `flutter_secure_storage` 存进 Android 安全存储（key 名 `ai.ap
 
 - `lib/core/db/`：Drift 表、`AppDatabase` 与生成代码
 - `lib/core/models/`：领域模型、设置 Key、断食与 AI 结果模型
-- `lib/core/services/`：AI 连接/识别/菜名估算、食物库导入、菜品缩略图裁切、AI 推荐、每日文案、备份、健康数据、本地推荐引擎
+- `lib/core/services/`：AI 连接/识别/菜名估算、食物库导入、菜品缩略图裁切、AI 推荐、每日文案、备份、健康数据（Health Connect / 健康通知）、本地推荐引擎
 - `lib/core/theme/`：颜色/主题 token、动效与底栏玻璃/弹层组件
 - `lib/core/utils/`：营养计算、日期与格式化
 - `lib/core/widgets/`：公共 UI 组件
@@ -128,7 +141,8 @@ C:\dev-toolchain\flutter\bin\cache\dart-sdk\bin\dart.exe run build_runner build 
 
 ## 已知边界（v1）
 
-- 华为运动健康不直接写 Health Connect。可行路径是 GT4 → Gadgetbridge → Health Connect；root hook 未随 App 实现。`MainActivity` 已改为 `FlutterFragmentActivity`，Health Connect 授权弹窗可用。
+- 华为运动健康不直接写 Health Connect。可行路径是 GT4 → Gadgetbridge → Health Connect，或读取华为运动健康通知里的今日步数/活动热量；root hook 未随 App 实现。`MainActivity` 已改为 `FlutterFragmentActivity`，Health Connect 授权弹窗可用。
+- 通知读取依赖系统「通知使用权」和华为运动健康实际通知文案；不同版本/机型可能需要调整关键词规则。轻卡不会读取白名单之外的通知内容。
 - 食谱导入 UI、条码扫描、提醒、5:2 断食、云同步放到 v1.1。
 - 拍照识别是估算，结果需人工确认；没有 API Key 时只返回演示数据。菜品缩略图依赖模型返回的 bbox，缺失时回退整张照片或餐次图标。
 - 备份是未加密 JSON；换机后照片路径可能失效，营养记录不受影响。
