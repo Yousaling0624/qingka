@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:health/health.dart';
+import 'package:qingka/core/db/app_database.dart';
 import 'package:qingka/core/models/models.dart';
 import 'package:qingka/core/services/health_service.dart';
 
@@ -251,6 +252,55 @@ void main() {
       final summary = _summary(access: HealthAccessState.failed);
       expect(summary.authorized, isFalse);
       expect(summary.isDemo, isFalse);
+    });
+  });
+
+  group('averageCompletedDayActiveCalories', () {
+    HealthSample sample(DateTime day, double active) => HealthSample(
+      day: day,
+      activeCalories: active,
+      totalCalories: active,
+      steps: 1000,
+      source: 'health_connect',
+      updatedAt: day,
+    );
+
+    final today = DateTime(2026, 12, 14);
+    final yesterday = today.subtract(const Duration(days: 1));
+
+    test('ignores today and requires three complete days', () {
+      expect(
+        averageCompletedDayActiveCalories(
+          samples: [sample(today, 52)],
+          today: today,
+        ),
+        0,
+      );
+      expect(
+        averageCompletedDayActiveCalories(
+          samples: [
+            sample(today, 52),
+            sample(yesterday, 300),
+            sample(today.subtract(const Duration(days: 2)), 200),
+          ],
+          today: today,
+        ),
+        0,
+      );
+    });
+
+    test('averages complete days and ignores stale samples', () {
+      final average = averageCompletedDayActiveCalories(
+        samples: [
+          sample(today, 52),
+          sample(yesterday, 300),
+          sample(today.subtract(const Duration(days: 2)), 200),
+          sample(today.subtract(const Duration(days: 3)), 400),
+          sample(today.subtract(const Duration(days: 8)), 900),
+        ],
+        today: today,
+      );
+      expect(average, closeTo(300, 0.01));
     });
   });
 }
