@@ -78,6 +78,27 @@ void main() {
         1700,
       );
     });
+
+    test('never goes below BMR when a BMR is provided', () {
+      expect(
+        NutritionMath.safeCalorieTarget(
+          tdee: 2400,
+          deficit: 600,
+          sex: 'male',
+          bmr: 2049,
+        ),
+        2049,
+      );
+      expect(
+        NutritionMath.safeCalorieTarget(
+          tdee: 2400,
+          deficit: 600,
+          sex: 'male',
+          bmr: 1500,
+        ),
+        1800,
+      );
+    });
   });
 
   group('DailyEnergyBudget', () {
@@ -106,9 +127,10 @@ void main() {
         sex: 'male',
       );
 
-      expect(budget.calorieBudget, 1700);
-      expect(budget.remainingCalories, 700);
+      expect(budget.calorieBudget, 1800);
+      expect(budget.remainingCalories, 800);
       expect(budget.actualDeficit, 1200);
+      expect(budget.floorApplied, isTrue);
     });
 
     test('intake over the planned budget reports the overshoot', () {
@@ -120,13 +142,13 @@ void main() {
         sex: 'male',
       );
 
-      expect(budget.calorieBudget, 1700);
-      expect(budget.remainingCalories, -300);
+      expect(budget.calorieBudget, 1800);
+      expect(budget.remainingCalories, -200);
       expect(budget.isOver, isTrue);
-      expect(budget.overCalories, 300);
+      expect(budget.overCalories, 200);
     });
 
-    test('zero activity still applies the plan, subject to the floor', () {
+    test('zero activity still applies the plan, subject to the BMR floor', () {
       const budget = DailyEnergyBudget(
         bmr: 2049,
         activeCalories: 0,
@@ -136,8 +158,9 @@ void main() {
       );
 
       expect(budget.burn, 2049);
-      expect(budget.calorieBudget, 1549);
-      expect(budget.remainingCalories, 93);
+      expect(budget.calorieBudget, 2049);
+      expect(budget.remainingCalories, 593);
+      expect(budget.floorApplied, isTrue);
 
       const belowFloor = DailyEnergyBudget(
         bmr: 1000,
@@ -170,11 +193,34 @@ void main() {
       );
     });
 
-    test('clamps carbs and fat when protein alone nearly fills calories', () {
+    test('rebalances fat and protein to keep a carb floor at low calories', () {
+      final macros = NutritionMath.macrosFor(calories: 1500, weightKg: 110);
+      expect(macros.proteinG, closeTo(132, 0.01));
+      expect(macros.fatG, closeTo(66, 0.01));
+      expect(macros.carbsG, closeTo(94.5, 0.01));
+      expect(macros.carbsG, greaterThanOrEqualTo(80));
+      expect(
+        macros.proteinG * 4 + macros.fatG * 9 + macros.carbsG * 4,
+        closeTo(1500, 0.01),
+      );
+    });
+
+    test('keeps the traditional split when carbs have room', () {
+      final macros = NutritionMath.macrosFor(calories: 1949, weightKg: 110);
+      expect(macros.proteinG, closeTo(176, 0.01));
+      expect(macros.fatG, closeTo(88, 0.01));
+      expect(macros.carbsG, closeTo(113.25, 0.01));
+    });
+
+    test('never returns negative macros for impossible targets', () {
       final macros = NutritionMath.macrosFor(calories: 500, weightKg: 75);
-      expect(macros.proteinG, closeTo(120, 0.01));
-      expect(macros.carbsG, 0);
-      expect(macros.fatG, closeTo(20 / 9, 0.01));
+      expect(macros.proteinG, greaterThanOrEqualTo(0));
+      expect(macros.fatG, greaterThanOrEqualTo(0));
+      expect(macros.carbsG, greaterThanOrEqualTo(0));
+      expect(
+        macros.proteinG * 4 + macros.fatG * 9 + macros.carbsG * 4,
+        closeTo(500, 0.01),
+      );
     });
   });
 

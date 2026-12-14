@@ -147,7 +147,8 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
     final service = ref.read(healthServiceProvider);
     final needsAuthorization =
         real.access == HealthAccessState.unauthorized ||
-        real.access == HealthAccessState.needsInstallOrUpdate;
+        real.access == HealthAccessState.needsInstallOrUpdate ||
+        (real.authorized && !real.basalGranted);
     setState(() => _busy = true);
     try {
       // Tapping 去授权 is the only place that may request permissions; 同步 and
@@ -231,7 +232,7 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
         return '去授权';
       case HealthAccessState.authorized:
       case HealthAccessState.authorizedNoData:
-        return '同步';
+        return real.basalGranted ? '同步' : '补全授权';
       case HealthAccessState.failed:
         return '重试';
       case HealthAccessState.demo:
@@ -299,6 +300,11 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
           Text('如何接入手表数据', style: t.text.section),
           SizedBox(height: t.space.md),
           const _HelpPoint(text: '手表或手环能把步数和活动热量写入 Health Connect 时，轻卡就能读取。'),
+          SizedBox(height: t.space.md),
+          const _HelpPoint(
+            text:
+                '体脂秤或健康 App 把基础代谢写入 Health Connect 后，轻卡会优先用它计算每日目标；没有时使用公式估算。',
+          ),
           SizedBox(height: t.space.md),
           const _HelpPoint(
             text: '在手机安装或打开 Health Connect，并在手表 App 里开启与 Health Connect 的同步。',
@@ -694,6 +700,7 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
     final actionLabel = _actionLabel(realHealth);
     final placeholder =
         !summary.isDemo && !summary.authorized && !summary.hasData;
+    final showBasal = !summary.isDemo && realHealth?.hasBasalCalories == true;
     VoidCallback? onAction;
     if (realHealth != null && !_busy) {
       final real = realHealth;
@@ -770,8 +777,30 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
                 alignment: CrossAxisAlignment.start,
               ),
             ),
+            Expanded(
+              child: StatColumn(
+                label: '基础代谢',
+                value: showBasal
+                    ? _formatSteps(realHealth!.basalCalories!.round())
+                    : '—',
+                unit: showBasal ? 'kcal' : null,
+                color: showBasal ? t.featureHealth : t.textSecondary,
+                alignment: CrossAxisAlignment.start,
+              ),
+            ),
           ],
         ),
+        if (!summary.isDemo && realHealth != null && realHealth.authorized) ...[
+          SizedBox(height: t.space.sm),
+          Text(
+            realHealth.hasBasalCalories
+                ? '基础代谢来自 Health Connect，用于计算每日目标。'
+                : realHealth.basalGranted
+                ? 'Health Connect 暂未写入基础代谢，目标将使用公式估算。'
+                : '未授权基础代谢，目标将使用公式估算；可点「补全授权」。',
+            style: t.text.caption,
+          ),
+        ],
         SizedBox(height: t.space.md),
         Container(height: t.space.hairline, color: t.divider),
         SizedBox(height: t.space.md),

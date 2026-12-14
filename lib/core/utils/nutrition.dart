@@ -46,7 +46,13 @@ class DailyEnergyBudget {
     tdee: burn,
     deficit: plannedDeficit,
     sex: sex,
+    bmr: bmr,
   );
+
+  /// True when the BMR/sex floor raised the budget above expenditure minus
+  /// the planned deficit.
+  bool get floorApplied =>
+      plannedDeficit > 0 && calorieBudget > burn - plannedDeficit;
 
   /// Positive means the user can still eat this much; negative means over.
   double get remainingCalories => calorieBudget - intake;
@@ -94,29 +100,38 @@ class NutritionMath {
     required double tdee,
     required double deficit,
     required String sex,
+    double? bmr,
   }) {
-    return calorieBudget(tdee: tdee, deficit: deficit, sex: sex).round();
+    return calorieBudget(
+      tdee: tdee,
+      deficit: deficit,
+      sex: sex,
+      bmr: bmr,
+    ).round();
   }
 
   /// Absolute daily intake floor used by the plan and by AI advice.
   static double calorieFloor(String sex) => sex == 'male' ? 1500.0 : 1200.0;
 
-  /// Daily intake budget = expenditure - planned deficit.
+  /// Daily intake budget = expenditure - planned deficit, never below BMR or
+  /// the sex-specific absolute floor.
   ///
   /// A zero/absent deficit returns expenditure unchanged, which keeps the old
   /// "burn - intake" behavior. With a positive deficit the result is capped at
-  /// the sex-specific absolute floor; it may sit below BMR on a zero-activity
-  /// day, because the user's plan explicitly asks for a deficit and the app
-  /// shows the planned number instead of silently hiding it.
+  /// [safeMinIntake] so the plan never asks the user to eat below BMR.
   static double calorieBudget({
     required double tdee,
     required double deficit,
     required String sex,
+    double? bmr,
   }) {
     final planned = deficit.isFinite && deficit > 0 ? deficit : 0.0;
     final target = tdee - planned;
     if (planned == 0) return target;
-    return math.max(calorieFloor(sex), target);
+    final floor = bmr != null && bmr.isFinite && bmr > 0
+        ? safeMinIntake(bmr: bmr, sex: sex)
+        : calorieFloor(sex);
+    return math.max(floor, target);
   }
 
   /// Stricter floor for generated advice: never suggest eating below BMR or
@@ -124,16 +139,45 @@ class NutritionMath {
   static double safeMinIntake({required double bmr, required String sex}) =>
       math.max(bmr, calorieFloor(sex));
 
+  /// Target grams of carbs kept free when calories are tight.
+  ///
+  /// Protein and fat targets scale with body weight, so at a low calorie
+  /// target they can consume the whole budget and leave one or two grams of
+  /// carbs. When that happens, fat is reduced first (to 0.6 g/kg), then
+  /// protein (to 1.2 g/kg), so the plan keeps a usable carb floor instead of
+  /// producing a mathematically valid but nonsensical split.
+  static const minCarbsG = 100.0;
+
   static MacroTargets macrosFor({
     required int calories,
     required double weightKg,
   }) {
-    final protein = 1.6 * weightKg;
-    var fat = 0.8 * weightKg;
-    var carbs = (calories - protein * 4 - fat * 9) / 4;
+    final safeWeight = weightKg.isFinite && weightKg > 0 ? weightKg : 0.0;
+    final safeCalories = calories.toDouble();
+    var protein = 1.6 * safeWeight;
+    var fat = 0.8 * safeWeight;
+
+    final carbFloor = math.min(minCarbsG, math.max(0.0, safeCalories / 4));
+    var excess = protein * 4 + fat * 9 + carbFloor * 4 - safeCalories;
+    if (excess > 0) {
+      final fatFloor = 0.6 * safeWeight;
+      final fatCut = math.min(excess, math.max(0.0, (fat - fatFloor) * 9));
+      fat -= fatCut / 9;
+      excess -= fatCut;
+    }
+    if (excess > 0) {
+      final proteinFloor = 1.2 * safeWeight;
+      final proteinCut = math.min(
+        excess,
+        math.max(0.0, (protein - proteinFloor) * 4),
+      );
+      protein -= proteinCut / 4;
+    }
+
+    var carbs = (safeCalories - protein * 4 - fat * 9) / 4;
     if (carbs < 0) {
       carbs = 0;
-      fat = math.max(0, (calories - protein * 4) / 9);
+      fat = math.max(0, (safeCalories - protein * 4) / 9);
     }
     return MacroTargets(
       calories: calories,

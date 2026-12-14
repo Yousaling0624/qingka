@@ -95,7 +95,7 @@ void main() {
     await _pumpScreen(tester, demo: false, today: empty, status: empty);
 
     expect(find.text('未授权'), findsOneWidget);
-    expect(find.text('—', findRichText: true), findsNWidgets(2));
+    expect(find.text('—', findRichText: true), findsNWidgets(3));
     expect(find.text('去授权'), findsOneWidget);
     expect(find.textContaining('授权后可读取步数与活动热量'), findsOneWidget);
     expect(find.text('同步'), findsNothing);
@@ -133,12 +133,16 @@ void main() {
       source: 'Health Connect',
       updatedAt: DateTime(2026, 1, 15, 18, 30),
       access: HealthAccessState.authorized,
+      basalGranted: true,
+      basalCalories: 2504,
     );
     await _pumpScreen(tester, demo: false, today: connected, status: connected);
 
     expect(find.text('已连接'), findsOneWidget);
     expect(find.text('420 kcal', findRichText: true), findsOneWidget);
     expect(find.text('8,123 步', findRichText: true), findsOneWidget);
+    expect(find.text('2,504 kcal', findRichText: true), findsOneWidget);
+    expect(find.textContaining('基础代谢来自 Health Connect'), findsOneWidget);
     expect(find.text('同步'), findsOneWidget);
     expect(find.text('更新于 1月15日 18:30'), findsOneWidget);
     expect(find.textContaining('当前显示演示数据'), findsNothing);
@@ -152,6 +156,7 @@ void main() {
       steps: 0,
       source: 'Health Connect',
       access: HealthAccessState.authorizedNoData,
+      basalGranted: true,
     );
     await _pumpScreen(tester, demo: false, today: noData, status: noData);
 
@@ -159,6 +164,7 @@ void main() {
     expect(find.text('已连接 Health Connect，今天还没有步数或活动热量数据。'), findsOneWidget);
     expect(find.text('0 kcal', findRichText: true), findsOneWidget);
     expect(find.text('0 步', findRichText: true), findsOneWidget);
+    expect(find.textContaining('暂未写入基础代谢'), findsOneWidget);
     expect(find.text('同步'), findsOneWidget);
   });
 
