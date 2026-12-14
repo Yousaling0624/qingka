@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qingka/core/db/app_database.dart';
+import 'package:qingka/core/models/models.dart';
 import 'package:qingka/core/providers.dart';
 import 'package:qingka/core/theme/app_theme.dart';
 import 'package:qingka/core/utils/dates.dart';
@@ -122,6 +123,66 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(tester.getSize(find.byType(PageView)).height, greaterThan(78));
+  });
+
+  testWidgets('past day target keeps that day stored activity', (tester) async {
+    _useTallViewport(tester);
+    final today = startOfDay(DateTime.now());
+    final yesterday = DateTime(today.year, today.month, today.day - 1);
+    final profile = makeProfile();
+    final bmr = NutritionMath.bmr(
+      sex: profile.sex,
+      weightKg: profile.weightKg,
+      heightCm: profile.heightCm,
+      age: NutritionMath.ageFromBirthYear(profile.birthYear),
+    );
+    final expectedTarget = formatNutrient(bmr + 1050 - 550);
+    final sample = HealthSample(
+      day: yesterday,
+      activeCalories: 1050,
+      totalCalories: 1050,
+      steps: 0,
+      source: 'health_connect',
+      updatedAt: yesterday,
+    );
+
+    await tester.pumpWidget(
+      _app(
+        overrides: [
+          selectedDayProvider.overrideWith(
+            () => _FixedSelectedDayNotifier(yesterday),
+          ),
+          profileProvider.overrideWith((ref) => Stream.value(profile)),
+          todayEntriesProvider.overrideWith(
+            (ref) => Stream.value([
+              makeMealEntry(calories: 2048.5, eatenAt: yesterday),
+            ]),
+          ),
+          previousDayEntriesProvider.overrideWith(
+            (ref) => Stream.value(const <MealEntry>[]),
+          ),
+          todayHealthProvider.overrideWith(
+            (ref) async => const HealthSummary(
+              activeCalories: 0,
+              steps: 0,
+              source: 'Health Connect',
+            ),
+          ),
+          sevenDayAverageProvider.overrideWith((ref) async => 300),
+          plannedDeficitProvider.overrideWithValue(550),
+          selectedDayHealthSampleProvider.overrideWith(
+            (ref) => Stream.value(sample),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Yesterday's 1050 active kcal stays in its target, so 2048.5 kcal is
+    // still within budget instead of being compared with today's 1815.
+    expect(find.text(expectedTarget), findsOneWidget);
+    expect(find.text('剩余'), findsOneWidget);
+    expect(find.text('超出'), findsNothing);
   });
 
   testWidgets('log summary shows 暂无 when no budget is available', (

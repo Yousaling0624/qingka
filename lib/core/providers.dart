@@ -268,23 +268,76 @@ final dayTotalsProvider = Provider<DayTotals>((ref) {
   return DayTotals.fromEntries(entries);
 });
 
-/// The single source of truth for "还可吃" and the day's calorie budget.
+/// Stored health sample for the day selected on the log tab.
 ///
-/// Uses the same today-health value and activity fallback as the home card, so
-/// the home number and the trends summary describe the same day.
+/// Past days must use the activity recorded on that day; reading today's live
+/// summary would replace every historical target with today's budget.
+final selectedDayHealthSampleProvider = StreamProvider<HealthSample?>((ref) {
+  final db = ref.watch(databaseProvider);
+  final day = ref.watch(selectedDayProvider);
+  return db.watchHealthSample(day);
+});
+
+/// The single source of truth for "还可吃" and the selected day's calorie
+/// budget.
+///
+/// Today uses the live health summary and activity fallback shown on the home
+/// card. Past days use the health sample stored for that calendar day (with
+/// the same fallback and profile BMR as the trends summary), so browsing
+/// history never substitutes today's activity for the selected day's.
 final dailyEnergyBudgetProvider = Provider<DailyEnergyBudget?>((ref) {
   final profile = ref.watch(profileProvider).value;
   if (profile == null) return null;
-  final health = ref.watch(todayHealthProvider).value;
+  final selectedDay = ref.watch(selectedDayProvider);
+  final today = startOfDay(DateTime.now());
   final average = ref.watch(sevenDayAverageProvider).value ?? 0;
-  return _dailyEnergyBudget(
+  final plannedDeficit = ref.watch(plannedDeficitProvider);
+  final intake = ref.watch(dayTotalsProvider).calories;
+  if (isSameDay(selectedDay, today)) {
+    final health = ref.watch(todayHealthProvider).value;
+    return _dailyEnergyBudget(
+      profile: profile,
+      health: health,
+      sevenDayAverage: average,
+      plannedDeficit: plannedDeficit,
+      intake: intake,
+    );
+  }
+  final sample = ref.watch(selectedDayHealthSampleProvider).value;
+  return _historicalEnergyBudget(
     profile: profile,
-    health: health,
+    sample: sample,
     sevenDayAverage: average,
-    plannedDeficit: ref.watch(plannedDeficitProvider),
-    intake: ref.watch(dayTotalsProvider).calories,
+    plannedDeficit: plannedDeficit,
+    intake: intake,
   );
 });
+
+double _formulaBmr(Profile profile) => NutritionMath.bmr(
+  sex: profile.sex,
+  weightKg: profile.weightKg,
+  heightCm: profile.heightCm,
+  age: NutritionMath.ageFromBirthYear(profile.birthYear),
+);
+
+DailyEnergyBudget _historicalEnergyBudget({
+  required Profile profile,
+  required HealthSample? sample,
+  required double sevenDayAverage,
+  required double plannedDeficit,
+  required double intake,
+}) {
+  final fallbackActive = sevenDayAverage > 0
+      ? sevenDayAverage
+      : NutritionMath.estimatedActiveCalories(profile.activityLevel);
+  return DailyEnergyBudget(
+    bmr: _formulaBmr(profile),
+    activeCalories: sample?.activeCalories ?? fallbackActive,
+    plannedDeficit: plannedDeficit,
+    intake: intake,
+    sex: profile.sex,
+  );
+}
 
 DailyEnergyBudget _dailyEnergyBudget({
   required Profile profile,
@@ -296,17 +349,11 @@ DailyEnergyBudget _dailyEnergyBudget({
   final fallbackActive = sevenDayAverage > 0
       ? sevenDayAverage
       : NutritionMath.estimatedActiveCalories(profile.activityLevel);
-  final formulaBmr = NutritionMath.bmr(
-    sex: profile.sex,
-    weightKg: profile.weightKg,
-    heightCm: profile.heightCm,
-    age: NutritionMath.ageFromBirthYear(profile.birthYear),
-  );
   // Health Connect's BMR record (when the user has granted it) is the best
   // available measurement; fall back to Mifflin-St Jeor otherwise.
   final bmr = health?.hasBasalCalories == true
       ? health!.basalCalories!
-      : formulaBmr;
+      : _formulaBmr(profile);
   return DailyEnergyBudget(
     bmr: bmr,
     activeCalories: health?.activeCalories ?? fallbackActive,

@@ -43,7 +43,7 @@ class LogScreen extends ConsumerWidget {
       selectedDay.day - 1,
     );
     final totals = ref.watch(dayTotalsProvider);
-    // Use the same budget as the home card (expenditure - planned deficit)
+    // Budget for the selected day (that day's expenditure - planned deficit)
     // instead of the stored Targets row, which is only a stale snapshot.
     final budget = ref.watch(dailyEnergyBudgetProvider);
     final isToday = isSameDay(selectedDay, DateTime.now());
