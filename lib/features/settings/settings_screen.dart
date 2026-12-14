@@ -143,8 +143,8 @@ class SettingsScreen extends ConsumerWidget {
             SettingsTile(
               icon: Icons.blur_on_rounded,
               iconColor: t.accentStrong,
-              title: '关闭底栏模糊',
-              subtitle: '底栏改为不透明，提升低端机流畅度',
+              title: '关闭背景模糊',
+              subtitle: '顶部和底栏改用纯色渐变，提升低端机流畅度',
               trailing: Switch(
                 value: reduce,
                 onChanged: (value) async {
