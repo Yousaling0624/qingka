@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/db/app_database.dart';
 import '../../core/models/models.dart';
+import '../../core/models/period_report.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_tokens.dart';
@@ -22,6 +23,7 @@ import '../../core/widgets/common.dart';
 import '../../core/widgets/weight_dialog.dart';
 
 part 'widgets/deficit_trend_card.dart';
+part 'widgets/period_report_card.dart';
 part 'widgets/trends_widgets.dart';
 part 'widgets/weight_trend_card.dart';
 
@@ -35,6 +37,7 @@ class TrendsScreen extends ConsumerStatefulWidget {
 class _TrendsScreenState extends ConsumerState<TrendsScreen> {
   static const _ranges = [7, 14, 30];
   int _range = 14;
+  ReportPeriod _reportPeriod = ReportPeriod.week;
 
   @override
   Widget build(BuildContext context) {
@@ -85,6 +88,11 @@ class _TrendsScreenState extends ConsumerState<TrendsScreen> {
           selected: _range,
           labelOf: (range) => '$range 天',
           onChanged: (range) => setState(() => _range = range),
+        ),
+        SizedBox(height: t.space.gap),
+        _PeriodReportCard(
+          period: _reportPeriod,
+          onPeriodChanged: (period) => setState(() => _reportPeriod = period),
         ),
         SizedBox(height: t.space.gap),
         _WeightTrendCard(

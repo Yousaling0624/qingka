@@ -6,6 +6,7 @@ import '../../core/db/app_database.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/dates.dart';
+import '../../core/utils/food_source.dart';
 import '../../core/widgets/app_detail_scaffold.dart';
 import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
@@ -77,7 +78,8 @@ class CustomFoodListScreen extends ConsumerWidget {
                       subtitle:
                           '${food.category} · '
                           '${formatNutrient(food.caloriesPer100g)} kcal/100g · '
-                          '默认 ${food.portionLabel}',
+                          '默认 ${food.portionLabel} · '
+                          '${foodSourceInfo(food.source).shortLabel}',
                       onTap: () => context.push('/food/new', extra: food),
                       trailing: IconButton(
                         tooltip: '删除 ${food.name}',

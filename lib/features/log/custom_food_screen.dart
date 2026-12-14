@@ -9,6 +9,7 @@ import '../../core/models/food_units.dart';
 import '../../core/providers.dart';
 import '../../core/services/ai_service.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../core/utils/food_source.dart';
 import '../../core/utils/number_format.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_detail_scaffold.dart';
@@ -156,9 +157,12 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
         }
         _estimating = false;
       });
+      final sourceLabel = foodSourceInfo(result.source).label;
       showAppSnack(
         context,
-        result.fromLibrary ? '已从本地食物库填入，可继续微调' : '已填入 AI 估算值，可继续微调',
+        result.fromLibrary
+            ? '已从本地食物库填入（$sourceLabel），可继续微调'
+            : '已填入 AI 估算值，可继续微调',
       );
     } on AiException catch (e) {
       if (!mounted) return;
@@ -351,7 +355,13 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
           ),
         ),
         SizedBox(height: t.space.gap),
-        const AppSectionTitle(title: '每 100g 营养'),
+        AppSectionTitle(
+          title: '每 100g 营养',
+          subtitle: widget.existing != null
+              ? '营养来源：${foodSourceInfo(widget.existing!.source).label} · '
+                    '${foodSourceInfo(widget.existing!.source).description}'
+              : '保存后营养来源记为「自定义」',
+        ),
         AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
