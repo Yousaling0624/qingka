@@ -117,6 +117,33 @@ HealthSummary selectHealthSummary({
   return notification;
 }
 
+/// Average active calories over the seven complete days before [today].
+///
+/// Today's sample is a partial-day cumulative value, so including it would
+/// make a morning reading (for example 52 kcal after 900 steps) look like a
+/// full-day activity level and collapse TDEE onto BMR in the target plan.
+/// Returns 0 until at least three complete days are available; callers fall
+/// back to the profile activity level instead of trusting a single partial
+/// sync.
+double averageCompletedDayActiveCalories({
+  required Iterable<HealthSample> samples,
+  required DateTime today,
+}) {
+  final todayStart = startOfDay(today);
+  final windowStart = todayStart.subtract(const Duration(days: 7));
+  final values = samples
+      .where(
+        (sample) =>
+            !sample.day.isBefore(windowStart) &&
+            sample.day.isBefore(todayStart) &&
+            sample.activeCalories > 0,
+      )
+      .map((sample) => sample.activeCalories)
+      .toList();
+  if (values.length < 3) return 0;
+  return NutritionMath.average(values);
+}
+
 class HealthService {
   HealthService(
     this.db, {
@@ -482,14 +509,10 @@ class HealthService {
   }
 
   Future<double> sevenDayAverageActiveCalories() async {
-    final end = startOfDay(DateTime.now()).add(const Duration(days: 1));
-    final start = end.subtract(const Duration(days: 7));
-    final samples = await db.getHealthSamplesBetween(start, end);
-    final values = samples
-        .where((s) => s.activeCalories > 0)
-        .map((s) => s.activeCalories)
-        .toList();
-    return NutritionMath.average(values);
+    final today = startOfDay(DateTime.now());
+    final start = today.subtract(const Duration(days: 7));
+    final samples = await db.getHealthSamplesBetween(start, today);
+    return averageCompletedDayActiveCalories(samples: samples, today: today);
   }
 
   HealthSummary _demoSummary() {

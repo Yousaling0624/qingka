@@ -683,16 +683,11 @@ final daySummariesProvider = FutureProvider<List<DaySummary>>((ref) async {
       ? todayHealth!.basalCalories!
       : formulaBmr;
 
-  var activeSum = 0.0;
-  var activeCount = 0;
-  for (final sample in samples) {
-    if (sample.activeCalories > 0) {
-      activeSum += sample.activeCalories;
-      activeCount++;
-    }
-  }
-  final fallbackActive = activeCount > 0
-      ? activeSum / activeCount
+  // Past days without a stored sample use the same complete-day average as
+  // the plan. Averaging every stored row here would include today's partial
+  // sample and understate historical expenditure.
+  final fallbackActive = sevenDayAverage > 0
+      ? sevenDayAverage
       : NutritionMath.estimatedActiveCalories(profile.activityLevel);
   final todayActive =
       todayHealth?.activeCalories ??
