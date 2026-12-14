@@ -310,7 +310,8 @@ class AiTargetContext {
       '每周目标对应缺口：${weeklyDeficit.round()} kcal/天',
       '可执行缺口上限：${maxFeasibleDeficit.round()} kcal/天'
           '（目标摄入不得低于最低摄入）',
-      '当前计划缺口：${currentDeficit.round()} kcal/天',
+      '当前计划缺口：${currentDeficit.round()} kcal/天'
+          '（仅作参考，请按每周目标和可执行上限重新决定）',
       '最低摄入：${minIntake.round()} kcal/天（不得低于此值）',
       if (targetIsUsable)
         '当前目标：${target.calories} kcal，'
