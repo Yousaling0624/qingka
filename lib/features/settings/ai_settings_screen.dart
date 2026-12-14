@@ -171,6 +171,9 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
       await db.setSetting(SettingsKeys.aiCopyAttemptSignature, '');
       await db.setSetting(SettingsKeys.aiCopyGreeting, '');
       await db.setSetting(SettingsKeys.aiCopyTip, '');
+      await db.setSetting(SettingsKeys.aiTargetsSignature, '');
+      await db.setSetting(SettingsKeys.aiTargetsCache, '');
+      await db.setSetting(SettingsKeys.aiTargetsUpdatedAt, '');
       ref.invalidate(aiConfigProvider);
       ref.invalidate(dailyCopyProvider);
       ref.invalidate(recommendationsProvider);

@@ -72,6 +72,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       tdee: tdee,
       deficit: deficit,
       sex: _sex,
+      bmr: bmr,
     );
     return NutritionPreview(
       bmr: bmr,

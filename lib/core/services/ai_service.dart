@@ -328,7 +328,7 @@ class AiService {
     required String fallbackName,
     required double fallbackGrams,
   }) {
-    final json = _decodeJsonObject(content);
+    final json = decodeJsonObject(content);
     if (json == null) {
       throw AiException('无法解析营养估算结果，请稍后重试');
     }
@@ -556,7 +556,7 @@ class AiService {
   }
 
   AiFoodResult _parseContent(String content) {
-    final json = _decodeJsonObject(content);
+    final json = decodeJsonObject(content);
     if (json == null) {
       throw AiException('模型没有返回可解析的 JSON');
     }
@@ -655,7 +655,7 @@ class AiService {
     return [left, top, width, height];
   }
 
-  static Map<String, dynamic>? _decodeJsonObject(String content) {
+  static Map<String, dynamic>? decodeJsonObject(String content) {
     var text = content.trim();
     if (text.startsWith('```')) {
       text = text.replaceFirst(RegExp(r'^```[a-zA-Z]*\s*'), '');

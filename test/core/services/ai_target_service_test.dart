@@ -1,0 +1,364 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:qingka/core/db/app_database.dart';
+import 'package:qingka/core/models/models.dart';
+import 'package:qingka/core/services/ai_service.dart';
+import 'package:qingka/core/services/ai_target_service.dart';
+
+const _validResponse =
+    '{"calories":2504,"protein_g":176,"fat_g":88,"carbs_g":252,'
+    '"sodium_mg":2000,"deficit_kcal":450,'
+    '"reason":"按 Health Connect 基础代谢和近 14 天记录保持稳定"}';
+
+const _config = AiConfig(
+  baseUrl: 'https://api.deepseek.com/v1',
+  model: 'deepseek-chat',
+  apiKey: 'test',
+  enabled: true,
+);
+
+class _FakeAiService extends AiService {
+  _FakeAiService({this.response, this.error});
+
+  final String? response;
+  final Object? error;
+  int calls = 0;
+
+  @override
+  Future<String> chatCompletion({
+    required AiConfig config,
+    required List<Map<String, dynamic>> messages,
+    double temperature = 0.2,
+    int maxTokens = 700,
+    bool jsonMode = false,
+    bool visionRequest = false,
+    Duration timeout = const Duration(seconds: 60),
+  }) async {
+    calls++;
+    if (error != null) throw error!;
+    return response!;
+  }
+}
+
+class _MemoryCache implements TargetCache {
+  final Map<String, String> values = {};
+
+  @override
+  Future<String?> read(String key) async => values[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    values[key] = value;
+  }
+}
+
+Profile _profile({double weight = 110}) => Profile(
+  id: 1,
+  sex: 'male',
+  birthYear: DateTime.now().year - 30,
+  heightCm: 175,
+  weightKg: weight,
+  goalWeightKg: 90,
+  activityLevel: 'moderate',
+  weeklyRateKg: -0.5,
+  onboardingDone: true,
+  createdAt: DateTime(2026, 1, 1),
+  updatedAt: DateTime(2026, 1, 1),
+);
+
+Target _target() => Target(
+  id: 1,
+  calories: 2504,
+  proteinG: 176,
+  fatG: 88,
+  carbsG: 252,
+  sodiumMg: 2000,
+  manual: false,
+  effectiveFrom: DateTime(2026, 1, 1),
+  updatedAt: DateTime(2026, 1, 1),
+);
+
+Target _pathologicalTarget() => Target(
+  id: 2,
+  calories: 1500,
+  proteinG: 176,
+  fatG: 88,
+  carbsG: 1,
+  sodiumMg: 2000,
+  manual: false,
+  effectiveFrom: DateTime(2026, 1, 1),
+  updatedAt: DateTime(2026, 1, 1),
+);
+
+const _health = HealthSummary(
+  activeCalories: 450,
+  steps: 8000,
+  source: 'Health Connect',
+  access: HealthAccessState.authorized,
+  basalGranted: true,
+  basalCalories: 2504,
+);
+
+List<DaySummary> _history(DateTime now) => [
+  DaySummary(
+    day: now.subtract(const Duration(days: 1)),
+    intake: 1900,
+    burn: 2950,
+    deficit: 1050,
+    activeCalories: 450,
+    proteinG: 150,
+    fatG: 70,
+    carbsG: 200,
+    entryCount: 4,
+  ),
+];
+
+List<WeightLog> _weights(DateTime now) => [
+  WeightLog(
+    id: 'w1',
+    weightKg: 110.2,
+    loggedAt: now.subtract(const Duration(days: 7)),
+    note: '',
+    createdAt: now,
+  ),
+  WeightLog(
+    id: 'w2',
+    weightKg: 109.8,
+    loggedAt: now.subtract(const Duration(days: 1)),
+    note: '',
+    createdAt: now,
+  ),
+];
+
+Future<TargetPlan> _plan(
+  TargetPlanService service, {
+  DateTime? now,
+  bool forceAi = false,
+  AiConfig config = _config,
+  Profile? profile,
+}) {
+  final at = now ?? DateTime(2026, 12, 14, 10);
+  return service.plan(
+    profile: profile ?? _profile(),
+    health: _health,
+    sevenDayActiveCalories: 450,
+    history: _history(at),
+    weights: _weights(at),
+    currentTarget: _target(),
+    currentDeficit: 550,
+    config: config,
+    forceAi: forceAi,
+    now: at,
+  );
+}
+
+void main() {
+  group('AiTargetSuggestion.parse', () {
+    test('accepts a consistent plan and fenced JSON', () {
+      final parsed = AiTargetSuggestion.parse(
+        '```json\n$_validResponse\n```',
+        sex: 'male',
+        weightKg: 110,
+        bmr: 2504,
+      );
+      expect(parsed.calories, 2504);
+      expect(parsed.proteinG, 176);
+      expect(parsed.fatG, 88);
+      expect(parsed.carbsG, 252);
+      expect(parsed.sodiumMg, 2000);
+      expect(parsed.deficit, 450);
+      expect(parsed.reason, contains('Health Connect'));
+    });
+
+    test('rejects calories below the measured BMR', () {
+      expect(
+        () => AiTargetSuggestion.parse(
+          '{"calories":2404,"protein_g":176,"fat_g":88,"carbs_g":227,'
+          '"sodium_mg":2000,"deficit_kcal":550,"reason":"x"}',
+          sex: 'male',
+          weightKg: 110,
+          bmr: 2504,
+        ),
+        throwsA(isA<AiException>()),
+      );
+    });
+
+    test('rejects the one-gram-carb split', () {
+      expect(
+        () => AiTargetSuggestion.parse(
+          '{"calories":1500,"protein_g":176,"fat_g":88,"carbs_g":1,'
+          '"sodium_mg":2000,"deficit_kcal":550,"reason":"x"}',
+          sex: 'male',
+          weightKg: 110,
+        ),
+        throwsA(isA<AiException>()),
+      );
+    });
+
+    test('rejects calories below the sex floor', () {
+      expect(
+        () => AiTargetSuggestion.parse(
+          '{"calories":1200,"protein_g":90,"fat_g":40,"carbs_g":120,'
+          '"sodium_mg":2000,"deficit_kcal":550,"reason":"x"}',
+          sex: 'male',
+          weightKg: 110,
+        ),
+        throwsA(isA<AiException>()),
+      );
+    });
+
+    test('rejects macros that do not add up to calories', () {
+      expect(
+        () => AiTargetSuggestion.parse(
+          '{"calories":2400,"protein_g":100,"fat_g":50,"carbs_g":100,'
+          '"sodium_mg":2000,"deficit_kcal":550,"reason":"x"}',
+          sex: 'male',
+          weightKg: 110,
+        ),
+        throwsA(isA<AiException>()),
+      );
+    });
+
+    test('invalid cached JSON returns null', () {
+      expect(
+        AiTargetSuggestion.fromJson(
+          const {'calories': 1500, 'protein_g': 176, 'fat_g': 88, 'carbs_g': 1},
+          sex: 'male',
+          weightKg: 110,
+        ),
+        isNull,
+      );
+    });
+  });
+
+  group('AiTargetContext prompt', () {
+    test('includes measured BMR, current targets and recent history', () {
+      final now = DateTime(2026, 12, 14, 10);
+      final prompt = AiTargetContext(
+        profile: _profile(),
+        bmr: 2504,
+        bmrFromHealth: true,
+        activeCalories: 450,
+        currentTarget: _target(),
+        currentDeficit: 550,
+        history: _history(now),
+        weights: _weights(now),
+        now: now,
+      ).toPrompt();
+
+      expect(prompt, contains('Health Connect'));
+      expect(prompt, contains('2504'));
+      expect(prompt, contains('当前目标：2504'));
+      expect(prompt, contains('2026-12-13'));
+      expect(prompt, contains('体重变化'));
+    });
+
+    test('does not anchor the AI to a pathological current target', () {
+      final now = DateTime(2026, 12, 14, 10);
+      final prompt = AiTargetContext(
+        profile: _profile(),
+        bmr: 2504,
+        bmrFromHealth: true,
+        activeCalories: 450,
+        currentTarget: _pathologicalTarget(),
+        currentDeficit: 550,
+        history: _history(now),
+        weights: _weights(now),
+        now: now,
+      ).toPrompt();
+
+      expect(prompt, contains('当前目标数值异常'));
+      expect(prompt, isNot(contains('当前目标：1500')));
+    });
+  });
+
+  group('TargetPlanService', () {
+    test(
+      'uses AI, caches it for the day and supports a forced refresh',
+      () async {
+        final ai = _FakeAiService(response: _validResponse);
+        final service = TargetPlanService(cache: _MemoryCache(), ai: ai);
+
+        final first = await _plan(service);
+        expect(first.source, TargetPlanSource.ai);
+        expect(first.calories, 2504);
+        expect(first.deficit, 450);
+        expect(first.bmrFromHealth, isTrue);
+        expect(first.reason, contains('Health Connect'));
+        expect(ai.calls, 1);
+
+        final second = await _plan(service);
+        expect(second.source, TargetPlanSource.aiCache);
+        expect(second.calories, 2504);
+        expect(second.deficit, 450);
+        expect(ai.calls, 1);
+
+        final forced = await _plan(service, forceAi: true);
+        expect(forced.source, TargetPlanSource.ai);
+        expect(ai.calls, 2);
+      },
+    );
+
+    test('local fallback uses measured BMR and keeps carbs usable', () async {
+      final ai = _FakeAiService(response: _validResponse);
+      final service = TargetPlanService(cache: _MemoryCache(), ai: ai);
+
+      final plan = await _plan(service, config: _config.copyWith(apiKey: ''));
+
+      expect(plan.source, TargetPlanSource.local);
+      expect(ai.calls, 0);
+      expect(plan.bmr, 2504);
+      expect(plan.bmrFromHealth, isTrue);
+      expect(plan.calories, 2504);
+      expect(plan.deficit, 450);
+      expect(plan.proteinG, closeTo(176, 0.01));
+      expect(plan.fatG, closeTo(88, 0.01));
+      expect(plan.carbsG, closeTo(252, 0.01));
+      expect(plan.carbsG, greaterThanOrEqualTo(80));
+    });
+
+    test('AI failure falls back to local with a readable error', () async {
+      final ai = _FakeAiService(error: AiException('network down'));
+      final service = TargetPlanService(cache: _MemoryCache(), ai: ai);
+
+      final plan = await _plan(service);
+
+      expect(plan.source, TargetPlanSource.local);
+      expect(plan.error, contains('network down'));
+      expect(plan.carbsG, greaterThanOrEqualTo(80));
+    });
+
+    test('an unsafe AI split is rejected and falls back to local', () async {
+      final ai = _FakeAiService(
+        response:
+            '{"calories":2504,"protein_g":176,"fat_g":88,"carbs_g":1,'
+            '"sodium_mg":2000,"deficit_kcal":450,"reason":"x"}',
+      );
+      final service = TargetPlanService(cache: _MemoryCache(), ai: ai);
+
+      final plan = await _plan(service);
+
+      expect(plan.source, TargetPlanSource.local);
+      expect(plan.error, contains('碳水'));
+      expect(plan.carbsG, greaterThanOrEqualTo(80));
+    });
+
+    test('a new day or a changed profile misses the cache', () async {
+      final ai = _FakeAiService(response: _validResponse);
+      final service = TargetPlanService(cache: _MemoryCache(), ai: ai);
+
+      await _plan(service);
+      expect(ai.calls, 1);
+
+      final nextDay = await _plan(service, now: DateTime(2026, 12, 15, 10));
+      expect(nextDay.source, TargetPlanSource.ai);
+      expect(ai.calls, 2);
+
+      final changedProfile = await _plan(
+        service,
+        profile: _profile(weight: 109.9),
+      );
+      expect(changedProfile.source, TargetPlanSource.ai);
+      expect(ai.calls, 3);
+    });
+  });
+}

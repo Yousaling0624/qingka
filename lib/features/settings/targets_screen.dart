@@ -6,8 +6,8 @@ import 'package:go_router/go_router.dart';
 import '../../core/db/app_database.dart';
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
+import '../../core/services/ai_target_service.dart';
 import '../../core/theme/app_tokens.dart';
-import '../../core/utils/nutrition.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_detail_scaffold.dart';
 import '../../core/widgets/bento.dart';
@@ -29,6 +29,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
   late final TextEditingController _deficit;
   bool _saving = false;
   bool _calculating = false;
+  TargetPlan? _lastPlan;
 
   @override
   void initState() {
@@ -48,14 +49,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
       text: target?.sodiumMg.toString() ?? '2000',
     );
     final storedDeficit = ref.read(plannedDeficitProvider);
-    _deficit = TextEditingController(
-      text:
-          (storedDeficit > 0
-                  ? storedDeficit
-                  : NutritionMath.defaultPlannedDeficit)
-              .round()
-              .toString(),
-    );
+    _deficit = TextEditingController(text: storedDeficit.round().toString());
   }
 
   @override
@@ -69,51 +63,58 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
     super.dispose();
   }
 
-  Future<void> _autoCalculate() async {
+  Future<void> _autoCalculate({bool forceAi = false}) async {
     if (_calculating) return;
     setState(() => _calculating = true);
     try {
-      final profile = await ref.read(databaseProvider).getProfile();
+      final db = ref.read(databaseProvider);
+      final profile = await db.getProfile();
       if (profile == null) {
         if (!mounted) return;
         showAppSnack(context, '还没有个人资料', error: true);
         return;
       }
+      final health = await ref.read(todayHealthProvider.future);
       final active = await ref
           .read(healthServiceProvider)
           .sevenDayAverageActiveCalories();
-      final activeValue = active > 0
-          ? active
-          : NutritionMath.estimatedActiveCalories(profile.activityLevel);
-      final bmr = NutritionMath.bmr(
-        sex: profile.sex,
-        weightKg: profile.weightKg,
-        heightCm: profile.heightCm,
-        age: NutritionMath.ageFromBirthYear(profile.birthYear),
-      );
-      final tdee = bmr + activeValue;
-      final deficit = NutritionMath.dailyDeficitFromWeeklyRate(
-        profile.weeklyRateKg,
-      );
-      final calories = NutritionMath.safeCalorieTarget(
-        tdee: tdee,
-        deficit: deficit,
-        sex: profile.sex,
-      );
-      final macros = NutritionMath.macrosFor(
-        calories: calories,
-        weightKg: profile.weightKg,
-      );
-      setState(() {
-        _calories.text = calories.toString();
-        _protein.text = macros.proteinG.round().toString();
-        _fat.text = macros.fatG.round().toString();
-        _carbs.text = macros.carbsG.round().toString();
-        _sodium.text = macros.sodiumMg.toString();
-        _deficit.text = deficit.round().toString();
-      });
+      final history = await ref.read(daySummariesProvider.future);
+      final weights = await ref.read(weightLogsProvider.future);
+      final currentTarget = await ref.read(targetsProvider.future);
+      final config = await ref.read(aiConfigProvider.future);
+      final typedDeficit = double.tryParse(_deficit.text.trim());
+      final plan = await ref
+          .read(targetPlanServiceProvider)
+          .plan(
+            profile: profile,
+            health: health,
+            sevenDayActiveCalories: active,
+            history: history,
+            weights: weights,
+            currentTarget: currentTarget,
+            currentDeficit: typedDeficit ?? ref.read(plannedDeficitProvider),
+            config: config,
+            forceAi: forceAi,
+          );
       if (!mounted) return;
-      showAppSnack(context, active > 0 ? '已按近 7 天活动量计算' : '已按资料中的活动量估算');
+      setState(() {
+        _calories.text = plan.calories.toString();
+        _protein.text = plan.proteinG.round().toString();
+        _fat.text = plan.fatG.round().toString();
+        _carbs.text = plan.carbsG.round().toString();
+        _sodium.text = plan.sodiumMg.toString();
+        _deficit.text = plan.deficit.round().toString();
+        _lastPlan = plan;
+      });
+      final message = switch (plan.source) {
+        TargetPlanSource.ai => '已由 AI 根据近 14 天记录估算，保存后生效',
+        TargetPlanSource.aiCache => '已使用今天缓存的 AI 估算，保存后生效',
+        TargetPlanSource.local =>
+          plan.error == null
+              ? '已按资料和活动量计算，保存后生效'
+              : 'AI 估算失败，已用本地公式：${plan.error}',
+      };
+      showAppSnack(context, message, error: plan.error != null);
     } catch (e) {
       if (!mounted) return;
       showAppSnack(context, '计算失败：$e', error: true);
@@ -184,6 +185,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final aiReady = ref.watch(aiConfigProvider).value?.isChatReady ?? false;
     return AppDetailScaffold(
       title: '每日目标',
       onBack: () => context.pop(),
@@ -193,7 +195,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
         icon: Icons.check_rounded,
         expand: true,
         loading: _saving,
-        onPressed: _saving ? null : _save,
+        onPressed: (_saving || _calculating) ? null : _save,
       ),
       children: [
         const AppSectionTitle(title: '热量与宏量'),
@@ -207,21 +209,28 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
                 '热量',
                 'kcal',
                 keyboardType: TextInputType.number,
+                enabled: !_calculating,
               ),
               SizedBox(height: t.space.md),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(child: _field(_protein, '蛋白质', 'g')),
+                  Expanded(
+                    child: _field(_protein, '蛋白质', 'g', enabled: !_calculating),
+                  ),
                   SizedBox(width: t.space.md),
-                  Expanded(child: _field(_fat, '脂肪', 'g')),
+                  Expanded(
+                    child: _field(_fat, '脂肪', 'g', enabled: !_calculating),
+                  ),
                 ],
               ),
               SizedBox(height: t.space.md),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(child: _field(_carbs, '碳水', 'g')),
+                  Expanded(
+                    child: _field(_carbs, '碳水', 'g', enabled: !_calculating),
+                  ),
                   SizedBox(width: t.space.md),
                   Expanded(
                     child: _field(
@@ -229,6 +238,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
                       '钠',
                       'mg',
                       keyboardType: TextInputType.number,
+                      enabled: !_calculating,
                     ),
                   ),
                 ],
@@ -248,6 +258,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
                 '每日热量缺口',
                 'kcal',
                 keyboardType: TextInputType.number,
+                enabled: !_calculating,
               ),
               SizedBox(height: t.space.sm),
               Text(
@@ -259,11 +270,27 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
         ),
         SizedBox(height: t.space.gap),
         PillButton(
-          label: _calculating ? '计算中…' : '按资料和活动量自动计算',
-          icon: Icons.auto_awesome_rounded,
+          label: _calculating
+              ? (aiReady ? 'AI 估算中…' : '计算中…')
+              : (aiReady ? 'AI 智能估算' : '按资料和活动量自动计算'),
+          icon: aiReady ? Icons.auto_awesome_rounded : Icons.calculate_rounded,
           expand: true,
-          onPressed: _calculating ? null : _autoCalculate,
+          onPressed: _calculating ? null : () => _autoCalculate(),
         ),
+        if (aiReady && !_calculating) ...[
+          SizedBox(height: t.space.xs),
+          TextButton(
+            onPressed: () => _autoCalculate(forceAi: true),
+            child: const Text('重新让 AI 估算'),
+          ),
+        ],
+        if (_lastPlan != null) ...[
+          SizedBox(height: t.space.sm),
+          Text(
+            _planSummary(_lastPlan!),
+            style: t.text.caption.copyWith(color: t.textSecondary),
+          ),
+        ],
         SizedBox(height: t.space.gap),
         Container(
           padding: EdgeInsets.all(t.space.md),
@@ -278,7 +305,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
               SizedBox(width: t.space.sm),
               Expanded(
                 child: Text(
-                  '自动计算使用 Mifflin-St Jeor 基础代谢 + 近 7 天活动热量，并按每周减重速度算缺口。每日摄入不会低于 1200/1500 kcal 的安全下限；首页和趋势页使用同一套缺口口径。',
+                  '自动计算优先读取 Health Connect 基础代谢；AI 会参考近 14 天饮食与体重记录，并在当天缓存结果，避免刷新时跳动。每日摄入不会低于 BMR 和 1200/1500 kcal 的安全下限。',
                   style: t.text.caption.copyWith(color: t.textSecondary),
                 ),
               ),
@@ -289,11 +316,29 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
     );
   }
 
+  String _planSummary(TargetPlan plan) {
+    final source = plan.bmrFromHealth ? 'Health Connect' : '公式估算';
+    final buffer = StringBuffer()
+      ..write('基础代谢 ${plan.bmr.round()} kcal（$source）')
+      ..write(' + 活动 ${plan.activeCalories.round()} kcal')
+      ..write(' − 缺口 ${plan.deficit.round()} kcal')
+      ..write(' → 目标 ${plan.calories} kcal');
+    final reason = plan.reason;
+    if (reason != null && reason.isNotEmpty) {
+      final trimmed = reason.length > 120
+          ? '${reason.substring(0, 120)}…'
+          : reason;
+      buffer.write('\nAI：$trimmed');
+    }
+    return buffer.toString();
+  }
+
   Widget _field(
     TextEditingController controller,
     String label,
     String suffix, {
     TextInputType? keyboardType,
+    bool enabled = true,
   }) {
     final t = context.tokens;
     return Column(
@@ -303,6 +348,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
         SizedBox(height: t.space.xs),
         TextField(
           controller: controller,
+          enabled: enabled,
           keyboardType:
               keyboardType ??
               const TextInputType.numberWithOptions(decimal: true),

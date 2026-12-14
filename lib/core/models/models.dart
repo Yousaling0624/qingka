@@ -9,6 +9,9 @@ class SettingsKeys {
   static const aiCopyAttemptSignature = 'ai.copy.attemptSignature';
   static const aiCopyGreeting = 'ai.copy.greeting';
   static const aiCopyTip = 'ai.copy.tip';
+  static const aiTargetsSignature = 'ai.targets.signature';
+  static const aiTargetsCache = 'ai.targets.cache';
+  static const aiTargetsUpdatedAt = 'ai.targets.updatedAt';
   static const trendAdviceCachePrefix = 'ai.trendAdvice.cache.';
   static const trendAdviceAttemptPrefix = 'ai.trendAdvice.attempt.';
   static const fastingEnabled = 'fasting.enabled';
@@ -94,6 +97,8 @@ class HealthSummary {
     this.message,
     this.stepsGranted = true,
     this.activeCaloriesGranted = true,
+    this.basalGranted = false,
+    this.basalCalories,
     this.canInstall = false,
     this.fromNotification = false,
   });
@@ -109,6 +114,11 @@ class HealthSummary {
   final String? message;
   final bool stepsGranted;
   final bool activeCaloriesGranted;
+
+  /// Health Connect basal metabolic rate in kcal/day. Null when the source
+  /// does not provide one or the read permission was not granted.
+  final bool basalGranted;
+  final double? basalCalories;
   final bool canInstall;
 
   /// True when [activeCalories] / [steps] were parsed from a health-app
@@ -116,6 +126,28 @@ class HealthSummary {
   final bool fromNotification;
 
   bool get hasData => activeCalories > 0 || steps > 0;
+
+  bool get hasBasalCalories => (basalCalories ?? 0) > 0;
+
+  /// Copies the basal-metabolism fields onto another summary.
+  ///
+  /// Health Connect can provide BMR while notifications provide today's steps
+  /// and active calories, so the selected summary needs to carry both.
+  HealthSummary withBasalFrom(HealthSummary other) => HealthSummary(
+    activeCalories: activeCalories,
+    steps: steps,
+    source: source,
+    updatedAt: updatedAt,
+    stale: stale,
+    access: access,
+    message: message,
+    stepsGranted: stepsGranted,
+    activeCaloriesGranted: activeCaloriesGranted,
+    basalGranted: other.basalGranted,
+    basalCalories: other.basalCalories,
+    canInstall: canInstall,
+    fromNotification: fromNotification,
+  );
 
   bool get authorized =>
       access == HealthAccessState.authorized ||

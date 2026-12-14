@@ -147,6 +147,68 @@ void main() {
     });
   });
 
+  group('HealthSummary basal metabolism', () {
+    test('hasBasalCalories requires a positive measured value', () {
+      final summary = _summary(access: HealthAccessState.authorized);
+      expect(summary.hasBasalCalories, isFalse);
+      expect(summary.basalCalories, isNull);
+
+      const measured = HealthSummary(
+        activeCalories: 0,
+        steps: 0,
+        source: 'Health Connect',
+        basalGranted: true,
+        basalCalories: 2504,
+      );
+      expect(measured.hasBasalCalories, isTrue);
+    });
+
+    test('withBasalFrom keeps notification values and adds BMR', () {
+      const notification = HealthSummary(
+        activeCalories: 280,
+        steps: 7200,
+        source: '通知 · 华为运动健康',
+        access: HealthAccessState.authorized,
+        fromNotification: true,
+      );
+      const healthConnect = HealthSummary(
+        activeCalories: 0,
+        steps: 0,
+        source: 'Health Connect',
+        access: HealthAccessState.authorizedNoData,
+        basalGranted: true,
+        basalCalories: 2504,
+      );
+
+      final merged = notification.withBasalFrom(healthConnect);
+
+      expect(merged.activeCalories, 280);
+      expect(merged.steps, 7200);
+      expect(merged.source, '通知 · 华为运动健康');
+      expect(merged.fromNotification, isTrue);
+      expect(merged.basalGranted, isTrue);
+      expect(merged.basalCalories, 2504);
+      expect(merged.hasBasalCalories, isTrue);
+    });
+
+    test('withBasalFrom does not invent a BMR when the source has none', () {
+      const notification = HealthSummary(
+        activeCalories: 280,
+        steps: 7200,
+        source: '通知 · 华为运动健康',
+        access: HealthAccessState.authorized,
+        fromNotification: true,
+      );
+
+      final merged = notification.withBasalFrom(
+        _summary(access: HealthAccessState.authorizedNoData),
+      );
+
+      expect(merged.hasBasalCalories, isFalse);
+      expect(merged.basalGranted, isFalse);
+    });
+  });
+
   group('HealthSummary derived flags', () {
     test('authorized connection exposes numbers and is not demo', () {
       final summary = _summary(access: HealthAccessState.authorized);

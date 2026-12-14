@@ -131,6 +131,7 @@ class HealthService {
 
   static const _stepsType = HealthDataType.STEPS;
   static const _activeCaloriesType = HealthDataType.ACTIVE_ENERGY_BURNED;
+  static const _basalCaloriesType = HealthDataType.BASAL_ENERGY_BURNED;
 
   Future<HealthSummary> fetchToday({bool demo = false}) async {
     final today = startOfDay(DateTime.now());
@@ -154,10 +155,15 @@ class HealthService {
       return healthConnect;
     }
     final notification = await _notificationFallback();
-    final selected = selectHealthSummary(
+    var selected = selectHealthSummary(
       healthConnect: healthConnect,
       notification: notification,
     );
+    // Health Connect can provide a measured BMR even when today's steps and
+    // active calories come from a notification.
+    if (selected.fromNotification) {
+      selected = selected.withBasalFrom(healthConnect);
+    }
     if (selected.fromNotification) {
       await _storeNotificationSample(today, selected);
     }
@@ -180,16 +186,18 @@ class HealthService {
       // in one call is granted; partial grants are common and allowed here.
       final stepsGranted = await _hasPermission(_stepsType);
       final activeCaloriesGranted = await _hasPermission(_activeCaloriesType);
+      final basalGranted = await _hasPermission(_basalCaloriesType);
       if (!stepsGranted && !activeCaloriesGranted) {
         return HealthSummary.empty(
           access: HealthAccessState.unauthorized,
-          message: '尚未授权健康数据，点「去授权」读取步数与活动热量',
+          message: '尚未授权健康数据，点「去授权」读取步数、活动热量与基础代谢',
         );
       }
       return await _readToday(
         sdkStatus: sdkStatus,
         stepsGranted: stepsGranted,
         activeCaloriesGranted: activeCaloriesGranted,
+        basalGranted: basalGranted,
       );
     } catch (e) {
       debugPrint('Health Connect fetch failed: $e');
@@ -273,10 +281,12 @@ class HealthService {
 
       var stepsGranted = await _hasPermission(_stepsType);
       var activeCaloriesGranted = await _hasPermission(_activeCaloriesType);
-      if (!stepsGranted || !activeCaloriesGranted) {
+      var basalGranted = await _hasPermission(_basalCaloriesType);
+      if (!stepsGranted || !activeCaloriesGranted || !basalGranted) {
         final missingTypes = <HealthDataType>[
           if (!stepsGranted) _stepsType,
           if (!activeCaloriesGranted) _activeCaloriesType,
+          if (!basalGranted) _basalCaloriesType,
         ];
         final granted = await _adapter.requestAuthorization(
           missingTypes,
@@ -290,6 +300,7 @@ class HealthService {
         debugPrint('Health Connect authorization dialog returned: $granted');
         stepsGranted = await _hasPermission(_stepsType);
         activeCaloriesGranted = await _hasPermission(_activeCaloriesType);
+        basalGranted = await _hasPermission(_basalCaloriesType);
       }
 
       if (!stepsGranted && !activeCaloriesGranted) {
@@ -302,6 +313,7 @@ class HealthService {
         sdkStatus: sdkStatus,
         stepsGranted: stepsGranted,
         activeCaloriesGranted: activeCaloriesGranted,
+        basalGranted: basalGranted,
       );
     } catch (e) {
       debugPrint('Health Connect authorize failed: $e');
@@ -316,6 +328,7 @@ class HealthService {
     required HealthConnectSdkStatus sdkStatus,
     required bool stepsGranted,
     required bool activeCaloriesGranted,
+    required bool basalGranted,
   }) async {
     final today = startOfDay(DateTime.now());
     final now = DateTime.now();
@@ -328,6 +341,9 @@ class HealthService {
       end: now,
       types: types,
     );
+    final basalCalories = basalGranted
+        ? await _readLatestBasalCalories()
+        : null;
 
     var active = 0.0;
     var steps = 0;
@@ -345,6 +361,7 @@ class HealthService {
     final missing = <String>[
       if (!stepsGranted) '步数',
       if (!activeCaloriesGranted) '活动热量',
+      if (!basalGranted) '基础代谢',
     ];
     final summary = HealthSummary(
       activeCalories: active,
@@ -359,9 +376,11 @@ class HealthService {
       ),
       message: missing.isEmpty
           ? null
-          : '已连接，但缺少${missing.join('和')}的读取权限，可在 Health Connect 中补全授权。',
+          : '已连接，但缺少${missing.join('、')}的读取权限，可在 Health Connect 中补全授权。',
       stepsGranted: stepsGranted,
       activeCaloriesGranted: activeCaloriesGranted,
+      basalGranted: basalGranted,
+      basalCalories: basalCalories,
     );
     // An authorized Health Connect read with no samples must not erase values
     // that were already read from a health notification earlier today.
@@ -378,6 +397,39 @@ class HealthService {
       );
     }
     return summary;
+  }
+
+  /// Health Connect stores BMR as an instantaneous kcal/day record. Devices
+  /// often write one record per day (and sometimes none for today), so look
+  /// back a week and use the latest valid value.
+  Future<double?> _readLatestBasalCalories() async {
+    try {
+      final now = DateTime.now();
+      final points = await _adapter.readPoints(
+        start: now.subtract(const Duration(days: 7)),
+        end: now,
+        types: const [_basalCaloriesType],
+      );
+      HealthDataPoint? latest;
+      for (final point in points) {
+        final value = point.value;
+        if (value is! NumericHealthValue) continue;
+        final numeric = value.numericValue.toDouble();
+        if (!numeric.isFinite || numeric <= 0) continue;
+        if (latest == null || point.dateTo.isAfter(latest.dateTo)) {
+          latest = point;
+        }
+      }
+      if (latest == null) return null;
+      final value = (latest.value as NumericHealthValue).numericValue
+          .toDouble();
+      // Guard against unit mistakes or placeholder records.
+      if (value < 500 || value > 5000) return null;
+      return value;
+    } catch (e) {
+      debugPrint('Health Connect BMR read failed: $e');
+      return null;
+    }
   }
 
   Future<bool> _hasPermission(HealthDataType type) async {
