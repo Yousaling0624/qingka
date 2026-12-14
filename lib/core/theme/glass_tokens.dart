@@ -10,23 +10,32 @@ abstract final class GlassTokens {
   // Outer capsule
   // ---------------------------------------------------------------------------
 
-  /// Backdrop blur sigma. 12 keeps page content readable but soft.
-  static const double capsuleFrostSigma = 12;
+  /// Backdrop blur sigma. Softer than the old 12 so blurred colours and shapes
+  /// stay visible through the capsule; the tint below keeps labels legible.
+  static const double capsuleFrostSigma = 8;
 
-  /// White wash mixed over the refracted backdrop.
-  static const double capsuleTintOpacity = 0.35;
+  /// Tint mixed over the refracted backdrop. Light mode uses a thin white
+  /// wash; dark mode mixes the dark card colour so the capsule reads as
+  /// smoked glass instead of turning pale over the dark page.
+  static const double capsuleTintOpacityLight = 0.20;
+  static const double capsuleTintOpacityDark = 0.36;
 
-  /// The capsule only supports the text above it, so refraction stays weak.
-  static const double capsuleRefractionHeight = 10;
-  static const double capsuleRefractionAmount = 10;
-  static const double capsuleDispersion = 0;
+  /// Refracting bevel and edge displacement. These match iOS regular glass
+  /// (20 / 60); `refractionFitsShape` clamps them to 16 / 32 for the 64dp
+  /// capsule, which is as thick a rim as the selection lens.
+  static const double capsuleRefractionHeight = 20;
+  static const double capsuleRefractionAmount = 60;
+  static const double capsuleDispersion = -0.12;
 
-  static const double capsuleHighlight = 0.8;
+  /// Glint strength along the light axis. Dark mode keeps the softer default
+  /// so the rim does not read as a bright white outline.
+  static const double capsuleHighlightLight = 0.8;
+  static const double capsuleHighlightDark = 0.6;
   static const double capsuleContourStrength = 0.35;
   static const double capsuleContourDirectionality = 0.8;
-  static const double capsuleBevelShadowStrength = 0.04;
-  static const double capsuleSaturation = 1.08;
-  static const double capsuleTransmissionGamma = 0.98;
+  static const double capsuleBevelShadowStrength = 0.06;
+  static const double capsuleSaturation = 1.12;
+  static const double capsuleTransmissionGamma = 1;
 
   // ---------------------------------------------------------------------------
   // Selection lens
@@ -106,10 +115,18 @@ abstract final class GlassTokens {
   // ---------------------------------------------------------------------------
 
   static const double borderWidth = 1;
-  static const double capsuleBorderTopOpacity = 0.9;
-  static const double capsuleBorderBottomOpacity = 0.2;
-  static const double lensTopHighlightOpacity = 0.95;
-  static const double lensBottomHighlightOpacity = 0.55;
+
+  /// Outer capsule rim. Light mode keeps a crisp white highlight; dark mode
+  /// drops to a faint hairline so the capsule is not outlined in white.
+  static const double capsuleBorderTopOpacityLight = 0.8;
+  static const double capsuleBorderBottomOpacityLight = 0.16;
+  static const double capsuleBorderTopOpacityDark = 0.16;
+  static const double capsuleBorderBottomOpacityDark = 0.03;
+
+  static const double lensTopHighlightOpacityLight = 0.95;
+  static const double lensBottomHighlightOpacityLight = 0.55;
+  static const double lensTopHighlightOpacityDark = 0.78;
+  static const double lensBottomHighlightOpacityDark = 0.4;
   static const double lensSideShadowOpacity = 0.18;
 
   /// Neutral rim paint. White for the highlight, black for the side walls.
