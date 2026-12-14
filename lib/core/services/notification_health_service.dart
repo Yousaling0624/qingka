@@ -305,19 +305,26 @@ abstract final class NotificationHealthParser {
     caseSensitive: false,
   );
 
+  static const _calorieNumber =
+      r'(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d{1,5}(?:\.\d{1,2})?)';
+
   static final _caloriePatterns = <RegExp>[
     RegExp(
-      r'(?:活动热量|活动消耗|运动消耗|消耗热量|已消耗|消耗|燃烧|active calories?|calories burned|active energy|burned)[^\d]{0,12}(\d{1,5}(?:\.\d{1,2})?)\s*(千卡|大卡|kcal|卡路里|卡)?',
+      '(?:活动热量|活动消耗|运动消耗|消耗热量|已消耗|消耗|燃烧|active calories?|calories burned|active energy|burned)[^\\d]{0,12}'
+      '$_calorieNumber\\s*(千卡|大卡|kcal|卡路里|卡)?',
       caseSensitive: false,
     ),
     RegExp(
-      r'(?:活动|运动)[^\d]{0,8}(\d{1,5}(?:\.\d{1,2})?)\s*(?:千卡|大卡|kcal|卡路里|卡)',
+      '(?:活动|运动)[^\\d]{0,8}$_calorieNumber\\s*(?:千卡|大卡|kcal|卡路里|卡)',
       caseSensitive: false,
     ),
     RegExp(
-      r'(\d{1,5}(?:\.\d{1,2})?)\s*(?:千卡|大卡|kcal|卡路里)\s*(?:活动|消耗|运动|burned)',
+      '$_calorieNumber\\s*(?:千卡|大卡|kcal|卡路里)\\s*(?:活动|消耗|运动|burned)',
       caseSensitive: false,
     ),
+    // Huawei Health often posts a compact "47步 / 3千卡" notification without
+    // an activity keyword. Keep this fallback last so labelled values win.
+    RegExp('$_calorieNumber\\s*(?:千卡|大卡|kcal|卡路里)', caseSensitive: false),
   ];
 
   static final _stepPatterns = <RegExp>[
