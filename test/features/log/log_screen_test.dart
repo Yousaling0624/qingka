@@ -110,6 +110,20 @@ void main() {
     expect(find.textContaining('1800'), findsNWidgets(2));
   });
 
+  testWidgets('week pager grows with large text scale without overflow', (
+    tester,
+  ) async {
+    _useTallViewport(tester);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    await tester.pumpWidget(_app(overrides: _overrides()));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(find.byType(PageView)).height, greaterThan(78));
+  });
+
   testWidgets('log summary shows 暂无 when no budget is available', (
     tester,
   ) async {
