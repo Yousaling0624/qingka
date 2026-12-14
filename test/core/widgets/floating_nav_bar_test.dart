@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qingka/core/theme/app_theme.dart';
+import 'package:qingka/core/theme/glass.dart';
 import 'package:qingka/core/widgets/floating_nav_bar.dart';
 
 Widget _host({required int index, ValueChanged<int>? onSelect}) {
@@ -75,5 +76,47 @@ void main() {
 
     expect(taps, 1);
     expect(longPresses, 1);
+  });
+
+  testWidgets('dragging the lens snaps to the nearest destination', (
+    tester,
+  ) async {
+    int? selected;
+    await tester.pumpWidget(
+      _host(index: 0, onSelect: (value) => selected = value),
+    );
+    await tester.pumpAndSettle();
+
+    final start = tester.getCenter(find.byKey(FloatingNavBar.lensKey));
+    // 800 wide test surface minus the bar's 16dp side margins and its 9dp
+    // content insets leaves 750 for the row; a destination slot is
+    // (750 - 64) / 4 = 171.5. The third destination is therefore two slots
+    // and the camera slot to the right.
+    await tester.dragFrom(start, const Offset(407, 0));
+    await tester.pumpAndSettle();
+
+    expect(selected, 2);
+    expect(
+      tester.getCenter(find.byKey(FloatingNavBar.lensKey)).dx,
+      closeTo(518, 2),
+    );
+  });
+
+  testWidgets('solid fallback keeps every destination tappable', (
+    tester,
+  ) async {
+    reduceGlassNotifier.value = true;
+    addTearDown(() => reduceGlassNotifier.value = false);
+    int? selected;
+    await tester.pumpWidget(
+      _host(index: 0, onSelect: (value) => selected = value),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('趋势'));
+    await tester.pumpAndSettle();
+
+    expect(selected, 2);
+    expect(find.byKey(FloatingNavBar.lensKey), findsOneWidget);
   });
 }
