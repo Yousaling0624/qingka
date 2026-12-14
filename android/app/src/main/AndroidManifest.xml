@@ -63,6 +63,14 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- 液态玻璃底栏需要 Impeller 与 Flutter GPU 的真实折射管线。
+             Flutter GPU 不可用时 liquid_glass_renderer 自动回退到无折射玻璃。 -->
+        <meta-data
+            android:name="io.flutter.embedding.android.EnableImpeller"
+            android:value="true" />
+        <meta-data
+            android:name="io.flutter.embedding.android.EnableFlutterGPU"
+            android:value="true" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
