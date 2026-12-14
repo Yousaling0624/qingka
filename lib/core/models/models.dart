@@ -21,6 +21,20 @@ class SettingsKeys {
   static const demoHealth = 'health.demo';
   static const notificationHealthEnabled = 'health.notification.enabled';
   static const notificationsEnabled = 'notifications.enabled';
+  static const remindersEnabled = 'reminders.enabled';
+  static const reminderFasting = 'reminders.fasting';
+  static const reminderBreakfastEnabled = 'reminders.breakfast.enabled';
+  static const reminderBreakfastMinutes = 'reminders.breakfast.minutes';
+  static const reminderLunchEnabled = 'reminders.lunch.enabled';
+  static const reminderLunchMinutes = 'reminders.lunch.minutes';
+  static const reminderDinnerEnabled = 'reminders.dinner.enabled';
+  static const reminderDinnerMinutes = 'reminders.dinner.minutes';
+  static const reminderWeighInEnabled = 'reminders.weighIn.enabled';
+  static const reminderWeighInMinutes = 'reminders.weighIn.minutes';
+  static const reminderWeeklyEnabled = 'reminders.weekly.enabled';
+  static const reminderWeeklyWeekday = 'reminders.weekly.weekday';
+  static const reminderWeeklyMinutes = 'reminders.weekly.minutes';
+  static const healthWeightSyncedAt = 'health.weight.syncedAt';
   static const reduceGlass = 'ui.reduceGlass';
   static const goalMode = 'targets.goalMode';
   static const fixedDeficit = 'targets.fixedDeficit';
@@ -100,6 +114,9 @@ class HealthSummary {
     this.activeCaloriesGranted = true,
     this.basalGranted = false,
     this.basalCalories,
+    this.weightGranted = false,
+    this.latestWeightKg,
+    this.weightAt,
     this.canInstall = false,
     this.fromNotification = false,
   });
@@ -120,6 +137,11 @@ class HealthSummary {
   /// does not provide one or the read permission was not granted.
   final bool basalGranted;
   final double? basalCalories;
+
+  /// Health Connect weight read permission and latest valid record.
+  final bool weightGranted;
+  final double? latestWeightKg;
+  final DateTime? weightAt;
   final bool canInstall;
 
   /// True when [activeCalories] / [steps] were parsed from a health-app
@@ -129,6 +151,8 @@ class HealthSummary {
   bool get hasData => activeCalories > 0 || steps > 0;
 
   bool get hasBasalCalories => (basalCalories ?? 0) > 0;
+
+  bool get hasWeight => (latestWeightKg ?? 0) > 0;
 
   /// Copies the basal-metabolism fields onto another summary.
   ///
@@ -146,6 +170,9 @@ class HealthSummary {
     activeCaloriesGranted: activeCaloriesGranted,
     basalGranted: other.basalGranted,
     basalCalories: other.basalCalories,
+    weightGranted: other.weightGranted,
+    latestWeightKg: other.latestWeightKg,
+    weightAt: other.weightAt,
     canInstall: canInstall,
     fromNotification: fromNotification,
   );

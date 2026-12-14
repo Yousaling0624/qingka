@@ -250,6 +250,64 @@ class _StatDivider extends StatelessWidget {
   }
 }
 
+class _CopyPreviousDayCard extends StatelessWidget {
+  const _CopyPreviousDayCard({
+    required this.previousDay,
+    required this.entries,
+    required this.onCopy,
+  });
+
+  final DateTime previousDay;
+  final List<MealEntry> entries;
+  final VoidCallback onCopy;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final total = entries.fold<double>(0, (sum, entry) => sum + entry.calories);
+    return BentoCard(
+      padding: EdgeInsets.symmetric(
+        horizontal: t.space.lg,
+        vertical: t.space.md,
+      ),
+      onTap: onCopy,
+      semanticLabel:
+          '复制前一天的记录，${formatDateCn(previousDay)}，${entries.length} 条，'
+          '${formatNutrient(total)} 千卡',
+      child: Row(
+        children: [
+          FeatureIcon(
+            icon: Icons.content_copy_rounded,
+            color: t.accentStrong,
+            size: AppSpacing.s32,
+            iconSize: AppSpacing.s18,
+          ),
+          SizedBox(width: t.space.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('复制前一天的记录', style: t.text.bodyStrong),
+                SizedBox(height: t.space.xxxs),
+                Text(
+                  '${formatDateCn(previousDay)} · ${entries.length} 条 · '
+                  '${formatNutrient(total)} kcal',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.text.caption,
+                ),
+              ],
+            ),
+          ),
+          SizedBox(width: t.space.sm),
+          Icon(Icons.chevron_right_rounded, size: 18, color: t.textTertiary),
+        ],
+      ),
+    );
+  }
+}
+
 class _MealGroup extends StatelessWidget {
   const _MealGroup({
     required this.entries,
@@ -535,6 +593,13 @@ class _EntryActionsSheet extends StatelessWidget {
           subtitle: '修改份量与营养',
           leading: Icon(Icons.edit_outlined, size: 20, color: t.textSecondary),
           onTap: () => Navigator.of(context).pop(_EntryAction.edit),
+        ),
+        SizedBox(height: t.space.sm),
+        NestedTile(
+          title: '再记一次',
+          subtitle: '按同样份量记到今天',
+          leading: Icon(Icons.replay_rounded, size: 20, color: t.accentStrong),
+          onTap: () => Navigator.of(context).pop(_EntryAction.repeat),
         ),
         SizedBox(height: t.space.sm),
         NestedTile(

@@ -8,5 +8,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         NotificationHealthBridge.configure(flutterEngine, applicationContext)
+        PlatformBridge.configure(flutterEngine)
+        HomeWidgetBridge.configure(flutterEngine, applicationContext)
     }
 }
