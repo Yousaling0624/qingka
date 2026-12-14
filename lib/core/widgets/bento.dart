@@ -183,27 +183,30 @@ class StatBlock extends StatelessWidget {
           style: t.text.caption,
         ),
         SizedBox(height: t.space.xxs),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          children: [
-            Flexible(
-              child: Text(
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: align == CrossAxisAlignment.center
+              ? Alignment.center
+              : Alignment.centerLeft,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(
                 value,
                 maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 textAlign: textAlign,
                 style: (valueStyle ?? t.text.numberLarge).copyWith(
                   color: color,
                 ),
               ),
-            ),
-            if (unit != null) ...[
-              SizedBox(width: t.space.xs),
-              Text(unit!, style: t.text.unit),
+              if (unit != null) ...[
+                SizedBox(width: t.space.xs),
+                Text(unit!, style: t.text.unit),
+              ],
             ],
-          ],
+          ),
         ),
       ],
     );
