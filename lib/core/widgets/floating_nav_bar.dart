@@ -131,6 +131,17 @@ class _FloatingNavBarState extends State<FloatingNavBar>
       _activity.value = 0;
       return;
     }
+    // Tap-driven changes use a short fixed curve so the indicator lands on
+    // the new tab right away; only a fling from dragging keeps its release
+    // velocity and settles with the (also quick) spring.
+    if (velocity.abs() < 0.001) {
+      _position.animateTo(
+        target,
+        duration: GlassTokens.lensTravelDuration,
+        curve: GlassTokens.lensTravelCurve,
+      );
+      return;
+    }
     final spring = SpringDescription.withDampingRatio(
       mass: GlassTokens.springMass,
       stiffness: GlassTokens.springStiffness,
@@ -204,7 +215,8 @@ class _FloatingNavBarState extends State<FloatingNavBar>
     _stretchDecay?.cancel();
     final target = _position.value.round().clamp(0, _destinationCount - 1);
     final velocity =
-        details.velocity.pixelsPerSecond.dx / math.max(_geometry.slotWidth, 1);
+        (details.velocity.pixelsPerSecond.dx / math.max(_geometry.slotWidth, 1))
+            .clamp(-8.0, 8.0);
     _target = target.toDouble();
     _springTo(target.toDouble(), velocity: velocity);
     if (target != widget.index) widget.onSelect(target);

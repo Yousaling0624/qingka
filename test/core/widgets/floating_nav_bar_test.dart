@@ -161,6 +161,11 @@ void main() {
       );
       final decoration = box.decoration as BoxDecoration;
       expect(decoration.color!.a, 1.0);
+      // Full stadium: corner radius equals half the resting height.
+      expect(
+        decoration.borderRadius,
+        BorderRadius.circular(GlassTokens.lensRestHeight / 2),
+      );
 
       // Only the capsule plate keeps a glass layer while idle.
       expect(find.byType(LiquidGlass), findsOneWidget);
@@ -186,11 +191,15 @@ void main() {
       );
       expect(fade.opacity, lessThan(1));
 
-      await tester.pumpAndSettle();
+      // A tap hands over quickly: travel (240ms) plus the fade back (100ms)
+      // finishes well under half a second, with no long spring tail.
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 50));
 
       expect(find.byType(LiquidGlass), findsOneWidget);
       final settled = tester.getRect(find.byKey(FloatingNavBar.lensKey));
       expect(settled.height, closeTo(GlassTokens.lensRestHeight, 0.01));
+      expect(settled.center.dx, greaterThan(moving.center.dx + 100));
     });
 
     testWidgets('dragging keeps the lens in its glass state', (tester) async {
