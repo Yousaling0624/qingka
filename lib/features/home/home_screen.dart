@@ -37,10 +37,6 @@ class HomeScreen extends ConsumerWidget {
     final plan = ref.watch(fastingPlanProvider);
     final fasting = ref.watch(fastingStatusProvider);
     final demoHealth = ref.watch(healthDemoProvider);
-    final todayHealth = ref.watch(todayHealthProvider).value;
-    final activitySource = !demoHealth && todayHealth?.fromNotification == true
-        ? '通知'
-        : null;
     // Hour-bucketed clock: the 20s fasting tick must not rebuild the whole
     // home screen while the hour (and therefore meal/day) has not changed.
     final now = ref.watch(clockHourProvider);
@@ -160,7 +156,6 @@ class HomeScreen extends ConsumerWidget {
             targetCalories: targetCalories,
             bmr: bmr,
             activeCalories: activeCalories,
-            activitySource: activitySource,
             plannedDeficit: plannedDeficit,
             targets: targets,
             totals: totals,

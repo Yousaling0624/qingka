@@ -259,7 +259,7 @@ void main() {
     expect(find.byIcon(Icons.auto_awesome_rounded), findsOneWidget);
   });
 
-  testWidgets('home labels activity that comes from a health notification', (
+  testWidgets('home shows seven-day average activity instead of today', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(360, 3600);
@@ -294,8 +294,8 @@ void main() {
           ),
           todayHealthProvider.overrideWith(
             (ref) async => const HealthSummary(
-              activeCalories: 280,
-              steps: 7200,
+              activeCalories: 12,
+              steps: 300,
               source: '通知 · 华为运动健康',
               access: HealthAccessState.authorized,
               fromNotification: true,
@@ -329,7 +329,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('活动 280 · 通知'), findsOneWidget);
+    expect(find.text('近7天活动 280'), findsOneWidget);
     expect(find.text('演示健康数据 · 在「我的 → 健康数据」接入真实数据'), findsNothing);
   });
 }

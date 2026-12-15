@@ -166,6 +166,39 @@ void main() {
     });
   });
 
+  group('NutritionMath.scaleMacros', () {
+    test('keeps the macro ratio on the new calorie budget', () {
+      const stored = MacroTargets(
+        calories: 2295,
+        proteinG: 165,
+        fatG: 75,
+        carbsG: 240,
+        sodiumMg: 2000,
+      );
+      final scaled = NutritionMath.scaleMacros(stored, 1887);
+      expect(scaled.calories, 1887);
+      expect(scaled.proteinG, closeTo(165 * 1887 / 2295, 0.01));
+      expect(scaled.fatG, closeTo(75 * 1887 / 2295, 0.01));
+      expect(scaled.carbsG, closeTo(240 * 1887 / 2295, 0.01));
+      expect(scaled.sodiumMg, 2000);
+      expect(
+        scaled.proteinG * 4 + scaled.fatG * 9 + scaled.carbsG * 4,
+        closeTo(1887, 0.01),
+      );
+    });
+
+    test('returns the same split when calories already match', () {
+      const stored = MacroTargets(
+        calories: 1800,
+        proteinG: 120,
+        fatG: 60,
+        carbsG: 195,
+        sodiumMg: 2000,
+      );
+      expect(NutritionMath.scaleMacros(stored, 1800), same(stored));
+    });
+  });
+
   group('NutritionMath.macrosFor', () {
     test('splits calories into protein, fat and carbs', () {
       final macros = NutritionMath.macrosFor(calories: 1800, weightKg: 75);
