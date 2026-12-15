@@ -16,7 +16,9 @@ class BackupService {
 
   final AppDatabase db;
 
-  Future<Map<String, dynamic>> exportData() async {
+  /// Reads every table into a typed payload. Settings are returned unfiltered
+  /// so sync can split device-local keys out before uploading.
+  Future<BackupPayload> loadPayload() async {
     final profiles = await db.select(db.profiles).get();
     final targets = await db.select(db.targets).get();
     final foods = await db.select(db.foods).get();
@@ -28,7 +30,7 @@ class BackupService {
     final milestones = await db.getGoalMilestones();
     final plans = await db.getWeightPlans();
 
-    return BackupCodec.encode(
+    return BackupPayload(
       profiles: profiles,
       targets: targets,
       foods: foods,
@@ -40,6 +42,15 @@ class BackupService {
       goalMilestones: milestones,
       weightPlans: plans,
     );
+  }
+
+  Future<Map<String, dynamic>> exportData() async {
+    final payload = await loadPayload();
+    // WebDAV server/account settings stay on this device and out of exports.
+    final settings = payload.settings
+        .where((row) => !row.key.startsWith('webdav.'))
+        .toList();
+    return BackupCodec.encodePayload(payload.copyWith(settings: settings));
   }
 
   Future<void> shareBackup() async {
@@ -56,7 +67,21 @@ class BackupService {
 
   Future<void> importFromJson(String content) async {
     final payload = BackupCodec.decode(content);
+    final currentSettings = await db.select(db.appSettings).get();
+    final localWebDav = currentSettings
+        .where((row) => row.key.startsWith('webdav.'))
+        .toList();
+    final importedSettings = payload.settings
+        .where((row) => !row.key.startsWith('webdav.'))
+        .toList();
+    await applyPayload(
+      payload.copyWith(settings: [...importedSettings, ...localWebDav]),
+    );
+  }
 
+  /// Replaces all local data with [payload] in one transaction, then repairs
+  /// derived rows (active plan, milestones, empty food library).
+  Future<void> applyPayload(BackupPayload payload) async {
     await db.replaceAllData(
       profile: payload.profiles.first,
       targetRows: payload.targets,

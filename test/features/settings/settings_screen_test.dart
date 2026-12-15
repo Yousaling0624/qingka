@@ -103,5 +103,7 @@ void main() {
     expect(find.textContaining('减脂计划 1'), findsOneWidget);
     expect(find.text('我的食物'), findsOneWidget);
     expect(find.text('管理自定义食物与 AI 识别菜品'), findsOneWidget);
+    expect(find.text('WebDAV 同步'), findsOneWidget);
+    expect(find.text('多设备同步记录、体重与目标'), findsOneWidget);
   });
 }

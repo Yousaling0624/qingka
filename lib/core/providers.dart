@@ -27,6 +27,10 @@ import 'services/reminder_service.dart';
 import 'services/trend_advice_service.dart';
 import 'services/weight_log_service.dart';
 import 'services/weight_plan_service.dart';
+import 'services/webdav_client.dart';
+import 'services/webdav_config.dart';
+import 'services/webdav_sync_service.dart';
+import 'services/sync_base_store.dart';
 import 'theme/ui_preferences.dart';
 import 'utils/dates.dart';
 import 'utils/food_history.dart';
@@ -770,6 +774,109 @@ final logStreakProvider = Provider<LogStreak>((ref) {
 final backupServiceProvider = Provider<BackupService>((ref) {
   return BackupService(ref.watch(databaseProvider));
 });
+
+final webDavConfigStoreProvider = Provider<WebDavConfigStore>((ref) {
+  return WebDavConfigStore(db: ref.watch(databaseProvider));
+});
+
+final webDavConfigProvider = FutureProvider<WebDavConfig>((ref) async {
+  return ref.watch(webDavConfigStoreProvider).load();
+});
+
+final webDavClientProvider = Provider<WebDavClient>((ref) => WebDavClient());
+
+final syncBaseStoreProvider = Provider<SyncBaseStore>((ref) {
+  return FileSyncBaseStore();
+});
+
+final webDavSyncServiceProvider = Provider<WebDavSyncService>((ref) {
+  final db = ref.watch(databaseProvider);
+  return WebDavSyncService(
+    db: db,
+    backup: BackupService(db),
+    client: ref.watch(webDavClientProvider),
+    baseStore: ref.watch(syncBaseStoreProvider),
+  );
+});
+
+class WebDavSyncState {
+  const WebDavSyncState({this.syncing = false, this.lastOutcome, this.error});
+
+  final bool syncing;
+  final SyncOutcome? lastOutcome;
+  final String? error;
+}
+
+class WebDavSyncNotifier extends Notifier<WebDavSyncState> {
+  @override
+  WebDavSyncState build() => const WebDavSyncState();
+
+  Future<SyncOutcome?> syncNow({bool manual = true}) async {
+    if (state.syncing) return null;
+    WebDavConfig config;
+    try {
+      config = await ref.read(webDavConfigProvider.future);
+    } catch (e) {
+      if (manual) {
+        state = WebDavSyncState(
+          lastOutcome: state.lastOutcome,
+          error: '读取同步配置失败：$e',
+        );
+      }
+      return null;
+    }
+    if (!config.isConfigured) {
+      if (manual) {
+        state = WebDavSyncState(
+          lastOutcome: state.lastOutcome,
+          error: '请先填写并保存 WebDAV 配置',
+        );
+      }
+      return null;
+    }
+    if (!manual && !config.enabled) return null;
+
+    state = WebDavSyncState(syncing: true, lastOutcome: state.lastOutcome);
+    try {
+      final outcome = await ref.read(webDavSyncServiceProvider).sync(config);
+      if (outcome.changedLocal) _invalidateSyncedData();
+      ref.invalidate(settingsProvider);
+      state = WebDavSyncState(lastOutcome: outcome);
+      return outcome;
+    } on WebDavException catch (e) {
+      state = WebDavSyncState(lastOutcome: state.lastOutcome, error: e.message);
+      return null;
+    } catch (e) {
+      state = WebDavSyncState(lastOutcome: state.lastOutcome, error: '同步失败：$e');
+      return null;
+    }
+  }
+
+  void _invalidateSyncedData() {
+    ref.invalidate(profileProvider);
+    ref.invalidate(targetsProvider);
+    ref.invalidate(weightPlansProvider);
+    ref.invalidate(activePlanProvider);
+    ref.invalidate(foodsProvider);
+    ref.invalidate(foodSearchResultsProvider);
+    ref.invalidate(manageableFoodsProvider);
+    ref.invalidate(weightLogsProvider);
+    ref.invalidate(goalMilestonesProvider);
+    ref.invalidate(allMealEntriesProvider);
+    ref.invalidate(todayEntriesProvider);
+    ref.invalidate(previousDayEntriesProvider);
+    ref.invalidate(todayHealthProvider);
+    ref.invalidate(selectedDayHealthSampleProvider);
+    ref.invalidate(sevenDayAverageProvider);
+    ref.invalidate(daySummariesProvider);
+    ref.invalidate(aiConfigProvider);
+  }
+}
+
+final webDavSyncProvider =
+    NotifierProvider<WebDavSyncNotifier, WebDavSyncState>(
+      WebDavSyncNotifier.new,
+    );
 
 final aiConfigProvider = FutureProvider<AiConfig>((ref) async {
   final db = ref.watch(databaseProvider);

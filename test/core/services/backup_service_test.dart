@@ -1,0 +1,90 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:qingka/core/db/app_database.dart';
+import 'package:qingka/core/models/models.dart';
+import 'package:qingka/core/services/backup_service.dart';
+
+void main() {
+  late AppDatabase db;
+  late BackupService service;
+
+  setUp(() async {
+    db = AppDatabase.forTesting(NativeDatabase.memory());
+    service = BackupService(db);
+    await db.saveProfile(
+      ProfilesCompanion.insert(
+        sex: 'male',
+        birthYear: 1996,
+        heightCm: 175,
+        weightKg: 75,
+        goalWeightKg: 65,
+        activityLevel: 'moderate',
+        weeklyRateKg: -0.5,
+        onboardingDone: const Value(true),
+      ),
+    );
+    await db.addCustomFood(
+      FoodsCompanion.insert(
+        id: 'food-1',
+        name: '米饭',
+        category: '主食',
+        caloriesPer100g: 116,
+        proteinPer100g: 2.6,
+        fatPer100g: 0.3,
+        carbsPer100g: 25.9,
+        sodiumPer100g: 2,
+      ),
+    );
+  });
+
+  tearDown(() async {
+    await db.close();
+  });
+
+  test('export omits WebDAV server settings', () async {
+    await db.setSetting(SettingsKeys.webdavUrl, 'https://dav.example.com');
+    await db.setSetting(SettingsKeys.webdavUsername, 'alice');
+    await db.setSetting(SettingsKeys.webdavEnabled, 'true');
+    await db.setSetting(SettingsKeys.aiModel, 'deepseek-chat');
+
+    final data = await service.exportData();
+    final keys = {
+      for (final item in data['settings'] as List)
+        (item as Map)['key'] as String,
+    };
+
+    expect(keys, contains(SettingsKeys.aiModel));
+    expect(keys, isNot(contains(SettingsKeys.webdavUrl)));
+    expect(keys, isNot(contains(SettingsKeys.webdavUsername)));
+    expect(keys, isNot(contains(SettingsKeys.webdavEnabled)));
+  });
+
+  test('import preserves local WebDAV settings', () async {
+    await db.setSetting(SettingsKeys.webdavUrl, 'https://dav.example.com');
+    await db.setSetting(SettingsKeys.webdavUsername, 'alice');
+    await db.setSetting(SettingsKeys.aiModel, 'old-model');
+
+    final backup = await service.exportData();
+    // Simulate an older backup that still carried WebDAV keys plus a new AI.
+    final settings = (backup['settings'] as List).cast<Map<String, dynamic>>();
+    settings.removeWhere((item) => item['key'] == SettingsKeys.aiModel);
+    settings.add({'key': SettingsKeys.aiModel, 'value': 'new-model'});
+    settings.add({
+      'key': SettingsKeys.webdavUrl,
+      'value': 'https://evil.example',
+    });
+    settings.add({'key': 'webdav.username', 'value': 'mallory'});
+
+    await service.importFromJson(jsonEncode(backup));
+
+    expect(await db.getSetting(SettingsKeys.aiModel), 'new-model');
+    expect(
+      await db.getSetting(SettingsKeys.webdavUrl),
+      'https://dav.example.com',
+    );
+    expect(await db.getSetting(SettingsKeys.webdavUsername), 'alice');
+  });
+}

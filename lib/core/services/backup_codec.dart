@@ -36,6 +36,34 @@ class BackupPayload {
   final List<GoalMilestone> goalMilestones;
   final List<WeightPlan> weightPlans;
   final DateTime? exportedAt;
+
+  BackupPayload copyWith({
+    List<Profile>? profiles,
+    List<Target>? targets,
+    List<Food>? foods,
+    List<MealEntry>? entries,
+    List<WeightLog>? weights,
+    List<HealthSample>? health,
+    List<AppSetting>? settings,
+    List<FastingSession>? fasting,
+    List<GoalMilestone>? goalMilestones,
+    List<WeightPlan>? weightPlans,
+    DateTime? exportedAt,
+  }) {
+    return BackupPayload(
+      profiles: profiles ?? this.profiles,
+      targets: targets ?? this.targets,
+      foods: foods ?? this.foods,
+      entries: entries ?? this.entries,
+      weights: weights ?? this.weights,
+      health: health ?? this.health,
+      settings: settings ?? this.settings,
+      fasting: fasting ?? this.fasting,
+      goalMilestones: goalMilestones ?? this.goalMilestones,
+      weightPlans: weightPlans ?? this.weightPlans,
+      exportedAt: exportedAt ?? this.exportedAt,
+    );
+  }
 }
 
 /// Pure JSON encoding/decoding for backup files.
@@ -76,6 +104,26 @@ class BackupCodec {
       'goalMilestones': goalMilestones.map((row) => row.toJson()).toList(),
       'weightPlans': weightPlans.map((row) => row.toJson()).toList(),
     };
+  }
+
+  /// Encodes an already decoded [BackupPayload], e.g. after a sync merge.
+  static Map<String, dynamic> encodePayload(
+    BackupPayload payload, {
+    DateTime? exportedAt,
+  }) {
+    return encode(
+      profiles: payload.profiles,
+      targets: payload.targets,
+      foods: payload.foods,
+      entries: payload.entries,
+      weights: payload.weights,
+      health: payload.health,
+      settings: payload.settings,
+      fasting: payload.fasting,
+      goalMilestones: payload.goalMilestones,
+      weightPlans: payload.weightPlans,
+      exportedAt: exportedAt,
+    );
   }
 
   static BackupPayload decode(String content) {

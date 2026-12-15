@@ -20,15 +20,46 @@ class QingKaApp extends ConsumerStatefulWidget {
   ConsumerState<QingKaApp> createState() => _QingKaAppState();
 }
 
-class _QingKaAppState extends ConsumerState<QingKaApp> {
+class _QingKaAppState extends ConsumerState<QingKaApp>
+    with WidgetsBindingObserver {
+  Timer? _autoSyncTimer;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _autoSyncTimer = Timer.periodic(
+      const Duration(minutes: 5),
+      (_) => _autoSync(),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _syncReminders();
       _syncWidget();
+      _autoSync();
     });
+  }
+
+  @override
+  void dispose() {
+    _autoSyncTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _autoSync();
+  }
+
+  Future<void> _autoSync() async {
+    try {
+      await ref.read(seedProvider.future);
+    } catch (_) {
+      // Seeding failures are surfaced by the startup gate; sync can still try.
+    }
+    if (!mounted) return;
+    await ref.read(webDavSyncProvider.notifier).syncNow(manual: false);
   }
 
   void _syncReminders() {
