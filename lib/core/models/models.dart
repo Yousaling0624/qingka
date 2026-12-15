@@ -1,4 +1,5 @@
 import '../db/app_database.dart';
+import 'food_units.dart';
 
 class SettingsKeys {
   static const aiBaseUrl = 'ai.baseUrl';
@@ -304,6 +305,8 @@ class AiFoodItem {
     this.quantity,
     this.unit,
     this.fromLibrary = false,
+    this.units = const [],
+    this.portionLabel,
   });
 
   final String name;
@@ -345,6 +348,12 @@ class AiFoodItem {
   /// estimated by the model.
   final bool fromLibrary;
 
+  /// Typical serving units suggested by the model (e.g. 1 个 = 35g).
+  final List<FoodUnit> units;
+
+  /// Default serving description suggested by the model (e.g. "1个").
+  final String? portionLabel;
+
   AiFoodItem copyWith({
     String? name,
     double? grams,
@@ -366,6 +375,8 @@ class AiFoodItem {
     double? quantity,
     String? unit,
     bool? fromLibrary,
+    List<FoodUnit>? units,
+    String? portionLabel,
   }) => AiFoodItem(
     name: name ?? this.name,
     grams: grams ?? this.grams,
@@ -387,6 +398,8 @@ class AiFoodItem {
     quantity: quantity ?? this.quantity,
     unit: unit ?? this.unit,
     fromLibrary: fromLibrary ?? this.fromLibrary,
+    units: units ?? this.units,
+    portionLabel: portionLabel ?? this.portionLabel,
   );
 
   AiFoodItem scaledTo(double newGrams) {
@@ -415,8 +428,54 @@ class AiFoodItem {
       quantity: quantity == null ? null : quantity! * ratio,
       unit: unit,
       fromLibrary: fromLibrary,
+      units: units,
+      portionLabel: portionLabel,
     );
   }
+}
+
+/// Typical serving profile estimated by the model for a named dish.
+///
+/// Used when creating a custom food: the model chooses a sensible serving
+/// (e.g. 1 个汤包 = 35g) instead of the user having to accept 100g.
+class FoodEstimate {
+  const FoodEstimate({
+    required this.name,
+    required this.grams,
+    required this.calories,
+    required this.proteinG,
+    required this.fatG,
+    required this.carbsG,
+    required this.sodiumMg,
+    this.category,
+    this.portionLabel,
+    this.units = const [],
+    this.confidence = 0.6,
+    this.assumptions = const [],
+  });
+
+  final String name;
+
+  /// Grams in one typical serving (the first unit when [units] is non-empty).
+  final double grams;
+  final double calories;
+  final double proteinG;
+  final double fatG;
+  final double carbsG;
+  final double sodiumMg;
+  final String? category;
+  final String? portionLabel;
+  final List<FoodUnit> units;
+  final double confidence;
+  final List<String> assumptions;
+
+  double get _per100 => grams <= 0 ? 0 : 100 / grams;
+
+  double get caloriesPer100g => calories * _per100;
+  double get proteinPer100g => proteinG * _per100;
+  double get fatPer100g => fatG * _per100;
+  double get carbsPer100g => carbsG * _per100;
+  double get sodiumPer100g => sodiumMg * _per100;
 }
 
 class AiFoodResult {

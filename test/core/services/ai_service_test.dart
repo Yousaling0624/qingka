@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qingka/core/models/food_units.dart';
 import 'package:qingka/core/models/models.dart';
 import 'package:qingka/core/services/ai_service.dart';
 
@@ -215,6 +216,73 @@ void main() {
         throwsA(isA<AiException>()),
       );
     });
+  });
+
+  group('parseFoodProfile', () {
+    test('reads typical serving grams, units and per-100g values', () {
+      const content = '''```json
+{"name":"小笼汤包","category":"主食","grams":25,"portion_label":"1个","units":[{"label":"个","grams":25},{"label":"笼","grams":200}],"calories":55,"protein_g":3,"fat_g":2.5,"carbs_g":5,"sodium_mg":120,"confidence":0.7,"assumptions":["按常见小笼包大小估算"]}
+```''';
+
+      final profile = AiService.parseFoodProfile(content, fallbackName: '汤包');
+
+      expect(profile.name, '小笼汤包');
+      expect(profile.grams, 25);
+      expect(profile.calories, 55);
+      expect(profile.caloriesPer100g, closeTo(220, 0.001));
+      expect(profile.proteinPer100g, closeTo(12, 0.001));
+      expect(profile.category, '主食');
+      expect(profile.portionLabel, '1个');
+      expect(profile.units, const [
+        FoodUnit(label: '个', grams: 25),
+        FoodUnit(label: '笼', grams: 200),
+      ]);
+      expect(profile.confidence, 0.7);
+    });
+
+    test('normalizes nutrition to the first unit and tolerates bad units', () {
+      const content =
+          '{"name":"包子","grams":100,"units":[{"label":"个","grams":50},'
+          '{"label":"","grams":10},{"label":"个","grams":80},'
+          '{"label":"笼","grams":0}],"calories":220,"protein_g":8}';
+
+      final profile = AiService.parseFoodProfile(content, fallbackName: '包子');
+
+      expect(profile.grams, 50);
+      expect(profile.calories, closeTo(110, 0.001));
+      expect(profile.proteinG, closeTo(4, 0.001));
+      expect(profile.units, const [FoodUnit(label: '个', grams: 50)]);
+      expect(profile.portionLabel, '1个');
+    });
+
+    test(
+      'falls back to grams when units are absent and rejects zero calories',
+      () {
+        final profile = AiService.parseFoodProfile(
+          '{"name":"炒青菜","grams":200,"calories":120}',
+          fallbackName: '青菜',
+        );
+        expect(profile.grams, 200);
+        expect(profile.units, isEmpty);
+        expect(profile.portionLabel, '1 份');
+
+        // A legacy serving label such as "1盘" still yields a usable unit.
+        final labeled = AiService.parseFoodProfile(
+          '{"name":"炒青菜","grams":200,"calories":120,"portion_label":"1盘"}',
+          fallbackName: '青菜',
+        );
+        expect(labeled.units, const [FoodUnit(label: '盘', grams: 200)]);
+        expect(labeled.portionLabel, '1盘');
+
+        expect(
+          () => AiService.parseFoodProfile(
+            '{"name":"未知","calories":0}',
+            fallbackName: '未知',
+          ),
+          throwsA(isA<AiException>()),
+        );
+      },
+    );
   });
 
   group('parseDescribeResult', () {

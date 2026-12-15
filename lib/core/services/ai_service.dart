@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../db/app_database.dart';
+import '../models/food_units.dart';
 import '../models/models.dart';
 
 class AiException implements Exception {
@@ -320,6 +321,104 @@ class AiService {
       fallbackName: query,
       fallbackGrams: safeGrams,
     );
+  }
+
+  /// Estimates a typical serving (grams, common units and nutrition) for a
+  /// named dish. Used when creating a custom food so the model picks a
+  /// sensible portion such as 1 个汤包 ≈ 35g instead of defaulting to 100g.
+  Future<FoodEstimate> estimateDishProfile({
+    required String name,
+    required AiConfig config,
+  }) async {
+    final query = name.trim();
+    if (query.isEmpty) throw AiException('请填写菜名');
+    if (!config.enabled) throw AiException('AI 功能已在设置中关闭');
+    if (!config.hasKey) throw AiException('请先填写 API Key');
+    final content = await chatCompletion(
+      config: config,
+      maxTokens: 600,
+      jsonMode: true,
+      temperature: 0.1,
+      timeout: const Duration(seconds: 30),
+      messages: <Map<String, dynamic>>[
+        {'role': 'system', 'content': _profilePrompt},
+        {'role': 'user', 'content': '菜名：$query'},
+      ],
+    );
+    return parseFoodProfile(content, fallbackName: query);
+  }
+
+  /// Parses the serving-profile estimate response. Kept static for tests.
+  static FoodEstimate parseFoodProfile(
+    String content, {
+    required String fallbackName,
+  }) {
+    final json = decodeJsonObject(content);
+    if (json == null) {
+      throw AiException('无法解析营养估算结果，请稍后重试');
+    }
+    final name = (json['name']?.toString().trim().isNotEmpty ?? false)
+        ? json['name'].toString().trim()
+        : fallbackName;
+    final rawGrams = _num(json['grams'], 100).clamp(1.0, 3000.0).toDouble();
+    var units = parseUnits(json['units']);
+    final labelText = json['portion_label']?.toString().trim() ?? '';
+    if (units.isEmpty && labelText.isNotEmpty) {
+      final legacy = legacyUnitFromPortionLabel(labelText, rawGrams);
+      if (legacy != null) units = [legacy];
+    }
+    final servingGrams = units.isNotEmpty ? units.first.grams : rawGrams;
+    final ratio = servingGrams / rawGrams;
+    final calories = _num(json['calories'], 0).toDouble();
+    if (!calories.isFinite || calories <= 0) {
+      throw AiException('无法估算「$name」的营养，请稍后重试');
+    }
+    final category = json['category']?.toString().trim();
+    final label = labelText.isNotEmpty
+        ? labelText
+        : units.isNotEmpty
+        ? '1${units.first.label}'
+        : '1 份';
+    return FoodEstimate(
+      name: name,
+      grams: servingGrams,
+      calories: (calories * ratio).clamp(0.0, 5000.0).toDouble(),
+      proteinG: (_num(json['protein_g'], 0) * ratio)
+          .clamp(0.0, 500.0)
+          .toDouble(),
+      fatG: (_num(json['fat_g'], 0) * ratio).clamp(0.0, 500.0).toDouble(),
+      carbsG: (_num(json['carbs_g'], 0) * ratio).clamp(0.0, 500.0).toDouble(),
+      sodiumMg: (_num(json['sodium_mg'], 0) * ratio)
+          .clamp(0.0, 20000.0)
+          .toDouble(),
+      category: category == null || category.isEmpty ? null : category,
+      portionLabel: label,
+      units: units,
+      confidence: _num(json['confidence'], 0.6).clamp(0.0, 1.0).toDouble(),
+      assumptions: (json['assumptions'] is List)
+          ? (json['assumptions'] as List).map((e) => e.toString()).toList()
+          : const [],
+    );
+  }
+
+  /// Parses a list of `{label, grams}` unit objects, dropping invalid or
+  /// duplicate entries.
+  static List<FoodUnit> parseUnits(dynamic raw) {
+    if (raw is! List) return const [];
+    final units = <FoodUnit>[];
+    final labels = <String>{};
+    for (final entry in raw) {
+      if (entry is! Map) continue;
+      final label = entry['label']?.toString().trim() ?? '';
+      final grams = _num(entry['grams'], 0).toDouble();
+      if (label.isEmpty || !grams.isFinite || grams < 0.1 || grams > 3000) {
+        continue;
+      }
+      if (!labels.add(label)) continue;
+      units.add(FoodUnit(label: label, grams: grams));
+      if (units.length >= 6) break;
+    }
+    return units;
   }
 
   /// Parses the name-only estimate response. Kept static for unit tests.
@@ -742,6 +841,10 @@ class AiService {
               : const [],
           category: category == null || category.isEmpty ? null : category,
           bbox: parseBbox(raw['bbox']),
+          units: parseUnits(raw['units']),
+          portionLabel: raw['portion_label']?.toString().trim().isEmpty ?? true
+              ? null
+              : raw['portion_label'].toString().trim(),
         ),
       );
     }
@@ -823,11 +926,12 @@ class AiService {
 你是营养估算助手，只输出一个 JSON 对象，不要 markdown，不要思考过程。
 分析图片中的食物，优先按整餐识别；如果是一份盖饭、便当、面食或套餐，把米饭和配菜并入同一道菜，不要拆成多个分项；只有明显分开的多道菜才拆分。先识别可见食材和烹饪方式，再估算份量。
 输出格式：
-{"dishes":[{"name":"中文菜名","category":"菜品","grams":220,"grams_range":[160,300],"calories":420,"calories_range":[320,540],"protein_g":28,"fat_g":26,"carbs_g":18,"sodium_mg":700,"confidence":0.7,"bbox":[0.12,0.18,0.42,0.4],"assumptions":["按餐馆做法估算","未包含米饭"]}],"note":"可选说明","image_quality":"good"}
+{"dishes":[{"name":"中文菜名","category":"菜品","grams":220,"grams_range":[160,300],"calories":420,"calories_range":[320,540],"protein_g":28,"fat_g":26,"carbs_g":18,"sodium_mg":700,"confidence":0.7,"bbox":[0.12,0.18,0.42,0.4],"portion_label":"1份","units":[{"label":"个","grams":35}],"assumptions":["按餐馆做法估算","未包含米饭"]}],"note":"可选说明","image_quality":"good"}
 要求：
 - name 用中文；没有把握时给更宽的区间，并在 assumptions 说明。
 - category 只能是：主食/肉蛋/水产/蔬菜/水果/豆奶/菜品/套餐/汤粥/零食/饮品/调味。
 - grams 是可食部分克数；钠是估算值。
+- portion_label 是这一份的常见描述（如 1份、1碗、1个）；units 列出常见份量单位及每单位克数（如 个=35g），没有把握时省略。
 - bbox 是该菜品在图片中的区域，使用 0-1 归一化坐标 [x, y, 宽, 高]；无法确定时省略。
 - 如果图片不是食物，返回 {"dishes":[],"note":"未识别到食物"}。
 - 不要输出任何 JSON 以外的文字。''';
@@ -844,6 +948,21 @@ class AiService {
 - confidence 在 0-1 之间；没有把握时在 assumptions 说明。
 - 不要输出任何 JSON 以外的文字。''';
 
+  static const _profilePrompt = '''
+你是营养与份量估算助手，只输出一个 JSON 对象，不要 markdown，不要思考过程。
+根据用户给出的菜名，按中国常见做法估算一份/一个的典型可食份量、营养和常用份量单位。
+输出格式：
+{"name":"小笼汤包","category":"主食","grams":25,"portion_label":"1个","units":[{"label":"个","grams":25},{"label":"笼","grams":200}],"calories":55,"protein_g":3,"fat_g":2.5,"carbs_g":5,"sodium_mg":120,"confidence":0.6,"assumptions":["按常见小笼包大小估算"]}
+要求：
+- name 使用用户给出的菜名。
+- grams 是一个典型食用单位的可食部分克数（如 1 个汤包约 25–35g、1 碗米饭约 150g、1 盘炒菜约 200g），不要一律按 100g 估算。
+- units 列出常见份量单位及每单位克数，第一个单位必须与 grams 对应；没有合适单位时输出空数组。
+- portion_label 是默认份量描述（如 1个、1碗、1份），应与第一个单位一致。
+- category 只能是：主食/肉蛋/水产/蔬菜/水果/豆奶/菜品/套餐/汤粥/零食/饮品/调味。
+- calories/protein_g/fat_g/carbs_g/sodium_mg 是 grams 这一份的总量，不是每 100g；钠为估算值。
+- confidence 在 0-1 之间；没有把握时在 assumptions 说明。
+- 不要输出任何 JSON 以外的文字。''';
+
   static const _describePrompt = '''
 你是饮食记录助手，把用户的中文饮食描述解析成结构化的食物清单，只输出一个 JSON 对象，不要 markdown，不要思考过程。
 用户消息会给出「当前待记录清单」draft 和「最新一句话」message。请结合两者，返回更新后的完整清单：
@@ -854,7 +973,9 @@ class AiService {
 输出格式：
 {"items":[{"name":"米饭","quantity":2,"unit":"碗","grams":300,"calories":348,"protein_g":7.8,"fat_g":0.9,"carbs_g":77.7,"sodium_mg":6,"category":"主食","confidence":0.85,"assumptions":["按一碗150g估算"]}],"meal_type":"lunch","reply":"已记下 2 碗米饭。","note":"可选说明"}
 要求：
-- name 用中文；quantity 与 unit 尽量保留用户说法（如 2 碗、半杯、1 份）；grams 是可食部分的估算克数，范围 1–3000。
+- name 用中文，必须保留用户原话里的菜名，不要替换成相近或更常见的菜名（例如「猪肉玉米包」不能写成「卤肉饭」）；本地食物库没有的菜也要按常识给出合理估算。
+- quantity 与 unit 尽量保留用户说法（如 2 碗、半杯、1 个）；用户没提单位时按常见份量给出（如 1 个包子、1 碗米饭）并换算 grams。
+- grams 是可食部分的估算克数，按常见份量估算（如 1 个汤包约 25–40g、1 个鸡蛋约 50g），不要一律按 100g，范围 1–3000。
 - category 只能是：主食/肉蛋/水产/蔬菜/水果/豆奶/菜品/套餐/汤粥/零食/饮品/调味。
 - calories/protein_g/fat_g/carbs_g/sodium_mg 是这一份的总量估算，不是每 100g；钠为估算值。
 - meal_type 仅在用户这句话明确提到餐次时给出：breakfast/lunch/dinner/snack，否则省略或 null。

@@ -60,6 +60,12 @@ void main() {
       expect(MealComboLibrary.byName('黑椒'), isNull);
       expect(MealComboLibrary.searchNames('叉烧饭'), contains('蜜汁叉烧饭'));
     });
+
+    test('does not match generic ingredient keywords', () {
+      // "猪肉" is a keyword of 卤肉饭, but 猪肉玉米包 is its own dish.
+      expect(MealComboLibrary.byName('猪肉玉米包'), isNull);
+      expect(MealComboLibrary.byName('玉米猪肉包'), isNull);
+    });
   });
 
   group('MealComboService.mergeRecognized', () {
