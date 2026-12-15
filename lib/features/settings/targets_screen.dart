@@ -272,7 +272,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
               ),
               SizedBox(height: t.space.sm),
               Text(
-                'AI 自动计划会同时生成每日缺口和热量目标；手动填写建议 300–500 kcal，填 0 表示不预设缺口。首页「还可吃」= 基础代谢 + 活动消耗 − 计划缺口 − 今日摄入。',
+                'AI 自动计划会同时生成每日缺口和热量目标；手动填写建议 300–500 kcal，填 0 表示不预设缺口。首页「还可吃」= 基础代谢 + 近 7 天平均活动 − 计划缺口 − 今日摄入。',
                 style: t.text.caption.copyWith(color: t.textSecondary),
               ),
             ],
@@ -322,7 +322,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
               SizedBox(width: t.space.sm),
               Expanded(
                 child: Text(
-                  '自动计划优先读取 Health Connect 基础代谢；活动量使用近 7 个完整日的均值，不足 3 天时按资料里的活动水平估算。AI 会结合近 14 天饮食、体重和每周目标生成热量、宏量与每日缺口，并在当天缓存结果，避免刷新时跳动。每日摄入不会低于 1200/1500 kcal 的绝对安全下限；可以低于 BMR，缺口由饮食和活动共同创造。',
+                  '自动计划优先读取 Health Connect 基础代谢；活动量使用近 7 个完整日的均值，不满 7 天时按已有完整日平均，第一天还没有完整日均值时按资料里的活动水平估算。AI 会结合近 14 天饮食、体重和每周目标生成热量、宏量与每日缺口，并在当天缓存结果，避免刷新时跳动。每日摄入不会低于 1200/1500 kcal 的绝对安全下限；可以低于 BMR，缺口由饮食和活动共同创造。',
                   style: t.text.caption.copyWith(color: t.textSecondary),
                 ),
               ),

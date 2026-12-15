@@ -117,14 +117,15 @@ HealthSummary selectHealthSummary({
   return notification;
 }
 
-/// Average active calories over the seven complete days before [today].
+/// Average active calories over the complete days before [today], up to seven
+/// days.
 ///
 /// Today's sample is a partial-day cumulative value, so including it would
 /// make a morning reading (for example 52 kcal after 900 steps) look like a
 /// full-day activity level and collapse TDEE onto BMR in the target plan.
-/// Returns 0 until at least three complete days are available; callers fall
-/// back to the profile activity level instead of trusting a single partial
-/// sync.
+/// Fewer than seven days still use the average of the complete days that are
+/// available; only when no complete day exists (the first day) does this
+/// return 0, and callers fall back to the profile activity level.
 double averageCompletedDayActiveCalories({
   required Iterable<HealthSample> samples,
   required DateTime today,
@@ -140,7 +141,7 @@ double averageCompletedDayActiveCalories({
       )
       .map((sample) => sample.activeCalories)
       .toList();
-  if (values.length < 3) return 0;
+  if (values.isEmpty) return 0;
   return NutritionMath.average(values);
 }
 

@@ -96,7 +96,6 @@ class _EnergyCard extends StatelessWidget {
     required this.targetCalories,
     required this.bmr,
     required this.activeCalories,
-    required this.activitySource,
     required this.plannedDeficit,
     required this.targets,
     required this.totals,
@@ -108,9 +107,6 @@ class _EnergyCard extends StatelessWidget {
   final int targetCalories;
   final double bmr;
   final double activeCalories;
-
-  /// Compact source label shown after the activity number, e.g. `通知`.
-  final String? activitySource;
   final double plannedDeficit;
   final MacroTargets? targets;
   final DayTotals totals;
@@ -225,9 +221,7 @@ class _EnergyCard extends StatelessWidget {
                   Text('基础代谢 ${bmr.round()}', style: t.text.caption),
                   SizedBox(height: t.space.xxxs),
                   Text(
-                    activitySource == null
-                        ? '活动 ${activeCalories.round()}'
-                        : '活动 ${activeCalories.round()} · $activitySource',
+                    '近7天活动 ${activeCalories.round()}',
                     style: t.text.caption,
                   ),
                   SizedBox(height: t.space.xxxs),

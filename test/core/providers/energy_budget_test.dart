@@ -127,7 +127,7 @@ void main() {
     },
   );
 
-  test('today keeps using the live health summary and measured BMR', () async {
+  test('today uses the seven-day average activity and measured BMR', () async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
     await db.upsertHealthSample(
@@ -142,9 +142,10 @@ void main() {
     final container = await containerWith(
       db: db,
       selectedDay: today,
+      sevenDayAverage: 320,
       todayHealth: const HealthSummary(
-        activeCalories: 420,
-        steps: 6000,
+        activeCalories: 1,
+        steps: 20,
         source: 'Health Connect',
         basalGranted: true,
         basalCalories: 2365,
@@ -153,7 +154,33 @@ void main() {
     addTearDown(container.dispose);
 
     final budget = container.read(dailyEnergyBudgetProvider)!;
-    expect(budget.activeCalories, 420);
+    // Today's partial 1 kcal must not drive the target.
+    expect(budget.activeCalories, 320);
     expect(budget.bmr, 2365);
+    expect(budget.calorieBudget, closeTo(2365 + 320 - 550, 0.01));
   });
+
+  test(
+    'first day without an average falls back to the activity estimate',
+    () async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      final container = await containerWith(
+        db: db,
+        selectedDay: today,
+        sevenDayAverage: 0,
+        todayHealth: const HealthSummary(
+          activeCalories: 1,
+          steps: 20,
+          source: 'Health Connect',
+        ),
+      );
+      addTearDown(container.dispose);
+
+      final budget = container.read(dailyEnergyBudgetProvider)!;
+      // makeProfile() is moderately active, so the fallback is 450 kcal.
+      expect(budget.activeCalories, 450);
+    },
+  );
 }
