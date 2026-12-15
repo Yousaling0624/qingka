@@ -99,12 +99,7 @@ void main() {
   });
 
   group('buildReminderSchedule', () {
-    const plan = FastingPlan(
-      enabled: true,
-      startHour: 12,
-      endHour: 20,
-      protocol: '16:8',
-    );
+    const plan = FastingPlan(enabled: true, startHour: 12);
 
     test('master toggle off returns an empty schedule', () {
       expect(
@@ -174,12 +169,7 @@ void main() {
     test('fasting reminders disappear when the fasting plan is disabled', () {
       final schedule = buildReminderSchedule(
         settings: const ReminderSettings(enabled: true),
-        fastingPlan: const FastingPlan(
-          enabled: false,
-          startHour: 12,
-          endHour: 20,
-          protocol: '16:8',
-        ),
+        fastingPlan: const FastingPlan(enabled: false, startHour: 12),
       );
       expect(schedule, isEmpty);
     });
