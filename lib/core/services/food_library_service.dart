@@ -3,6 +3,7 @@ import 'package:uuid/uuid.dart';
 
 import '../data/meal_combos.dart';
 import '../db/app_database.dart';
+import '../models/food_units.dart';
 import '../models/models.dart';
 import '../utils/number_format.dart';
 import 'ai_service.dart';
@@ -19,6 +20,39 @@ class DishLookupResult {
   final bool fromLibrary;
 
   /// Stored `Foods.source` when [fromLibrary] is true; empty for AI results.
+  final String source;
+}
+
+/// A full food-form suggestion: per-100g nutrition plus a sensible default
+/// serving and household units. Used by the custom food screen so one tap
+/// fills every field and the user only adjusts what looks off.
+class FoodSuggestion {
+  const FoodSuggestion({
+    required this.name,
+    required this.category,
+    required this.caloriesPer100g,
+    required this.proteinPer100g,
+    required this.fatPer100g,
+    required this.carbsPer100g,
+    required this.sodiumPer100g,
+    required this.defaultPortionGrams,
+    required this.portionLabel,
+    required this.units,
+    required this.fromLibrary,
+    this.source = '',
+  });
+
+  final String name;
+  final String category;
+  final double caloriesPer100g;
+  final double proteinPer100g;
+  final double fatPer100g;
+  final double carbsPer100g;
+  final double sodiumPer100g;
+  final double defaultPortionGrams;
+  final String portionLabel;
+  final List<FoodUnit> units;
+  final bool fromLibrary;
   final String source;
 }
 
@@ -89,6 +123,73 @@ class FoodLibraryService {
     return DishLookupResult(item: item, fromLibrary: false);
   }
 
+  /// Suggests every field of a custom food from its name: local library row
+  /// first, otherwise an AI serving profile (typical grams, units and
+  /// nutrition). Returns null when neither source can answer.
+  Future<FoodSuggestion?> suggestByName({
+    required String name,
+    required AiConfig config,
+  }) async {
+    final query = name.trim();
+    if (query.isEmpty) return null;
+    final local = await db.findFoodByName(query);
+    if (local != null) return _suggestionFromFood(local);
+
+    final combo = MealComboLibrary.byName(query);
+    if (combo != null) {
+      final comboFood = await db.findFoodByName(combo.name);
+      if (comboFood != null) return _suggestionFromFood(comboFood);
+    }
+
+    if (!config.isChatReady) return null;
+    final estimate = await ai.estimateDishProfile(
+      name: combo?.name ?? query,
+      config: config,
+    );
+    final units = estimate.units;
+    final portionGrams = units.isNotEmpty ? units.first.grams : estimate.grams;
+    final label = (estimate.portionLabel?.trim().isNotEmpty ?? false)
+        ? estimate.portionLabel!.trim()
+        : units.isNotEmpty
+        ? '1${units.first.label}'
+        : '1 份';
+    return FoodSuggestion(
+      name: estimate.name,
+      category: _normalizeCategory(estimate.category),
+      caloriesPer100g: estimate.caloriesPer100g,
+      proteinPer100g: estimate.proteinPer100g,
+      fatPer100g: estimate.fatPer100g,
+      carbsPer100g: estimate.carbsPer100g,
+      sodiumPer100g: estimate.sodiumPer100g,
+      defaultPortionGrams: portionGrams,
+      portionLabel: label,
+      units: units,
+      fromLibrary: false,
+    );
+  }
+
+  static FoodSuggestion _suggestionFromFood(Food food) {
+    final units = resolveFoodUnits(
+      unitsJson: food.unitsJson,
+      portionLabel: food.portionLabel,
+      portionGrams: food.defaultPortionGrams,
+    );
+    return FoodSuggestion(
+      name: food.name,
+      category: _normalizeCategory(food.category),
+      caloriesPer100g: food.caloriesPer100g,
+      proteinPer100g: food.proteinPer100g,
+      fatPer100g: food.fatPer100g,
+      carbsPer100g: food.carbsPer100g,
+      sodiumPer100g: food.sodiumPer100g,
+      defaultPortionGrams: food.defaultPortionGrams,
+      portionLabel: food.portionLabel,
+      units: units,
+      fromLibrary: true,
+      source: food.source,
+    );
+  }
+
   /// Converts a per-100g library row to an item for [grams].
   static AiFoodItem itemFromFood(Food food, double grams) {
     final ratio = grams / 100;
@@ -120,6 +221,20 @@ class FoodLibraryService {
     final id = _uuid.v4();
     final ratio = 100 / item.grams;
     final category = _normalizeCategory(item.category);
+    // Preserve the household wording from the described item ("2个") as a
+    // unit so the saved food defaults to one piece next time instead of the
+    // whole eaten portion in grams.
+    final unitLabel = item.unit?.trim() ?? '';
+    final quantity = item.quantity;
+    final hasUnit = unitLabel.isNotEmpty && quantity != null && quantity > 0;
+    final unitGrams = hasUnit ? item.grams / quantity : 0.0;
+    final units = hasUnit && unitGrams.isFinite && unitGrams >= 0.1
+        ? [FoodUnit(label: unitLabel, grams: unitGrams)]
+        : const <FoodUnit>[];
+    final portionGrams = units.isNotEmpty ? units.first.grams : item.grams;
+    final portionLabel = units.isNotEmpty
+        ? '1${units.first.label}'
+        : '${formatNutrient(item.grams, maxDecimals: 1)} g';
     await db.addCustomFood(
       FoodsCompanion.insert(
         id: id,
@@ -131,8 +246,9 @@ class FoodLibraryService {
         fatPer100g: item.fatG * ratio,
         carbsPer100g: item.carbsG * ratio,
         sodiumPer100g: item.sodiumMg * ratio,
-        defaultPortionGrams: Value(item.grams),
-        portionLabel: Value('${formatNutrient(item.grams, maxDecimals: 1)} g'),
+        defaultPortionGrams: Value(portionGrams),
+        portionLabel: Value(portionLabel),
+        unitsJson: Value(encodeFoodUnits(units)),
         source: const Value('ai'),
         isCustom: const Value(false),
       ),

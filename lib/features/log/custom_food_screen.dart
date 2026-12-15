@@ -2,12 +2,14 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/db/app_database.dart';
 import '../../core/models/food_units.dart';
 import '../../core/providers.dart';
 import '../../core/services/ai_service.dart';
+import '../../core/services/food_library_service.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/food_source.dart';
 import '../../core/utils/number_format.dart';
@@ -65,6 +67,7 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
   String _category = '菜品';
   bool _saving = false;
   bool _estimating = false;
+  bool _recognizing = false;
 
   @override
   void initState() {
@@ -119,10 +122,10 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
         : rounded.toString();
   }
 
-  /// Fills the per-100g nutrition fields from the local library or the model.
-  /// Users still see and can adjust every value afterwards.
+  /// Fills nutrition, default portion and units from the local library or
+  /// the model. Users still see and can adjust every value afterwards.
   Future<void> _estimate() async {
-    if (_estimating) return;
+    if (_estimating || _recognizing) return;
     final name = _name.text.trim();
     if (name.isEmpty) {
       showAppSnack(context, '先填写食物名称', error: true);
@@ -131,11 +134,11 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
     setState(() => _estimating = true);
     try {
       final config = await ref.read(aiConfigProvider.future);
-      final result = await ref
+      final suggestion = await ref
           .read(foodLibraryServiceProvider)
-          .lookupByName(name: name, grams: 100, config: config);
+          .suggestByName(name: name, config: config);
       if (!mounted) return;
-      if (result == null) {
+      if (suggestion == null) {
         setState(() => _estimating = false);
         showAppSnack(
           context,
@@ -144,25 +147,14 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
         );
         return;
       }
-      final item = result.item;
-      setState(() {
-        _calories.text = _number(item.calories);
-        _protein.text = _number(item.proteinG);
-        _fat.text = _number(item.fatG);
-        _carbs.text = _number(item.carbsG);
-        _sodium.text = _number(item.sodiumMg);
-        final category = item.category;
-        if (category != null && _customCategories.contains(category)) {
-          _category = category;
-        }
-        _estimating = false;
-      });
-      final sourceLabel = foodSourceInfo(result.source).label;
+      _applySuggestion(suggestion);
+      setState(() => _estimating = false);
+      final sourceLabel = foodSourceInfo(suggestion.source).label;
       showAppSnack(
         context,
-        result.fromLibrary
-            ? '已从本地食物库填入（$sourceLabel），可继续微调'
-            : '已填入 AI 估算值，可继续微调',
+        suggestion.fromLibrary
+            ? '已从本地食物库填入营养、默认份量和单位（$sourceLabel），可继续微调'
+            : '已按 AI 估算填入营养、默认份量和单位，可继续微调',
       );
     } on AiException catch (e) {
       if (!mounted) return;
@@ -173,6 +165,106 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
       setState(() => _estimating = false);
       showAppSnack(context, '估算失败：$e', error: true);
     }
+  }
+
+  /// Recognizes a food photo and fills the whole form without recording a
+  /// meal, so a dish can be saved to the library even when not eaten now.
+  Future<void> _addFromPhoto() async {
+    if (_recognizing || _estimating) return;
+    final source = await showAppSheet<ImageSource>(
+      context,
+      const _PhotoSourceSheet(),
+    );
+    if (source == null || !mounted) return;
+    setState(() => _recognizing = true);
+    try {
+      final file = await ImagePicker().pickImage(
+        source: source,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 82,
+      );
+      if (file == null) {
+        if (mounted) setState(() => _recognizing = false);
+        return;
+      }
+      final config = await ref.read(aiConfigProvider.future);
+      final result = await ref
+          .read(aiServiceProvider)
+          .analyzeImage(path: file.path, config: config);
+      if (!mounted) return;
+      final item = result.items.first;
+      final grams = item.grams > 0 ? item.grams : 100.0;
+      final units = item.units;
+      final portionGrams = units.isNotEmpty ? units.first.grams : grams;
+      final label = (item.portionLabel?.trim().isNotEmpty ?? false)
+          ? item.portionLabel!.trim()
+          : units.isNotEmpty
+          ? '1${units.first.label}'
+          : '1 份';
+      final ratio = 100 / grams;
+      final category = item.category;
+      _applySuggestion(
+        FoodSuggestion(
+          name: item.name,
+          category: category != null && _customCategories.contains(category)
+              ? category
+              : '菜品',
+          caloriesPer100g: item.calories * ratio,
+          proteinPer100g: item.proteinG * ratio,
+          fatPer100g: item.fatG * ratio,
+          carbsPer100g: item.carbsG * ratio,
+          sodiumPer100g: item.sodiumMg * ratio,
+          defaultPortionGrams: portionGrams,
+          portionLabel: label,
+          units: units,
+          fromLibrary: false,
+          source: 'ai',
+        ),
+      );
+      setState(() => _recognizing = false);
+      final extra = result.items.length > 1
+          ? '，识别到 ${result.items.length} 道菜，已填入第一道「${item.name}」'
+          : '「${item.name}」';
+      showAppSnack(
+        context,
+        result.mock
+            ? '这是演示识别结果，配置 API Key 后可识别真实照片；已填入可先修改'
+            : '已根据照片填入$extra，可继续修改',
+      );
+    } on AiException catch (e) {
+      if (!mounted) return;
+      setState(() => _recognizing = false);
+      showAppSnack(context, e.message, error: true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _recognizing = false);
+      showAppSnack(context, '识别失败：$e', error: true);
+    }
+  }
+
+  void _applySuggestion(FoodSuggestion suggestion) {
+    setState(() {
+      _name.text = suggestion.name;
+      _category = suggestion.category;
+      _calories.text = _number(suggestion.caloriesPer100g);
+      _protein.text = _number(suggestion.proteinPer100g);
+      _fat.text = _number(suggestion.fatPer100g);
+      _carbs.text = _number(suggestion.carbsPer100g);
+      _sodium.text = _number(suggestion.sodiumPer100g);
+      _portionGrams.text = _number(suggestion.defaultPortionGrams);
+      _portionLabel.text = suggestion.portionLabel;
+      for (final draft in _units) {
+        draft.dispose();
+      }
+      _units.clear();
+      for (final unit in suggestion.units.take(6)) {
+        final draft = _UnitDraft();
+        draft.label.text = unit.label;
+        draft.grams.text = formatEditableNumber(unit.grams);
+        _units.add(draft);
+      }
+    });
   }
 
   Future<void> _save() async {
@@ -351,6 +443,39 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
                   },
                 ),
               ),
+              SizedBox(height: t.space.md),
+              Row(
+                children: [
+                  Expanded(
+                    child: PillButton(
+                      label: 'AI 一键填写',
+                      icon: Icons.auto_awesome_rounded,
+                      style: PillButtonStyle.secondary,
+                      expand: true,
+                      loading: _estimating,
+                      onPressed: _estimating || _recognizing ? null : _estimate,
+                    ),
+                  ),
+                  SizedBox(width: t.space.sm),
+                  Expanded(
+                    child: PillButton(
+                      label: '拍照添加',
+                      icon: Icons.photo_camera_rounded,
+                      style: PillButtonStyle.secondary,
+                      expand: true,
+                      loading: _recognizing,
+                      onPressed: _estimating || _recognizing
+                          ? null
+                          : _addFromPhoto,
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(height: t.space.xs),
+              Text(
+                '输入菜名点「AI 一键填写」，会先查本地食物库，找不到再让 AI 估算营养、默认份量和份量单位；也可以拍照识别。填入后都能手动修改。',
+                style: t.text.caption,
+              ),
             ],
           ),
         ),
@@ -383,17 +508,6 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
               ),
               SizedBox(height: t.space.md),
               _numberField(_sodium, '钠', 'mg / 100g'),
-              SizedBox(height: t.space.md),
-              PillButton(
-                label: '用 AI 根据菜名估算',
-                icon: Icons.auto_awesome_rounded,
-                style: PillButtonStyle.secondary,
-                expand: true,
-                loading: _estimating,
-                onPressed: _estimating ? null : _estimate,
-              ),
-              SizedBox(height: t.space.xs),
-              Text('会先查本地食物库，找不到再让 AI 估算；填入后仍可手动微调。', style: t.text.caption),
             ],
           ),
         ),
@@ -535,6 +649,51 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
         inputFormatters: const [DecimalTextInputFormatter(maxIntegerDigits: 6)],
         decoration: InputDecoration(suffixText: suffix),
       ),
+    );
+  }
+}
+
+class _PhotoSourceSheet extends StatelessWidget {
+  const _PhotoSourceSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('拍照添加食物', style: t.text.section),
+        SizedBox(height: t.space.xxs),
+        Text(
+          '拍下食物或包装，AI 会填入名称、营养、默认份量和单位，保存后加入食物库，不会记入某一餐。',
+          style: t.text.caption,
+        ),
+        SizedBox(height: t.space.lg),
+        Row(
+          children: [
+            Expanded(
+              child: PillButton(
+                label: '拍照',
+                icon: Icons.photo_camera_rounded,
+                style: PillButtonStyle.primary,
+                expand: true,
+                onPressed: () => Navigator.pop(context, ImageSource.camera),
+              ),
+            ),
+            SizedBox(width: t.space.md),
+            Expanded(
+              child: PillButton(
+                label: '从相册选择',
+                icon: Icons.photo_library_rounded,
+                style: PillButtonStyle.secondary,
+                expand: true,
+                onPressed: () => Navigator.pop(context, ImageSource.gallery),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

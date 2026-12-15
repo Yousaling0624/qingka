@@ -104,8 +104,11 @@ abstract final class MealComboLibrary {
     // Contained matching is only safe for a reasonably specific query:
     // "黑椒" should not silently become a black-pepper pork-chop rice.
     if (q.length < 3) return null;
+    // Only match the canonical name and its aliases. Keywords include generic
+    // ingredients ("猪肉", "米饭"), so matching them would turn "猪肉玉米包"
+    // into "卤肉饭".
     for (final entry in _index) {
-      for (final value in entry.searchTerms) {
+      for (final value in entry.exactTerms) {
         if (q.contains(value) || value.contains(q)) {
           return entry.combo;
         }

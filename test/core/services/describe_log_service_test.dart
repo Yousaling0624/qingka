@@ -203,6 +203,32 @@ void main() {
       expect(await svc.matchLocal(_aiFood('米饭', grams: 0)), isNull);
       expect(await svc.matchLocal(_aiFood('  ', grams: 100)), isNull);
     });
+
+    test('does not turn 猪肉玉米包 into 卤肉饭 through combo keywords', () async {
+      await _insertFood(
+        db,
+        id: 'luroufan',
+        name: '卤肉饭',
+        category: '套餐',
+        portionGrams: 350,
+        portionLabel: '1份',
+        unitsJson: '[{"label":"份","grams":350}]',
+      );
+      final svc = service();
+
+      expect(
+        await svc.matchLocal(
+          _aiFood('猪肉玉米包', grams: 120, quantity: 2, unit: '个'),
+        ),
+        isNull,
+      );
+      expect(
+        await svc.matchLocal(
+          _aiFood('玉米猪肉包', grams: 120, quantity: 2, unit: '个'),
+        ),
+        isNull,
+      );
+    });
   });
 
   test('matchUnit prefers exact labels and longest partial matches', () {
@@ -395,6 +421,58 @@ void main() {
       expect(result.items, hasLength(1));
       expect(result.items.single.name, '米饭');
       expect(result.items.single.calories, closeTo(174, 0.001));
+    });
+
+    test('auto-creates AI-estimated dishes with their unit', () async {
+      await _insertFood(
+        db,
+        id: 'luroufan',
+        name: '卤肉饭',
+        category: '套餐',
+        portionGrams: 350,
+        portionLabel: '1份',
+        unitsJson: '[{"label":"份","grams":350}]',
+      );
+      final ai = _FakeAiService(
+        AiDescribeResult(
+          items: [
+            _aiFood(
+              '猪肉玉米包',
+              grams: 120,
+              quantity: 2,
+              unit: '个',
+              calories: 260,
+              protein: 10,
+              fat: 8,
+              carbs: 36,
+              sodium: 400,
+              category: '主食',
+            ),
+          ],
+          reply: '已记下 2 个猪肉玉米包。',
+        ),
+      );
+      final service = DescribeLogService(db, ai);
+
+      final result = await service.parse(
+        message: '两个猪肉玉米包',
+        draft: const [],
+        config: _config,
+      );
+
+      final bun = result.items.single;
+      expect(bun.name, '猪肉玉米包');
+      expect(bun.fromLibrary, isFalse);
+      expect(bun.calories, 260);
+
+      final created = await db.findFoodByName('猪肉玉米包');
+      expect(created, isNotNull);
+      expect(created!.source, 'ai');
+      expect(created.caloriesPer100g, closeTo(260 * 100 / 120, 0.001));
+      expect(created.unitsJson, contains('个'));
+      expect(created.defaultPortionGrams, closeTo(60, 0.001));
+      expect(created.portionLabel, '1个');
+      expect(await db.findFoodByName('卤肉饭'), isNotNull);
     });
   });
 }

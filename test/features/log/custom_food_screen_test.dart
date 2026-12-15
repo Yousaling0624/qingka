@@ -5,9 +5,31 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qingka/core/db/app_database.dart';
+import 'package:qingka/core/models/food_units.dart';
+import 'package:qingka/core/models/models.dart';
 import 'package:qingka/core/providers.dart';
+import 'package:qingka/core/services/ai_service.dart';
 import 'package:qingka/core/theme/app_theme.dart';
 import 'package:qingka/features/log/custom_food_screen.dart';
+
+const _config = AiConfig(
+  baseUrl: 'https://example.com/v1',
+  model: 'test-model',
+  apiKey: 'sk-test',
+  enabled: true,
+);
+
+class _FakeAiService extends AiService {
+  _FakeAiService(this.profile);
+
+  final FoodEstimate profile;
+
+  @override
+  Future<FoodEstimate> estimateDishProfile({
+    required String name,
+    required AiConfig config,
+  }) async => profile;
+}
 
 Future<void> _insertFood(
   AppDatabase db, {
@@ -60,7 +82,7 @@ void main() {
 
   tearDown(() => db.close());
 
-  Widget app(Food? existing) {
+  Widget app(Food? existing, {AiService? ai, ThemeData? theme}) {
     final router = GoRouter(
       initialLocation: '/',
       routes: [
@@ -83,17 +105,33 @@ void main() {
     );
     addTearDown(router.dispose);
     return ProviderScope(
-      overrides: [databaseProvider.overrideWithValue(db)],
-      child: MaterialApp.router(theme: AppTheme.light(), routerConfig: router),
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        if (ai != null) aiServiceProvider.overrideWithValue(ai),
+        if (ai != null) aiConfigProvider.overrideWith((ref) async => _config),
+      ],
+      child: MaterialApp.router(
+        theme: theme ?? AppTheme.light(),
+        routerConfig: router,
+      ),
     );
   }
 
-  Future<void> openForm(WidgetTester tester, Food? existing) async {
-    tester.view.physicalSize = const Size(390, 2600);
+  Future<void> openForm(
+    WidgetTester tester,
+    Food? existing, {
+    AiService? ai,
+    Size size = const Size(390, 2600),
+    double textScale = 1,
+    ThemeData? theme,
+  }) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(app(existing));
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(app(existing, ai: ai, theme: theme));
     await tester.pumpAndSettle();
     await tester.tap(find.text('打开表单'));
     await tester.pumpAndSettle();
@@ -200,5 +238,109 @@ void main() {
     expect(created.caloriesPer100g, 320);
     expect(created.proteinPer100g, 14);
     expect(created.defaultPortionGrams, 180);
+  });
+
+  testWidgets('AI one-tap fill sets nutrition, portion and units', (
+    tester,
+  ) async {
+    await openForm(
+      tester,
+      null,
+      ai: _FakeAiService(
+        const FoodEstimate(
+          name: '小笼汤包',
+          grams: 25,
+          calories: 55,
+          proteinG: 3,
+          fatG: 2.5,
+          carbsG: 5,
+          sodiumMg: 120,
+          category: '主食',
+          portionLabel: '1个',
+          units: [
+            FoodUnit(label: '个', grams: 25),
+            FoodUnit(label: '笼', grams: 200),
+          ],
+        ),
+      ),
+    );
+
+    expect(find.text('拍照添加'), findsOneWidget);
+    await tester.enterText(_field(0), '小笼汤包');
+    await tester.tap(find.text('AI 一键填写'));
+    await tester.pumpAndSettle();
+
+    expect(_text(tester, 1), '220');
+    expect(_text(tester, 2), '12');
+    expect(_text(tester, 3), '10');
+    expect(_text(tester, 4), '20');
+    expect(_text(tester, 5), '480');
+    expect(_text(tester, 6), '25');
+    expect(_text(tester, 7), '1个');
+    expect(_text(tester, 8), '个');
+    expect(_text(tester, 9), '25');
+    expect(_text(tester, 10), '笼');
+    expect(_text(tester, 11), '200');
+    expect(find.textContaining('已按 AI 估算填入'), findsOneWidget);
+  });
+
+  testWidgets('AI one-tap fill reuses the local library serving', (
+    tester,
+  ) async {
+    await _insertFood(
+      db,
+      id: 'bun',
+      name: '小笼汤包',
+      category: '主食',
+      calories: 220,
+      protein: 12,
+      fat: 10,
+      carbs: 20,
+      sodium: 480,
+      portionGrams: 25,
+      portionLabel: '1个',
+      unitsJson: '[{"label":"个","grams":25}]',
+    );
+    await openForm(
+      tester,
+      null,
+      ai: _FakeAiService(
+        const FoodEstimate(
+          name: '不应调用',
+          grams: 100,
+          calories: 100,
+          proteinG: 1,
+          fatG: 1,
+          carbsG: 1,
+          sodiumMg: 1,
+        ),
+      ),
+    );
+
+    await tester.enterText(_field(0), '小笼汤包');
+    await tester.tap(find.text('AI 一键填写'));
+    await tester.pumpAndSettle();
+
+    expect(_text(tester, 6), '25');
+    expect(_text(tester, 7), '1个');
+    expect(_text(tester, 8), '个');
+    expect(_text(tester, 9), '25');
+    expect(find.textContaining('已从本地食物库填入'), findsOneWidget);
+  });
+
+  testWidgets('AI and photo buttons fit a small screen at 1.5x in dark theme', (
+    tester,
+  ) async {
+    await openForm(
+      tester,
+      null,
+      size: const Size(360, 640),
+      textScale: 1.5,
+      theme: AppTheme.dark(),
+    );
+
+    expect(find.text('AI 一键填写'), findsOneWidget);
+    expect(find.text('拍照添加'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

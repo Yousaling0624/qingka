@@ -35,6 +35,18 @@ class DescribeLogService {
     if (resolved.isEmpty && result.items.isNotEmpty) {
       throw AiException('无法解析食物营养，请换个说法再试一次');
     }
+    if (!result.mock) {
+      // Dishes the library did not know are AI estimates; store them right
+      // away (best-effort) so they are searchable next time and reused on
+      // save instead of being estimated again.
+      try {
+        await FoodLibraryService(_db, _ai).ensureFoods(
+          resolved.where((item) => !item.fromLibrary && item.calories > 0),
+        );
+      } catch (_) {
+        // Library writes must never block parsing the conversation.
+      }
+    }
     return AiDescribeResult(
       items: resolved,
       reply: result.reply,
