@@ -652,6 +652,8 @@ final recommendationsProvider = FutureProvider<RecommendationResult>((
         );
   final foods = await ref.watch(foodsProvider.future);
   final totals = ref.watch(dayTotalsProvider);
+  final entries = ref.watch(todayEntriesProvider).value ?? const <MealEntry>[];
+  final loggedMeals = {for (final entry in entries) entry.mealType};
   final seed = ref.watch(recommendationSeedProvider);
   final avoid = ref.watch(preferencesAvoidProvider);
   // Rebuild only when the meal bucket changes, never on every clock tick.
@@ -665,6 +667,7 @@ final recommendationsProvider = FutureProvider<RecommendationResult>((
     now: now,
     seed: seed,
     avoid: avoid,
+    loggedMeals: loggedMeals,
   );
 
   final config = ref.watch(aiConfigProvider).value;
@@ -682,6 +685,7 @@ final recommendationsProvider = FutureProvider<RecommendationResult>((
         now: now,
         seed: seed,
         avoid: avoid,
+        loggedMeals: loggedMeals,
       );
   final aiRecommendations = outcome.recommendations;
   if (aiRecommendations != null && aiRecommendations.isNotEmpty) {

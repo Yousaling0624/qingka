@@ -3,6 +3,7 @@ import 'dart:math';
 import '../db/app_database.dart';
 import '../models/models.dart';
 import '../utils/dates.dart';
+import '../utils/meal_allocation.dart';
 import '../utils/nutrition.dart';
 
 class RecommendationEngine {
@@ -15,14 +16,17 @@ class RecommendationEngine {
     required DateTime now,
     int seed = 0,
     Set<String> avoid = const {},
+    Set<String> loggedMeals = const {},
   }) {
     final mealType = mealTypeForTime(now);
-    final remainingCalories = (targets.calories - totals.calories)
-        .clamp(200, 1400)
-        .toDouble();
-    final remainingProtein = (targets.proteinG - totals.proteinG)
-        .clamp(0, 200)
-        .toDouble();
+    final plan = buildMealBudgetPlan(
+      targets: targets,
+      totals: totals,
+      now: now,
+      loggedMeals: loggedMeals,
+    );
+    final mealCalories = plan.currentCalories;
+    final mealProtein = plan.currentProteinG;
 
     final candidates = RecommendationEngine.candidatesForMeal(
       foods: foods,
@@ -41,8 +45,8 @@ class RecommendationEngine {
         shuffled: shuffled,
         used: used,
         mealType: mealType,
-        remainingCalories: remainingCalories,
-        remainingProtein: remainingProtein,
+        remainingCalories: mealCalories,
+        remainingProtein: mealProtein,
         index: i,
       );
       if (rec != null) results.add(rec);
@@ -148,10 +152,10 @@ class RecommendationEngine {
 
     final needsProtein = remainingProtein - totalProtein;
     final reason = needsProtein > 8
-        ? '蛋白质还差 ${needsProtein.round()}g，这组优先补蛋白'
+        ? '这一餐蛋白质还差 ${needsProtein.round()}g，优先补蛋白'
         : totalCalories < remainingCalories * 0.55
         ? '热量还有余量，可以再加一份水果或酸奶'
-        : '热量和宏量比较接近今天的剩余额度';
+        : '热量和宏量比较接近这一餐的预算';
 
     final isReady = items.every(
       (item) => const {

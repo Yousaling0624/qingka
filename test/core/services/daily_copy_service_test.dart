@@ -47,9 +47,26 @@ void main() {
       context(remainingProteinG: 38.4, remainingCalories: -100),
     );
 
-    expect(copy.tip, '蛋白质还差 38g，晚餐加一份鸡胸或豆腐。');
+    expect(copy.tip, '蛋白质还差 38g，午餐加一份鸡胸或豆腐。');
     expect(copy.tip.runes.length, lessThanOrEqualTo(36));
     expect(copy.fromAi, isFalse);
+  });
+
+  test('fallback uses the next meal label from the time of day', () {
+    final morning = DailyCopyService.fallback(
+      context(now: DateTime(2026, 1, 15, 8), remainingProteinG: 30),
+    );
+    final evening = DailyCopyService.fallback(
+      context(now: DateTime(2026, 1, 15, 19), remainingProteinG: 30),
+    );
+    final largeDeficit = DailyCopyService.fallback(
+      context(now: DateTime(2026, 1, 15, 8), remainingProteinG: 80),
+    );
+
+    expect(morning.tip, contains('早餐加一份鸡胸或豆腐'));
+    expect(evening.tip, contains('晚餐加一份鸡胸或豆腐'));
+    expect(largeDeficit.tip, contains('接下来每餐都补一份肉蛋豆奶'));
+    expect(largeDeficit.tip.runes.length, lessThanOrEqualTo(36));
   });
 
   test('fallback reports an exceeded calorie target', () {
@@ -157,6 +174,11 @@ void main() {
       '太胖',
       '肥胖',
       '焦虑',
+      '不吃早餐',
+      '不吃晚餐',
+      '只吃一顿',
+      '代餐',
+      '催吐',
     ]) {
       expect(DailyCopyService.isSafe('不要$word'), isFalse, reason: word);
     }

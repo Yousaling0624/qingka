@@ -2,9 +2,48 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qingka/core/db/app_database.dart';
+import 'package:qingka/core/models/models.dart';
 import 'package:qingka/core/services/ai_recommendation_service.dart';
+import 'package:qingka/core/services/ai_service.dart';
+import 'package:qingka/core/utils/nutrition.dart';
 
 import '../../support/fixtures.dart';
+
+class _FakeAiService extends AiService {
+  _FakeAiService(this.response);
+
+  final String response;
+  final List<List<Map<String, dynamic>>> requests = [];
+
+  @override
+  Future<String> chatCompletion({
+    required AiConfig config,
+    required List<Map<String, dynamic>> messages,
+    double temperature = 0.2,
+    int maxTokens = 700,
+    bool jsonMode = false,
+    bool visionRequest = false,
+    Duration timeout = const Duration(seconds: 60),
+  }) async {
+    requests.add(messages);
+    return response;
+  }
+}
+
+const _testConfig = AiConfig(
+  baseUrl: 'https://api.deepseek.com/v1',
+  model: 'deepseek-chat',
+  apiKey: 'test',
+  enabled: true,
+);
+
+const _testTargets = MacroTargets(
+  calories: 2000,
+  proteinG: 120,
+  fatG: 60,
+  carbsG: 240,
+  sodiumMg: 2000,
+);
 
 void main() {
   List<Food> testFoods() => [
@@ -104,7 +143,7 @@ void main() {
     expect(rec.sodiumMg, closeTo(123, 0.0001));
   });
 
-  test('drops unknown and duplicate ids and clamps grams to 20-600', () {
+  test('drops unknown and duplicate ids and clamps grams to 20-350', () {
     final content = payload([
       {
         'items': [
@@ -124,9 +163,9 @@ void main() {
       'rice',
       'broccoli',
     ]);
-    expect(rec.items.map((i) => i.grams).toList(), [20.0, 600.0, 50.0]);
+    expect(rec.items.map((i) => i.grams).toList(), [20.0, 350.0, 50.0]);
     expect(rec.items.first.calories, closeTo(133 * 0.2, 0.0001));
-    expect(rec.items[1].calories, closeTo(116 * 6, 0.0001));
+    expect(rec.items[1].calories, closeTo(116 * 3.5, 0.0001));
   });
 
   test('keeps at most four items per group', () {
@@ -248,5 +287,90 @@ void main() {
 
     expect(rec.reason.runes.length, 30);
     expect(longReason.startsWith(rec.reason), isTrue);
+  });
+
+  test(
+    'sends a whole-day meal budget instead of the day remaining total',
+    () async {
+      final ai = _FakeAiService(
+        payload([
+          {
+            'items': [item('egg', 100), item('rice', 150)],
+          },
+        ]),
+      );
+      final service = AiRecommendationService(ai);
+
+      final outcome = await service.recommend(
+        config: _testConfig,
+        foods: testFoods(),
+        totals: DayTotals.zero,
+        targets: _testTargets,
+        now: DateTime(2026, 1, 15, 8),
+        seed: 0,
+        avoid: const {},
+      );
+
+      expect(outcome.recommendations, hasLength(1));
+      final body = jsonDecode(
+        ai.requests.single.last['content'] as String,
+      ) as Map<String, dynamic>;
+      expect(body['remaining']['calories'], 2000);
+      expect((body['this_meal_budget'] as Map)['calories'], 500);
+      expect((body['today_plan'] as List), hasLength(4));
+      expect(body['skipped_meals'], isEmpty);
+    },
+  );
+
+  test('shifts budgets when breakfast was skipped at lunch time', () async {
+    final ai = _FakeAiService(
+      payload([
+        {
+          'items': [item('egg', 100), item('rice', 200)],
+        },
+      ]),
+    );
+    final service = AiRecommendationService(ai);
+
+    await service.recommend(
+      config: _testConfig,
+      foods: testFoods(),
+      totals: DayTotals.zero,
+      targets: _testTargets,
+      now: DateTime(2026, 1, 15, 12),
+      seed: 0,
+      avoid: const {},
+    );
+
+    final body = jsonDecode(
+      ai.requests.single.last['content'] as String,
+    ) as Map<String, dynamic>;
+    expect((body['this_meal_budget'] as Map)['calories'], 900);
+    expect(body['skipped_meals'], ['breakfast']);
+    expect((body['today_plan'] as List).length, 4);
+  });
+
+  test('rejects AI groups that overfill the meal budget', () async {
+    final ai = _FakeAiService(
+      payload([
+        {
+          'items': [item('chicken', 350), item('rice', 350)],
+        },
+      ]),
+    );
+    final service = AiRecommendationService(ai);
+
+    final outcome = await service.recommend(
+      config: _testConfig,
+      foods: testFoods(),
+      totals: DayTotals.zero,
+      targets: _testTargets,
+      now: DateTime(2026, 1, 15, 8),
+      seed: 0,
+      avoid: const {},
+    );
+
+    expect(outcome.recommendations, isNull);
+    expect(outcome.error, isNotNull);
   });
 }
