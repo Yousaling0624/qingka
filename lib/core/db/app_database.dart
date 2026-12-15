@@ -23,6 +23,7 @@ part 'app_database.g.dart';
     AppSettings,
     FastingSessions,
     GoalMilestones,
+    WeightPlans,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -32,7 +33,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.e);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -51,7 +52,12 @@ class AppDatabase extends _$AppDatabase {
         // v3 records goal-progress milestone achievements.
         await m.createTable(goalMilestones);
       }
-      if (from > 3) {
+      if (from < 4) {
+        // v4 supports multiple weight-loss plans; existing installs get an
+        // active plan backfilled from their profile on startup.
+        await m.createTable(weightPlans);
+      }
+      if (from > 4) {
         // 抛错比静默使用缺少列的旧库更安全。
         throw UnsupportedError('缺少数据库迁移：v$from -> v$to');
       }
@@ -212,6 +218,93 @@ class AppDatabase extends _$AppDatabase {
       ),
     );
   }
+
+  /// Keeps the profile's current plan fields aligned when a plan is created,
+  /// reset, or edited from the profile page.
+  Future<void> updateProfilePlan({
+    double? weightKg,
+    double? goalWeightKg,
+    double? weeklyRateKg,
+    String? activityLevel,
+  }) async {
+    await (update(profiles)..where((t) => t.id.equals(1))).write(
+      ProfilesCompanion(
+        weightKg: weightKg == null ? const Value.absent() : Value(weightKg),
+        goalWeightKg: goalWeightKg == null
+            ? const Value.absent()
+            : Value(goalWeightKg),
+        weeklyRateKg: weeklyRateKg == null
+            ? const Value.absent()
+            : Value(weeklyRateKg),
+        activityLevel: activityLevel == null
+            ? const Value.absent()
+            : Value(activityLevel),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  // ---------- weight plans ----------
+
+  Stream<List<WeightPlan>> watchWeightPlans() =>
+      (select(weightPlans)..orderBy([
+            (p) => OrderingTerm.desc(p.isActive),
+            (p) => OrderingTerm.desc(p.startAt),
+            (p) => OrderingTerm.desc(p.createdAt),
+          ]))
+          .watch();
+
+  Stream<WeightPlan?> watchActivePlan() =>
+      (select(weightPlans)
+            ..where((p) => p.isActive.equals(true))
+            ..orderBy([
+              (p) => OrderingTerm.desc(p.startAt),
+              (p) => OrderingTerm.desc(p.createdAt),
+            ])
+            ..limit(1))
+          .watchSingleOrNull();
+
+  Future<List<WeightPlan>> getWeightPlans() =>
+      (select(weightPlans)..orderBy([
+            (p) => OrderingTerm.desc(p.isActive),
+            (p) => OrderingTerm.desc(p.startAt),
+          ]))
+          .get();
+
+  Future<WeightPlan?> getActivePlan() =>
+      (select(weightPlans)
+            ..where((p) => p.isActive.equals(true))
+            ..orderBy([
+              (p) => OrderingTerm.desc(p.startAt),
+              (p) => OrderingTerm.desc(p.createdAt),
+            ])
+            ..limit(1))
+          .getSingleOrNull();
+
+  Future<void> insertWeightPlan(WeightPlansCompanion plan) =>
+      into(weightPlans).insert(plan);
+
+  Future<void> updateWeightPlan(String id, WeightPlansCompanion patch) =>
+      (update(weightPlans)..where((p) => p.id.equals(id))).write(
+        patch.copyWith(updatedAt: Value(DateTime.now())),
+      );
+
+  Future<void> updateActiveWeightPlan(WeightPlansCompanion patch) =>
+      (update(weightPlans)..where((p) => p.isActive.equals(true))).write(
+        patch.copyWith(updatedAt: Value(DateTime.now())),
+      );
+
+  Future<int> deactivateActivePlans(DateTime endedAt) =>
+      (update(weightPlans)..where((p) => p.isActive.equals(true))).write(
+        WeightPlansCompanion(
+          isActive: const Value(false),
+          endedAt: Value(endedAt),
+          updatedAt: Value(DateTime.now()),
+        ),
+      );
+
+  Future<void> deleteWeightPlan(String id) =>
+      (delete(weightPlans)..where((p) => p.id.equals(id))).go();
 
   // ---------- targets ----------
 
@@ -533,6 +626,7 @@ class AppDatabase extends _$AppDatabase {
     await delete(healthSamples).go();
     await delete(fastingSessions).go();
     await delete(goalMilestones).go();
+    await delete(weightPlans).go();
     await delete(appSettings).go();
     await delete(targets).go();
     await delete(profiles).go();
@@ -554,6 +648,7 @@ class AppDatabase extends _$AppDatabase {
     required List<AppSetting> settingRows,
     required List<FastingSession> fastingRows,
     List<GoalMilestone> milestoneRows = const [],
+    List<WeightPlan> planRows = const [],
   }) async {
     await transaction(() async {
       await _deleteAllRows();
@@ -567,6 +662,7 @@ class AppDatabase extends _$AppDatabase {
         batch.insertAll(appSettings, settingRows);
         batch.insertAll(fastingSessions, fastingRows);
         batch.insertAll(goalMilestones, milestoneRows);
+        batch.insertAll(weightPlans, planRows);
       });
     });
   }

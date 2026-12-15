@@ -32,6 +32,7 @@ void main() {
       ProviderScope(
         overrides: [
           profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          activePlanProvider.overrideWith((ref) => Stream.value(null)),
           todayEntriesProvider.overrideWith(
             (ref) => Stream.value(const <MealEntry>[]),
           ),
@@ -190,6 +191,7 @@ void main() {
       ProviderScope(
         overrides: [
           profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          activePlanProvider.overrideWith((ref) => Stream.value(null)),
           todayEntriesProvider.overrideWith(
             (ref) => Stream.value([makeMealEntry()]),
           ),
@@ -277,6 +279,7 @@ void main() {
       ProviderScope(
         overrides: [
           profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          activePlanProvider.overrideWith((ref) => Stream.value(null)),
           todayEntriesProvider.overrideWith(
             (ref) => Stream.value(const <MealEntry>[]),
           ),

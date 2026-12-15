@@ -171,6 +171,16 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
           SettingsKeys.fixedDeficit,
           deficit.round().toString(),
         );
+        await ref
+            .read(weightPlanServiceProvider)
+            .syncTargets(
+              calories: calories,
+              proteinG: protein,
+              fatG: fat,
+              carbsG: carbs,
+              sodiumMg: sodium,
+              deficitKcal: deficit,
+            );
       });
       if (!mounted) return;
       Navigator.of(context).pop();

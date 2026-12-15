@@ -132,6 +132,34 @@ class GoalMilestones extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// A weight-loss plan/phase. At most one row is active; starting a new plan
+/// marks the previous one inactive and keeps it as history.
+///
+/// Targets are snapshotted on the plan so historical plans still show the
+/// calorie/macro plan they were started with even after later target edits.
+class WeightPlans extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+  RealColumn get startWeightKg => real()();
+  RealColumn get goalWeightKg => real()();
+  RealColumn get weeklyRateKg => real()();
+  TextColumn get activityLevel => text()();
+  IntColumn get calories => integer()();
+  RealColumn get proteinG => real()();
+  RealColumn get fatG => real()();
+  RealColumn get carbsG => real()();
+  IntColumn get sodiumMg => integer()();
+  IntColumn get dailyDeficit => integer()();
+  DateTimeColumn get startAt => dateTime()();
+  DateTimeColumn get endedAt => dateTime().nullable()();
+  BoolColumn get isActive => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 class FastingSessions extends Table {
   TextColumn get id => text()();
   DateTimeColumn get startAt => dateTime()();

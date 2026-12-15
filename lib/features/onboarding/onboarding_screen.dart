@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/db/app_database.dart';
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
+import '../../core/services/weight_plan_service.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
@@ -171,6 +172,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       );
       await db.setSetting(SettingsKeys.notificationsEnabled, 'false');
       await db.setSetting(SettingsKeys.aiEnabled, 'true');
+      await WeightPlanService(db).ensureActivePlan(now: now);
       if (!mounted) return;
       setState(() => _saving = false);
     } catch (e) {

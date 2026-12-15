@@ -26,6 +26,7 @@ class MilestoneService {
   Future<MilestoneSyncResult> syncWeightMilestones({
     required double goalWeightKg,
     required List<WeightLog> logs,
+    double? startWeightKg,
     DateTime? now,
   }) async {
     final reference = now ?? DateTime.now();
@@ -42,7 +43,7 @@ class MilestoneService {
       return MilestoneSyncResult(all: existing, newlyAchieved: const []);
     }
 
-    final start = sorted.first.weightKg;
+    final start = startWeightKg ?? sorted.first.weightKg;
     final existingIds = {for (final row in existing) row.id};
     final rows = <GoalMilestonesCompanion>[];
     final newIds = <String>{};

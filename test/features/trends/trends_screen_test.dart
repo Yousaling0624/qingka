@@ -54,6 +54,7 @@ void main() {
       ProviderScope(
         overrides: [
           profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          activePlanProvider.overrideWith((ref) => Stream.value(null)),
           daySummariesProvider.overrideWith((ref) async => summaries),
           weightLogsProvider.overrideWith((ref) => Stream.value(weights)),
           weightGoalProgressProvider.overrideWithValue(
@@ -137,6 +138,7 @@ void main() {
       ProviderScope(
         overrides: [
           profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          activePlanProvider.overrideWith((ref) => Stream.value(null)),
           daySummariesProvider.overrideWith(
             (ref) async => const <DaySummary>[],
           ),
@@ -206,6 +208,7 @@ void main() {
       ProviderScope(
         overrides: [
           profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          activePlanProvider.overrideWith((ref) => Stream.value(null)),
           daySummariesProvider.overrideWith((ref) async => summaries),
           weightLogsProvider.overrideWith(
             (ref) => Stream.value(const <WeightLog>[]),
@@ -276,6 +279,7 @@ void main() {
       ProviderScope(
         overrides: [
           profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          activePlanProvider.overrideWith((ref) => Stream.value(null)),
           daySummariesProvider.overrideWith(
             (ref) async => const <DaySummary>[],
           ),
@@ -338,6 +342,7 @@ void main() {
       ProviderScope(
         overrides: [
           profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          activePlanProvider.overrideWith((ref) => Stream.value(null)),
           daySummariesProvider.overrideWith(
             (ref) async => const <DaySummary>[],
           ),
@@ -398,6 +403,7 @@ void main() {
       ProviderScope(
         overrides: [
           profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          activePlanProvider.overrideWith((ref) => Stream.value(null)),
           daySummariesProvider.overrideWith(
             (ref) async => const <DaySummary>[],
           ),
@@ -478,6 +484,7 @@ void main() {
       ProviderScope(
         overrides: [
           profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          activePlanProvider.overrideWith((ref) => Stream.value(null)),
           daySummariesProvider.overrideWith((ref) async => summaries),
           weightLogsProvider.overrideWith((ref) => Stream.value(weights)),
           weightGoalProgressProvider.overrideWithValue(
@@ -580,6 +587,7 @@ void main() {
       ProviderScope(
         overrides: [
           profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          activePlanProvider.overrideWith((ref) => Stream.value(null)),
           daySummariesProvider.overrideWith(
             (ref) async => const <DaySummary>[],
           ),
@@ -658,6 +666,7 @@ void main() {
       ProviderScope(
         overrides: [
           profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          activePlanProvider.overrideWith((ref) => Stream.value(null)),
           daySummariesProvider.overrideWith(
             (ref) async => const <DaySummary>[],
           ),

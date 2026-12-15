@@ -26,6 +26,7 @@ import 'services/recommendation_engine.dart';
 import 'services/reminder_service.dart';
 import 'services/trend_advice_service.dart';
 import 'services/weight_log_service.dart';
+import 'services/weight_plan_service.dart';
 import 'theme/ui_preferences.dart';
 import 'utils/dates.dart';
 import 'utils/food_history.dart';
@@ -147,12 +148,21 @@ final seedProvider = FutureProvider<void>((ref) async {
   // Installs created before the plan-deficit field get it backfilled once
   // from their existing weekly rate. An explicit saved 0 is left untouched.
   final stored = await db.getSetting(SettingsKeys.fixedDeficit);
-  if (stored != null && stored.trim().isNotEmpty) return;
-  final deficit = NutritionMath.dailyDeficitFromWeeklyRate(
-    profile.weeklyRateKg,
-  );
-  if (deficit <= 0) return;
-  await db.setSetting(SettingsKeys.fixedDeficit, deficit.round().toString());
+  if (stored == null || stored.trim().isEmpty) {
+    final deficit = NutritionMath.dailyDeficitFromWeeklyRate(
+      profile.weeklyRateKg,
+    );
+    if (deficit > 0) {
+      await db.setSetting(
+        SettingsKeys.fixedDeficit,
+        deficit.round().toString(),
+      );
+    }
+  }
+
+  // Older installs predate multi-plan support; backfill one active plan from
+  // the existing profile/target so plan management has something to show.
+  await WeightPlanService(db).ensureActivePlan();
 });
 
 final profileProvider = StreamProvider<Profile?>((ref) {
@@ -163,6 +173,20 @@ final profileProvider = StreamProvider<Profile?>((ref) {
 final targetsProvider = StreamProvider<Target?>((ref) {
   final db = ref.watch(databaseProvider);
   return db.watchLatestTarget();
+});
+
+final weightPlanServiceProvider = Provider<WeightPlanService>((ref) {
+  return WeightPlanService(ref.watch(databaseProvider));
+});
+
+final weightPlansProvider = StreamProvider<List<WeightPlan>>((ref) {
+  final db = ref.watch(databaseProvider);
+  return db.watchWeightPlans();
+});
+
+final activePlanProvider = StreamProvider<WeightPlan?>((ref) {
+  final db = ref.watch(databaseProvider);
+  return db.watchActivePlan();
 });
 
 final settingsProvider = StreamProvider<Map<String, String>>((ref) {
@@ -691,13 +715,20 @@ final allMealEntriesProvider = StreamProvider<List<MealEntry>>((ref) {
 /// Goal progress and unlocked weight milestones for the trends page.
 final weightGoalProgressProvider = Provider<WeightGoalProgress>((ref) {
   final profile = ref.watch(profileProvider).value;
-  final logs = ref.watch(weightLogsProvider).value ?? const <WeightLog>[];
+  final plan = ref.watch(activePlanProvider).value;
+  final allLogs = ref.watch(weightLogsProvider).value ?? const <WeightLog>[];
+  final logs = plan == null
+      ? allLogs
+      : allLogs
+            .where((log) => !log.loggedAt.isBefore(startOfDay(plan.startAt)))
+            .toList();
   final stored =
       ref.watch(goalMilestonesProvider).value ?? const <GoalMilestone>[];
   return buildWeightGoalProgress(
     logs: logs,
-    goalWeightKg: profile?.goalWeightKg,
+    goalWeightKg: plan?.goalWeightKg ?? profile?.goalWeightKg,
     fallbackWeightKg: profile?.weightKg,
+    startWeightKg: plan?.startWeightKg,
     stored: stored,
   );
 });

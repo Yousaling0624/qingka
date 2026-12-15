@@ -22,6 +22,7 @@ void main() {
       ProviderScope(
         overrides: [
           profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          activePlanProvider.overrideWith((ref) => Stream.value(makePlan())),
           settingsProvider.overrideWith(
             (ref) => Stream.value(const <String, String>{}),
           ),
@@ -73,6 +74,7 @@ void main() {
       ProviderScope(
         overrides: [
           profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          activePlanProvider.overrideWith((ref) => Stream.value(makePlan())),
           settingsProvider.overrideWith(
             (ref) => Stream.value(const <String, String>{}),
           ),
@@ -97,6 +99,8 @@ void main() {
 
     expect(find.text('提醒'), findsOneWidget);
     expect(find.text('已关闭 · 断食、三餐、称重与周复盘'), findsOneWidget);
+    expect(find.text('减脂计划'), findsOneWidget);
+    expect(find.textContaining('减脂计划 1'), findsOneWidget);
     expect(find.text('我的食物'), findsOneWidget);
     expect(find.text('管理自定义食物与 AI 识别菜品'), findsOneWidget);
   });

@@ -45,6 +45,7 @@ class _TrendsScreenState extends ConsumerState<TrendsScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final profile = ref.watch(profileProvider).value;
+    final activePlan = ref.watch(activePlanProvider).value;
     final summariesAsync = ref.watch(daySummariesProvider);
     final weightAsync = ref.watch(weightLogsProvider);
     final plannedDeficit = ref.watch(plannedDeficitProvider);
@@ -52,19 +53,25 @@ class _TrendsScreenState extends ConsumerState<TrendsScreen> {
     final streak = ref.watch(logStreakProvider);
     final summaries = summariesAsync.value ?? const <DaySummary>[];
     final weights = weightAsync.value ?? const <WeightLog>[];
+    final goalWeight = activePlan?.goalWeightKg ?? profile?.goalWeightKg;
+    final planLogs = activePlan == null
+        ? weights
+        : weights
+              .where(
+                (weight) =>
+                    !weight.loggedAt.isBefore(startOfDay(activePlan.startAt)),
+              )
+              .toList();
 
     final selectedSummaries = summaries.length > _range
         ? summaries.sublist(summaries.length - _range)
         : summaries;
     final cutoff = startOfDay(DateTime.now())
         .subtract(Duration(days: _range - 1));
-    final selectedWeights = weights
+    final selectedWeights = planLogs
         .where((weight) => !weight.loggedAt.isBefore(cutoff))
         .toList();
-    final projection = projectWeight(
-      logs: weights,
-      goalWeightKg: profile?.goalWeightKg,
-    );
+    final projection = projectWeight(logs: planLogs, goalWeightKg: goalWeight);
 
     final logged = selectedSummaries
         .where((summary) => summary.isLogged)
@@ -102,8 +109,8 @@ class _TrendsScreenState extends ConsumerState<TrendsScreen> {
         _WeightTrendCard(
           weights: selectedWeights,
           projection: projection,
-          goalWeight: profile?.goalWeightKg,
-          onAddWeight: () => _addWeight(context, profile, weights),
+          goalWeight: goalWeight,
+          onAddWeight: () => _addWeight(context, profile, planLogs),
         ),
         SizedBox(height: t.space.gap),
         _GoalMilestoneCard(progress: progress),
@@ -154,7 +161,9 @@ class _TrendsScreenState extends ConsumerState<TrendsScreen> {
         final milestone = ([
           ...newlyAchieved,
         ]..sort((a, b) => a.percent.compareTo(b.percent))).last;
-        final startWeight = weights.isNotEmpty ? weights.first.weightKg : value;
+        final startWeight =
+            ref.read(activePlanProvider).value?.startWeightKg ??
+            (weights.isNotEmpty ? weights.first.weightKg : value);
         showAppSnack(
           context,
           formatWeightMilestoneCelebration(

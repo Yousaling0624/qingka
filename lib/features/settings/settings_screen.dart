@@ -20,6 +20,7 @@ class SettingsScreen extends ConsumerWidget {
     final t = context.tokens;
     final profile = ref.watch(profileProvider).value;
     final targets = ref.watch(macroTargetsProvider);
+    final activePlan = ref.watch(activePlanProvider).value;
     final settings = ref.watch(settingsProvider).value ?? const {};
     final aiConfig = ref.watch(aiConfigProvider).value ?? AiConfig.defaults;
     final plan = ref.watch(fastingPlanProvider);
@@ -82,6 +83,17 @@ class SettingsScreen extends ConsumerWidget {
         const AppSectionTitle(title: '目标'),
         SettingsGroup(
           children: [
+            SettingsTile(
+              icon: Icons.flag_circle_rounded,
+              iconColor: t.featureTargets,
+              title: '减脂计划',
+              subtitle: activePlan == null
+                  ? '还没有进行中的计划'
+                  : '${activePlan.name} · 目标 '
+                        '${activePlan.goalWeightKg.toStringAsFixed(1)} kg · '
+                        '每周 ${activePlan.weeklyRateKg.abs().toStringAsFixed(2)} kg',
+              onTap: () => context.push('/settings/plans'),
+            ),
             SettingsTile(
               icon: Icons.flag_rounded,
               iconColor: t.featureTargets,

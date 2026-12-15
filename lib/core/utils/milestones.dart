@@ -116,13 +116,16 @@ WeightGoalProgress buildWeightGoalProgress({
   required List<WeightLog> logs,
   required double? goalWeightKg,
   double? fallbackWeightKg,
+  double? startWeightKg,
   List<GoalMilestone> stored = const [],
   DateTime? now,
 }) {
   final reference = now ?? DateTime.now();
   final sorted = logs.where((log) => !log.loggedAt.isAfter(reference)).toList()
     ..sort((a, b) => a.loggedAt.compareTo(b.loggedAt));
-  final start = sorted.isNotEmpty ? sorted.first.weightKg : fallbackWeightKg;
+  final start =
+      startWeightKg ??
+      (sorted.isNotEmpty ? sorted.first.weightKg : fallbackWeightKg);
   final current = sorted.isNotEmpty ? sorted.last.weightKg : fallbackWeightKg;
   final goal = goalWeightKg;
   if (goal == null || start == null || current == null) {
