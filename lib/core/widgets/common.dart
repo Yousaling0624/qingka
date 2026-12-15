@@ -537,6 +537,7 @@ void showAppSnack(
       content: Text(message),
       backgroundColor: error ? t.warningStrong : null,
       duration: Duration(seconds: action == null ? 2 : 4),
+      persist: false,
       action: action,
     ),
   );

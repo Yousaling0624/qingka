@@ -475,6 +475,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
             '${formatNutrient(entry.calories)} kcal',
           ),
           duration: const Duration(seconds: 4),
+          persist: false,
           action: SnackBarAction(
             label: '撤销',
             onPressed: () => db.deleteMealEntry(id),
@@ -532,6 +533,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
             '${formatNutrient(calories)} kcal',
           ),
           duration: const Duration(seconds: 4),
+          persist: false,
           action: SnackBarAction(
             label: '撤销',
             onPressed: () => db.deleteMealEntry(id),
