@@ -238,89 +238,94 @@ class _DetailTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final reduce = AppMotion.reduce(context);
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: visible && !reduce ? 20 : 0,
-          sigmaY: visible && !reduce ? 20 : 0,
-        ),
-        child: AnimatedContainer(
-          duration: AppMotion.duration(context, AppMotion.chip),
-          curve: AppMotion.easeOut,
-          height: topInset + AppMetrics.detailBarHeight,
-          padding: EdgeInsets.only(top: topInset),
-          decoration: BoxDecoration(
-            color: visible ? t.background.withValues(alpha: 0.80) : null,
-          ),
-          child: Stack(
-            children: [
-              Positioned(
-                left: t.space.xxs,
-                top: 0,
-                bottom: 0,
-                child: Center(
-                  child: Semantics(
-                    button: true,
-                    label: '返回',
-                    excludeSemantics: true,
-                    child: PressableScale(
-                      onTap: onBack,
-                      child: SizedBox(
-                        width: AppMetrics.detailBackSize,
-                        height: AppMetrics.detailBackSize,
-                        child: Icon(
-                          Icons.arrow_back_rounded,
-                          size: 21,
-                          color: t.textPrimary,
-                        ),
-                      ),
+    final Widget bar = AnimatedContainer(
+      duration: AppMotion.duration(context, AppMotion.chip),
+      curve: AppMotion.easeOut,
+      height: topInset + AppMetrics.detailBarHeight,
+      padding: EdgeInsets.only(top: topInset),
+      decoration: BoxDecoration(
+        color: visible ? t.background.withValues(alpha: 0.80) : null,
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            left: t.space.xxs,
+            top: 0,
+            bottom: 0,
+            child: Center(
+              child: Semantics(
+                button: true,
+                label: '返回',
+                excludeSemantics: true,
+                child: PressableScale(
+                  onTap: onBack,
+                  child: SizedBox(
+                    width: AppMetrics.detailBackSize,
+                    height: AppMetrics.detailBackSize,
+                    child: Icon(
+                      Icons.arrow_back_rounded,
+                      size: 21,
+                      color: t.textPrimary,
                     ),
                   ),
                 ),
               ),
-              AnimatedSwitcher(
-                duration: AppMotion.duration(context, AppMotion.chip),
-                switchInCurve: AppMotion.easeOut,
-                switchOutCurve: AppMotion.easeOut,
-                child: visible
-                    ? Center(
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: actions.isEmpty
-                                ? t.space.xxl + t.space.lg
-                                : t.space.page + t.space.xxl + t.space.sm,
-                          ),
-                          child: Text(
-                            title,
-                            key: const Key('detail-collapsed-title'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: t.text.barTitle,
-                          ),
-                        ),
-                      )
-                    : const SizedBox.shrink(),
-              ),
-              if (actions.isNotEmpty)
-                Positioned(
-                  right: t.space.xxs,
-                  top: 0,
-                  bottom: 0,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final action in actions)
-                        Padding(
-                          padding: EdgeInsets.only(left: t.space.xxs),
-                          child: Center(child: action),
-                        ),
-                    ],
-                  ),
-                ),
-            ],
+            ),
           ),
-        ),
+          AnimatedSwitcher(
+            duration: AppMotion.duration(context, AppMotion.chip),
+            switchInCurve: AppMotion.easeOut,
+            switchOutCurve: AppMotion.easeOut,
+            child: visible
+                ? Center(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: actions.isEmpty
+                            ? t.space.xxl + t.space.lg
+                            : t.space.page + t.space.xxl + t.space.sm,
+                      ),
+                      child: Text(
+                        title,
+                        key: const Key('detail-collapsed-title'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: t.text.barTitle,
+                      ),
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          if (actions.isNotEmpty)
+            Positioned(
+              right: t.space.xxs,
+              top: 0,
+              bottom: 0,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final action in actions)
+                    Padding(
+                      padding: EdgeInsets.only(left: t.space.xxs),
+                      child: Center(child: action),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    final blurred = visible && !reduce;
+    // Only mount the backdrop blur while collapsed so scrolled-out detail
+    // pages do not keep a full-width saveLayer alive during normal scrolling.
+    return ClipRect(
+      child: RepaintBoundary(
+        child: blurred
+            ? BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                child: bar,
+              )
+            : bar,
       ),
     );
   }

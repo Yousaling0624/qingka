@@ -28,6 +28,8 @@ class Targets extends Table {
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
 }
 
+@TableIndex(name: 'idx_foods_name', columns: {#name})
+@TableIndex(name: 'idx_foods_category', columns: {#category})
 class Foods extends Table {
   TextColumn get id => text()();
   TextColumn get name => text()();
@@ -54,6 +56,8 @@ class Foods extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+@TableIndex(name: 'idx_meal_entries_eaten_at', columns: {#eatenAt})
+@TableIndex(name: 'idx_meal_entries_food_id', columns: {#foodId})
 class MealEntries extends Table {
   TextColumn get id => text()();
   DateTimeColumn get eatenAt => dateTime()();
@@ -81,6 +85,7 @@ class MealEntries extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+@TableIndex(name: 'idx_weight_logs_logged_at', columns: {#loggedAt})
 class WeightLogs extends Table {
   TextColumn get id => text()();
   RealColumn get weightKg => real()();

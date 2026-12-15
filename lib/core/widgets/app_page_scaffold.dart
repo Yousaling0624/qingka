@@ -253,30 +253,32 @@ class _AppPageScaffoldState extends State<AppPageScaffold> {
                   if (blurDisabled || AppMetrics.headerBlurSigma <= 0) {
                     return child!;
                   }
-                  return SoftEdgeBlur(
-                    key: const Key('header-soft-edge-blur'),
-                    edges: [
-                      EdgeBlur(
-                        type: EdgeType.topEdge,
-                        size: headerHeight,
-                        sigma: AppMetrics.headerBlurSigma,
-                        controlPoints: [
-                          ControlPoint(
-                            position: 0,
-                            type: ControlPointType.visible,
-                          ),
-                          ControlPoint(
-                            position: AppMetrics.headerBlurFadeStart,
-                            type: ControlPointType.visible,
-                          ),
-                          ControlPoint(
-                            position: 1,
-                            type: ControlPointType.transparent,
-                          ),
-                        ],
-                      ),
-                    ],
-                    child: child!,
+                  return RepaintBoundary(
+                    child: SoftEdgeBlur(
+                      key: const Key('header-soft-edge-blur'),
+                      edges: [
+                        EdgeBlur(
+                          type: EdgeType.topEdge,
+                          size: headerHeight,
+                          sigma: AppMetrics.headerBlurSigma,
+                          controlPoints: [
+                            ControlPoint(
+                              position: 0,
+                              type: ControlPointType.visible,
+                            ),
+                            ControlPoint(
+                              position: AppMetrics.headerBlurFadeStart,
+                              type: ControlPointType.visible,
+                            ),
+                            ControlPoint(
+                              position: 1,
+                              type: ControlPointType.transparent,
+                            ),
+                          ],
+                        ),
+                      ],
+                      child: child!,
+                    ),
                   );
                 },
                 child: scrollView,
