@@ -95,6 +95,10 @@ class NutritionMath {
   static double dailyDeficitFromWeeklyRate(double weeklyRateKg) =>
       (weeklyRateKg.abs() * 7700) / 7;
 
+  /// Inverse of [dailyDeficitFromWeeklyRate]; negative for weight loss.
+  static double weeklyRateFromDailyDeficit(double dailyDeficit) =>
+      -(dailyDeficit.abs() * 7) / 7700;
+
   static int safeCalorieTarget({
     required double tdee,
     required double deficit,

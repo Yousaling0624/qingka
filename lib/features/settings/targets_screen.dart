@@ -8,6 +8,7 @@ import '../../core/models/models.dart';
 import '../../core/providers.dart';
 import '../../core/services/ai_target_service.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../core/utils/nutrition.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_detail_scaffold.dart';
 import '../../core/widgets/bento.dart';
@@ -27,6 +28,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
   late final TextEditingController _carbs;
   late final TextEditingController _sodium;
   late final TextEditingController _deficit;
+  late double _weeklyRate;
   bool _saving = false;
   bool _calculating = false;
   TargetPlan? _lastPlan;
@@ -50,6 +52,17 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
     );
     final storedDeficit = ref.read(plannedDeficitProvider);
     _deficit = TextEditingController(text: storedDeficit.round().toString());
+    final profile = ref.read(profileProvider).value;
+    final activePlan = ref.read(activePlanProvider).value;
+    final profileRate =
+        activePlan?.weeklyRateKg ?? profile?.weeklyRateKg ?? -0.5;
+    if (storedDeficit > 0) {
+      _weeklyRate = NutritionMath.weeklyRateFromDailyDeficit(storedDeficit)
+          .clamp(-1.0, -0.25)
+          .toDouble();
+    } else {
+      _weeklyRate = -(profileRate.abs().clamp(0.25, 1.0).toDouble());
+    }
   }
 
   @override
@@ -93,6 +106,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
             weights: weights,
             currentTarget: currentTarget,
             currentDeficit: typedDeficit ?? ref.read(plannedDeficitProvider),
+            weeklyRateKg: _weeklyRate,
             config: config,
             forceAi: forceAi,
           );
@@ -181,6 +195,17 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
               sodiumMg: sodium,
               deficitKcal: deficit,
             );
+        final profile = await db.getProfile();
+        if (profile != null) {
+          await db.updateProfilePlan(weeklyRateKg: _weeklyRate);
+          await ref
+              .read(weightPlanServiceProvider)
+              .syncProfileGoals(
+                goalWeightKg: profile.goalWeightKg,
+                weeklyRateKg: _weeklyRate,
+                activityLevel: profile.activityLevel,
+              );
+        }
       });
       if (!mounted) return;
       Navigator.of(context).pop();
@@ -269,10 +294,56 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
                 'kcal',
                 keyboardType: TextInputType.number,
                 enabled: !_calculating,
+                onChanged: (value) {
+                  final parsed = double.tryParse(value.trim());
+                  if (parsed == null || !parsed.isFinite || parsed <= 0) return;
+                  final derived = NutritionMath.weeklyRateFromDailyDeficit(
+                    parsed,
+                  ).clamp(-1.0, -0.25).toDouble();
+                  if ((derived - _weeklyRate).abs() > 0.005) {
+                    setState(() => _weeklyRate = derived);
+                  }
+                },
+              ),
+              SizedBox(height: t.space.md),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: t.space.sm,
+                runSpacing: t.space.xxs,
+                children: [
+                  Text('每周减重速度', style: t.text.bodyStrong),
+                  Text(
+                    '每周 ${_weeklyRate.abs().toStringAsFixed(2)} kg',
+                    style: t.text.numberSmall.copyWith(color: t.accentStrong),
+                  ),
+                ],
+              ),
+              Slider(
+                value: _weeklyRate,
+                min: -1.0,
+                max: -0.25,
+                divisions: 15,
+                activeColor: t.accentStrong,
+                inactiveColor: t.track,
+                label: '${_weeklyRate.abs().toStringAsFixed(2)} kg/周',
+                onChanged: _calculating
+                    ? null
+                    : (value) => setState(() {
+                        _weeklyRate = value;
+                        _deficit.text =
+                            NutritionMath.dailyDeficitFromWeeklyRate(value)
+                                .round()
+                                .toString();
+                      }),
+              ),
+              Text(
+                '对应每日缺口约 ${NutritionMath.dailyDeficitFromWeeklyRate(_weeklyRate).round()} kcal/天（1 kg 脂肪 ≈ 7700 kcal）。拖动速度会同步更新上面的每日缺口，AI 自动计划会按你设定的缺口生成热量与宏量。',
+                style: t.text.caption.copyWith(color: t.textSecondary),
               ),
               SizedBox(height: t.space.sm),
               Text(
-                'AI 自动计划会同时生成每日缺口和热量目标；手动填写建议 300–500 kcal，填 0 表示不预设缺口。首页「还可吃」= 基础代谢 + 近 7 天平均活动 − 计划缺口 − 今日摄入。',
+                '每日缺口也可直接填写，建议 300–500 kcal，填 0 表示不预设缺口。首页「还可吃」= 基础代谢 + 近 7 天平均活动 − 计划缺口 − 今日摄入。',
                 style: t.text.caption.copyWith(color: t.textSecondary),
               ),
             ],
@@ -322,7 +393,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
               SizedBox(width: t.space.sm),
               Expanded(
                 child: Text(
-                  '自动计划优先读取 Health Connect 基础代谢；活动量使用近 7 个完整日的均值，不满 7 天时按已有完整日平均，第一天还没有完整日均值时按资料里的活动水平估算。AI 会结合近 14 天饮食、体重和每周目标生成热量、宏量与每日缺口，并在当天缓存结果，避免刷新时跳动。每日摄入不会低于 1200/1500 kcal 的绝对安全下限；可以低于 BMR，缺口由饮食和活动共同创造。',
+                  '自动计划优先读取 Health Connect 基础代谢；活动量使用近 7 个完整日的均值，不满 7 天时按已有完整日平均，第一天还没有完整日均值时按资料里的活动水平估算。AI 会结合近 14 天饮食和体重，并严格按你设定的每周减重速度/每日缺口安排热量与宏量，不会擅自改回默认缺口；结果当天缓存，避免刷新时跳动。每日摄入不会低于 1200/1500 kcal 的绝对安全下限；可以低于 BMR，缺口由饮食和活动共同创造。',
                   style: t.text.caption.copyWith(color: t.textSecondary),
                 ),
               ),
@@ -362,6 +433,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
     String suffix, {
     TextInputType? keyboardType,
     bool enabled = true,
+    ValueChanged<String>? onChanged,
   }) {
     final t = context.tokens;
     return Column(
@@ -375,6 +447,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
           keyboardType:
               keyboardType ??
               const TextInputType.numberWithOptions(decimal: true),
+          onChanged: onChanged,
           decoration: InputDecoration(suffixText: suffix),
         ),
       ],
