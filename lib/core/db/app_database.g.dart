@@ -5998,6 +5998,26 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   );
   late final $GoalMilestonesTable goalMilestones = $GoalMilestonesTable(this);
   late final $WeightPlansTable weightPlans = $WeightPlansTable(this);
+  late final Index idxFoodsName = Index(
+    'idx_foods_name',
+    'CREATE INDEX idx_foods_name ON foods (name)',
+  );
+  late final Index idxFoodsCategory = Index(
+    'idx_foods_category',
+    'CREATE INDEX idx_foods_category ON foods (category)',
+  );
+  late final Index idxMealEntriesEatenAt = Index(
+    'idx_meal_entries_eaten_at',
+    'CREATE INDEX idx_meal_entries_eaten_at ON meal_entries (eaten_at)',
+  );
+  late final Index idxMealEntriesFoodId = Index(
+    'idx_meal_entries_food_id',
+    'CREATE INDEX idx_meal_entries_food_id ON meal_entries (food_id)',
+  );
+  late final Index idxWeightLogsLoggedAt = Index(
+    'idx_weight_logs_logged_at',
+    'CREATE INDEX idx_weight_logs_logged_at ON weight_logs (logged_at)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -6013,6 +6033,11 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     fastingSessions,
     goalMilestones,
     weightPlans,
+    idxFoodsName,
+    idxFoodsCategory,
+    idxMealEntriesEatenAt,
+    idxMealEntriesFoodId,
+    idxWeightLogsLoggedAt,
   ];
 }
 

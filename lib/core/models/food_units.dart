@@ -40,15 +40,24 @@ class FoodUnit {
 
 /// Decodes the JSON array stored on a food. Invalid entries are ignored so a
 /// bad row cannot break the add-food screen.
+///
+/// Results are cached by the raw string: the same few hundred `unitsJson`
+/// values repeat across rows and rebuilds, so parsing once avoids repeated
+/// `jsonDecode` calls in list items.
+final Map<String, List<FoodUnit>> _unitsCache = {};
+
 List<FoodUnit> decodeFoodUnits(String raw) {
-  if (raw.trim().isEmpty) return const [];
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return const [];
+  final cached = _unitsCache[trimmed];
+  if (cached != null) return cached;
   dynamic decoded;
   try {
-    decoded = jsonDecode(raw);
+    decoded = jsonDecode(trimmed);
   } catch (_) {
-    return const [];
+    return _storeUnits(trimmed, const []);
   }
-  if (decoded is! List) return const [];
+  if (decoded is! List) return _storeUnits(trimmed, const []);
   final units = <FoodUnit>[];
   final labels = <String>{};
   for (final item in decoded) {
@@ -56,6 +65,14 @@ List<FoodUnit> decodeFoodUnits(String raw) {
     if (unit == null || !labels.add(unit.label)) continue;
     units.add(unit);
   }
+  return _storeUnits(trimmed, List.unmodifiable(units));
+}
+
+List<FoodUnit> _storeUnits(String key, List<FoodUnit> units) {
+  // Bound the cache so importing large external libraries cannot grow it
+  // without limit.
+  if (_unitsCache.length >= 2048) _unitsCache.clear();
+  _unitsCache[key] = units;
   return units;
 }
 
@@ -79,16 +96,19 @@ String encodeFoodUnits(Iterable<FoodUnit> units) {
 /// We only derive a unit when the label names a real serving and the amount
 /// can be parsed. Gram labels deliberately return null: the UI already has a
 /// dedicated 克 option.
+final RegExp _servingLabelPattern = RegExp(r'^(\d+(?:\.\d+)?|半)\s*(.+)$');
+final RegExp _gramUnitPattern = RegExp(r'^(g|gram|grams|克|千克|kg|ml|毫升|升|l)$');
+
 FoodUnit? legacyUnitFromPortionLabel(String label, double portionGrams) {
   final text = label.trim();
   if (text.isEmpty || !portionGrams.isFinite || portionGrams <= 0) return null;
-  final match = RegExp(r'^(\d+(?:\.\d+)?|半)\s*(.+)$').firstMatch(text);
+  final match = _servingLabelPattern.firstMatch(text);
   if (match == null) return null;
   final rawAmount = match.group(1)!;
   final unitLabel = match.group(2)!.trim();
   if (unitLabel.isEmpty) return null;
   final lower = unitLabel.toLowerCase();
-  if (RegExp(r'^(g|gram|grams|克|千克|kg|ml|毫升|升|l)$').hasMatch(lower)) {
+  if (_gramUnitPattern.hasMatch(lower)) {
     return null;
   }
   final amount = rawAmount == '半' ? 0.5 : double.tryParse(rawAmount);

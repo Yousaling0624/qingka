@@ -61,8 +61,7 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final recsAsync = ref.watch(recommendationsProvider);
-    final now = ref.watch(nowProvider).value ?? DateTime.now();
-    final meal = mealTypeForTime(now);
+    final meal = ref.watch(mealTypeProvider);
     final result = recsAsync.value ?? RecommendationResult.empty;
     final recs = result.recommendations;
     final loading = recsAsync.isLoading;

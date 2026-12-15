@@ -19,9 +19,18 @@ val hasReleaseSigning = keystorePropertiesFile.exists()
 
 android {
     namespace = "com.yousa.qingka"
-    // health / permission_handler / flutter_local_notifications 需要 SDK 37。
+    // health / flutter_local_notifications 需要 SDK 37。
     compileSdk = 37
     ndkVersion = flutter.ndkVersion
+
+    packaging {
+        jniLibs {
+            // Compress bundled .so files in the APK (minSdk >= 23 defaults to
+            // stored/uncompressed). Shrinks each ABI split noticeably; libs are
+            // extracted at install time instead of mapped from the APK.
+            useLegacyPackaging = true
+        }
+    }
 
     compileOptions {
         isCoreLibraryDesugaringEnabled = true

@@ -41,6 +41,7 @@ class SettingsKeys {
   static const preferencesAvoid = 'preferences.avoid';
   static const lastBackupAt = 'backup.lastExportedAt';
   static const foodSeedVersion = 'foods.seedVersion';
+  static const foodComboSeedVersion = 'foods.comboSeedVersion';
 }
 
 class DaySummary {

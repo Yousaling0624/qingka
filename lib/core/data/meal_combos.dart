@@ -56,19 +56,41 @@ class MealCombo {
 abstract final class MealComboLibrary {
   static List<MealCombo> get combos => mealCombos;
 
+  static final RegExp _normalizePattern = RegExp(r'[\s·•,，.。()（）/\\-]');
+
   static String normalize(String value) =>
-      value.trim().toLowerCase().replaceAll(RegExp(r'[\s·•,，.。()（）/\\-]'), '');
+      value.trim().toLowerCase().replaceAll(_normalizePattern, '');
+
+  /// Normalized name/alias terms and search terms computed once, so search
+  /// and lookups do not re-normalize every combo on each keystroke.
+  static final List<
+    ({
+      MealCombo combo,
+      String name,
+      List<String> exactTerms,
+      List<String> searchTerms,
+    })
+  >
+  _index = [
+    for (final combo in mealCombos)
+      (
+        combo: combo,
+        name: normalize(combo.name),
+        exactTerms: [normalize(combo.name), ...combo.aliases.map(normalize)],
+        searchTerms: [
+          for (final term in combo.searchTerms)
+            if (normalize(term).length >= 2) normalize(term),
+        ],
+      ),
+  ];
 
   /// Exact name or alias match. Used before merging photo items, so an
   /// already-whole combo is never folded into itself.
   static MealCombo? exact(String query) {
     final q = normalize(query);
     if (q.isEmpty) return null;
-    for (final combo in mealCombos) {
-      if (normalize(combo.name) == q) return combo;
-      for (final alias in combo.aliases) {
-        if (normalize(alias) == q) return combo;
-      }
+    for (final entry in _index) {
+      if (entry.exactTerms.contains(q)) return entry.combo;
     }
     return null;
   }
@@ -82,11 +104,10 @@ abstract final class MealComboLibrary {
     // Contained matching is only safe for a reasonably specific query:
     // "黑椒" should not silently become a black-pepper pork-chop rice.
     if (q.length < 3) return null;
-    for (final combo in mealCombos) {
-      for (final term in combo.searchTerms) {
-        final value = normalize(term);
-        if (value.length >= 2 && (q.contains(value) || value.contains(q))) {
-          return combo;
+    for (final entry in _index) {
+      for (final value in entry.searchTerms) {
+        if (q.contains(value) || value.contains(q)) {
+          return entry.combo;
         }
       }
     }
@@ -98,12 +119,11 @@ abstract final class MealComboLibrary {
     final q = normalize(query);
     if (q.isEmpty) return const [];
     final names = <String>[];
-    for (final combo in mealCombos) {
-      final hit = combo.searchTerms.any((term) {
-        final value = normalize(term);
-        return value.length >= 2 && (value.contains(q) || q.contains(value));
-      });
-      if (hit && !names.contains(combo.name)) names.add(combo.name);
+    for (final entry in _index) {
+      final hit = entry.searchTerms.any(
+        (value) => value.contains(q) || q.contains(value),
+      );
+      if (hit && !names.contains(entry.name)) names.add(entry.combo.name);
       if (names.length >= limit) break;
     }
     return names;

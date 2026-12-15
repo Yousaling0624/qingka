@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -65,7 +67,10 @@ class AddFoodScreen extends ConsumerStatefulWidget {
 
 class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
   final _search = TextEditingController();
+  Timer? _searchDebounce;
   String _filter = '全部';
+
+  static const _searchDebounceDuration = Duration(milliseconds: 180);
 
   @override
   void initState() {
@@ -77,8 +82,25 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _search.dispose();
     super.dispose();
+  }
+
+  void _onSearchChanged(String value) {
+    setState(() {});
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(_searchDebounceDuration, () {
+      if (!mounted) return;
+      ref.read(foodSearchQueryProvider.notifier).set(value);
+    });
+  }
+
+  void _clearSearch() {
+    _searchDebounce?.cancel();
+    _search.clear();
+    ref.read(foodSearchQueryProvider.notifier).set('');
+    setState(() {});
   }
 
   bool get _isHistoryFilter =>
@@ -88,9 +110,13 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final results = ref.watch(foodSearchResultsProvider);
-    final historyAsync = ref.watch(foodHistoryProvider);
     final query = _search.text.trim();
     final showHistory = _isHistoryFilter && query.isEmpty;
+    // History loads a 60-day stream; only subscribe while the history filters
+    // are selected instead of on every add-food visit.
+    final historyAsync = _isHistoryFilter
+        ? ref.watch(foodHistoryProvider)
+        : null;
     return AppDetailScaffold(
       title: '添加食物',
       subtitle:
@@ -135,21 +161,14 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
               child: TextField(
                 controller: _search,
                 textInputAction: TextInputAction.search,
-                onChanged: (value) {
-                  setState(() {});
-                  ref.read(foodSearchQueryProvider.notifier).set(value);
-                },
+                onChanged: _onSearchChanged,
                 decoration: InputDecoration(
                   hintText: '搜索食物、菜品或拼音',
                   prefixIcon: const Icon(Icons.search_rounded, size: 21),
                   suffixIcon: _search.text.isEmpty
                       ? null
                       : IconButton(
-                          onPressed: () {
-                            _search.clear();
-                            ref.read(foodSearchQueryProvider.notifier).set('');
-                            setState(() {});
-                          },
+                          onPressed: _clearSearch,
                           icon: const Icon(Icons.close_rounded, size: 19),
                         ),
                 ),
@@ -234,7 +253,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
           ]),
         ),
         if (showHistory)
-          ..._buildHistorySlivers(historyAsync)
+          ..._buildHistorySlivers(historyAsync!)
         else
           ...results.when(
             loading: () => <Widget>[
@@ -273,7 +292,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
             data: (foods) {
               List<Food> filtered;
               if (_isHistoryFilter) {
-                final ids = _historyItems(historyAsync.value)
+                final ids = _historyItems(historyAsync?.value)
                     .map((item) => item.food.id);
                 final idSet = ids.toSet();
                 filtered = foods

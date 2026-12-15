@@ -26,6 +26,16 @@ class _AppShellState extends ConsumerState<AppShell>
     with WidgetsBindingObserver {
   int _index = 0;
 
+  /// Built once so switching tabs only changes [IndexedStack.index] instead
+  /// of handing every tab a fresh widget instance (which would rebuild all
+  /// four tab subtrees on each tab switch).
+  late final List<Widget> _pages = [
+    HomeScreen(onOpenLog: () => setState(() => _index = 1)),
+    const LogScreen(),
+    const TrendsScreen(),
+    const SettingsScreen(),
+  ];
+
   String get _meal => mealTypeForTime(DateTime.now());
 
   String get _day =>
@@ -97,20 +107,13 @@ class _AppShellState extends ConsumerState<AppShell>
       },
     );
 
-    final pages = [
-      HomeScreen(onOpenLog: () => setState(() => _index = 1)),
-      const LogScreen(),
-      const TrendsScreen(),
-      const SettingsScreen(),
-    ];
-
     return AppBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         extendBody: true,
         body: _TabTransition(
           index: _index,
-          child: IndexedStack(index: _index, children: pages),
+          child: IndexedStack(index: _index, children: _pages),
         ),
         bottomNavigationBar: FloatingNavBar(
           index: _index,

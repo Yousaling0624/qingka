@@ -557,14 +557,16 @@ class _EntryThumbnail extends StatelessWidget {
     );
     final path = entry.photoPath;
     if (path == null || path.isEmpty) return fallback;
-    final file = File(path);
-    if (!file.existsSync()) return fallback;
+    // Avoid existsSync(): a missing/corrupt file falls through to
+    // errorBuilder, and decoding at the tile size keeps every row cheap.
     return ClipRRect(
       borderRadius: BorderRadius.circular(t.radii.iconTile),
       child: Image.file(
-        file,
+        File(path),
         width: AppSpacing.s40,
         height: AppSpacing.s40,
+        cacheWidth: 120,
+        cacheHeight: 120,
         fit: BoxFit.cover,
         errorBuilder: (context, error, stackTrace) => fallback,
       ),

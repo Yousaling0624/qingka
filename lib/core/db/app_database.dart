@@ -33,11 +33,27 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.e);
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
+
+  static const _indexStatements = [
+    'CREATE INDEX IF NOT EXISTS idx_foods_name ON foods (name)',
+    'CREATE INDEX IF NOT EXISTS idx_foods_category ON foods (category)',
+    'CREATE INDEX IF NOT EXISTS idx_meal_entries_eaten_at '
+        'ON meal_entries (eaten_at)',
+    'CREATE INDEX IF NOT EXISTS idx_meal_entries_food_id '
+        'ON meal_entries (food_id)',
+    'CREATE INDEX IF NOT EXISTS idx_weight_logs_logged_at '
+        'ON weight_logs (logged_at)',
+  ];
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    onCreate: (m) async => m.createAll(),
+    onCreate: (m) async {
+      await m.createAll();
+      for (final statement in _indexStatements) {
+        await customStatement(statement);
+      }
+    },
     onUpgrade: (m, from, to) async {
       if (from < 2) {
         // v2 adds structured serving units and a unit snapshot on entries.
@@ -57,7 +73,14 @@ class AppDatabase extends _$AppDatabase {
         // active plan backfilled from their profile on startup.
         await m.createTable(weightPlans);
       }
-      if (from > 4) {
+      if (from < 5) {
+        // v5 adds indexes for date-range, name lookup and category sorting
+        // queries over the growing food library and meal history.
+        for (final statement in _indexStatements) {
+          await customStatement(statement);
+        }
+      }
+      if (from > 5) {
         // 抛错比静默使用缺少列的旧库更安全。
         throw UnsupportedError('缺少数据库迁移：v$from -> v$to');
       }
@@ -69,6 +92,10 @@ class AppDatabase extends _$AppDatabase {
   /// once, while still letting users keep deleted foods deleted afterwards.
   static const currentFoodSeedVersion = 3;
 
+  /// Version of the bundled whole-meal combos seeded into `foods`. Bump when
+  /// `mealCombos` changes so existing installs merge new rows once.
+  static const currentComboSeedVersion = 1;
+
   /// Seeds the base food library on a fresh database and merges new curated
   /// rows into existing installs.
   ///
@@ -76,12 +103,26 @@ class AppDatabase extends _$AppDatabase {
   /// the latest nutrition/units because history stores its own snapshot and
   /// there is no UI for editing curated foods.
   Future<void> seedIfNeeded() async {
+    final storedVersion =
+        int.tryParse(await getSetting(SettingsKeys.foodSeedVersion) ?? '') ?? 0;
+    final storedComboVersion =
+        int.tryParse(
+          await getSetting(SettingsKeys.foodComboSeedVersion) ?? '',
+        ) ??
+        0;
+    // Steady state: everything bundled has already been merged. Skip reading
+    // the whole (now several-thousand-row) foods table on every launch.
+    if (storedVersion >= currentFoodSeedVersion &&
+        storedComboVersion >= currentComboSeedVersion) {
+      return;
+    }
+
     final existing = await select(foods).get();
     final existingByName = {for (final food in existing) food.name: food};
     final existingNames = existingByName.keys.toSet();
-    final storedVersion =
-        int.tryParse(await getSetting(SettingsKeys.foodSeedVersion) ?? '') ?? 0;
     final loadSeed = existing.isEmpty || storedVersion < currentFoodSeedVersion;
+    final mergeCombos =
+        existing.isEmpty || storedComboVersion < currentComboSeedVersion;
     final rows = <FoodsCompanion>[];
     final updates = <(String, FoodsCompanion)>[];
     const uuid = Uuid();
@@ -144,40 +185,52 @@ class AppDatabase extends _$AppDatabase {
       }
     }
 
-    for (final combo in mealCombos) {
-      if (!existingNames.add(combo.name)) continue;
-      rows.add(
-        FoodsCompanion.insert(
-          id: uuid.v4(),
-          name: combo.name,
-          pinyin: Value(combo.pinyin),
-          category: combo.category,
-          caloriesPer100g: combo.caloriesPer100g,
-          proteinPer100g: combo.proteinPer100g,
-          fatPer100g: combo.fatPer100g,
-          carbsPer100g: combo.carbsPer100g,
-          sodiumPer100g: combo.sodiumPer100g,
-          defaultPortionGrams: Value(combo.portionGrams),
-          portionLabel: Value(combo.portionLabel),
-          unitsJson: Value(
-            encodeFoodUnits([FoodUnit(label: '份', grams: combo.portionGrams)]),
+    if (mergeCombos) {
+      for (final combo in mealCombos) {
+        if (!existingNames.add(combo.name)) continue;
+        rows.add(
+          FoodsCompanion.insert(
+            id: uuid.v4(),
+            name: combo.name,
+            pinyin: Value(combo.pinyin),
+            category: combo.category,
+            caloriesPer100g: combo.caloriesPer100g,
+            proteinPer100g: combo.proteinPer100g,
+            fatPer100g: combo.fatPer100g,
+            carbsPer100g: combo.carbsPer100g,
+            sodiumPer100g: combo.sodiumPer100g,
+            defaultPortionGrams: Value(combo.portionGrams),
+            portionLabel: Value(combo.portionLabel),
+            unitsJson: Value(
+              encodeFoodUnits([
+                FoodUnit(label: '份', grams: combo.portionGrams),
+              ]),
+            ),
+            source: const Value('estimate'),
+            isCustom: const Value(false),
           ),
-          source: const Value('estimate'),
-          isCustom: const Value(false),
-        ),
-      );
+        );
+      }
     }
 
-    if (rows.isNotEmpty) {
-      await batch((batch) => batch.insertAll(foods, rows));
-    }
-    for (final (id, patch) in updates) {
-      await (update(foods)..where((f) => f.id.equals(id))).write(patch);
+    if (rows.isNotEmpty || updates.isNotEmpty) {
+      await batch((batch) {
+        if (rows.isNotEmpty) batch.insertAll(foods, rows);
+        for (final (id, patch) in updates) {
+          batch.update(foods, patch, where: (f) => f.id.equals(id));
+        }
+      });
     }
     if (loadSeed) {
       await setSetting(
         SettingsKeys.foodSeedVersion,
         currentFoodSeedVersion.toString(),
+      );
+    }
+    if (mergeCombos) {
+      await setSetting(
+        SettingsKeys.foodComboSeedVersion,
+        currentComboSeedVersion.toString(),
       );
     }
   }
@@ -362,6 +415,26 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<List<Food>> getAllFoods() => select(foods).get();
+
+  /// Foods matching [ids], fetched in chunks to stay under SQLite's bound
+  /// variable limit.
+  Future<List<Food>> getFoodsByIds(Iterable<String> ids) async {
+    final list = ids.toSet().toList();
+    if (list.isEmpty) return const [];
+    const chunkSize = 500;
+    if (list.length <= chunkSize) {
+      return (select(foods)..where((f) => f.id.isIn(list))).get();
+    }
+    final result = <Food>[];
+    for (var i = 0; i < list.length; i += chunkSize) {
+      final end = i + chunkSize > list.length ? list.length : i + chunkSize;
+      final chunk = list.sublist(i, end);
+      result.addAll(
+        await (select(foods)..where((f) => f.id.isIn(chunk))).get(),
+      );
+    }
+    return result;
+  }
 
   /// Exact (trimmed) name lookup used when importing recognized dishes and
   /// resolving a typed dish name against the local library.

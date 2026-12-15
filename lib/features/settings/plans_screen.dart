@@ -63,7 +63,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
     final plans = plansAsync.value ?? const <WeightPlan>[];
     final profile = ref.watch(profileProvider).value;
     final logs = ref.watch(weightLogsProvider).value ?? const <WeightLog>[];
-    final now = ref.watch(nowProvider).value ?? DateTime.now();
+    final now = ref.watch(clockHourProvider);
 
     WeightPlan? active;
     final history = <WeightPlan>[];

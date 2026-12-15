@@ -303,7 +303,14 @@ final foodHistoryProvider = StreamProvider<FoodHistory>((ref) {
   final start = DateTime(now.year, now.month, now.day - 59);
   final end = DateTime(now.year, now.month, now.day + 1);
   return db.watchEntriesBetween(start, end).asyncMap((entries) async {
-    final foods = await db.getAllFoods();
+    // Only foods referenced by recent entries can appear in the history; avoid
+    // loading the whole food library on every entry change.
+    final ids = <String>{
+      for (final entry in entries)
+        if (entry.foodId != null && entry.foodId!.isNotEmpty) entry.foodId!,
+    };
+    if (ids.isEmpty) return FoodHistory.empty;
+    final foods = await db.getFoodsByIds(ids);
     return buildFoodHistory(entries: entries, foods: foods);
   });
 });
@@ -953,6 +960,13 @@ final daySummariesProvider = FutureProvider<List<DaySummary>>((ref) async {
       (sevenDayAverage > 0 ? sevenDayAverage : fallbackActive);
 
   final result = <DaySummary>[];
+  final entriesByDay = <DateTime, List<MealEntry>>{};
+  for (final entry in entries) {
+    entriesByDay.putIfAbsent(startOfDay(entry.eatenAt), () => []).add(entry);
+  }
+  final samplesByDay = <DateTime, HealthSample>{
+    for (final sample in samples) startOfDay(sample.day): sample,
+  };
   for (var i = 0; i < 31; i++) {
     final day = start.add(Duration(days: i));
     var intake = 0.0;
@@ -961,30 +975,23 @@ final daySummariesProvider = FutureProvider<List<DaySummary>>((ref) async {
     var carbs = 0.0;
     var entryCount = 0;
     final caloriesByMeal = <String, double>{};
-    for (final entry in entries) {
-      if (isSameDay(entry.eatenAt, day)) {
-        intake += entry.calories;
-        protein += entry.proteinG;
-        fat += entry.fatG;
-        carbs += entry.carbsG;
-        entryCount++;
-        caloriesByMeal.update(
-          entry.mealType,
-          (value) => value + entry.calories,
-          ifAbsent: () => entry.calories,
-        );
-      }
+    for (final entry in entriesByDay[day] ?? const <MealEntry>[]) {
+      intake += entry.calories;
+      protein += entry.proteinG;
+      fat += entry.fatG;
+      carbs += entry.carbsG;
+      entryCount++;
+      caloriesByMeal.update(
+        entry.mealType,
+        (value) => value + entry.calories,
+        ifAbsent: () => entry.calories,
+      );
     }
     var active = fallbackActive;
     if (isSameDay(day, today)) {
       active = todayActive;
     } else {
-      for (final sample in samples) {
-        if (isSameDay(sample.day, day)) {
-          active = sample.activeCalories;
-          break;
-        }
-      }
+      active = samplesByDay[day]?.activeCalories ?? active;
     }
     final burn = (isSameDay(day, today) ? todayBmr : formulaBmr) + active;
     result.add(
