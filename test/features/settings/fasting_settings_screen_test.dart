@@ -16,12 +16,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    const plan = FastingPlan(
-      enabled: true,
-      startHour: 12,
-      endHour: 20,
-      protocol: '16:8',
-    );
+    const plan = FastingPlan(enabled: true, startHour: 12);
 
     await tester.pumpWidget(
       ProviderScope(
@@ -41,6 +36,11 @@ void main() {
 
     expect(find.text('进食窗口中 · 剩 7:00'), findsOneWidget);
     expect(find.text('16:8 表示每天 16 小时断食、8 小时进食。'), findsOneWidget);
+    expect(find.text('早餐 30% · 午餐 40% · 晚餐 30%'), findsOneWidget);
+    expect(find.text('第一餐 40–50% · 第二餐 50–60%'), findsOneWidget);
+    expect(find.text('18:6'), findsNothing);
+    expect(find.text('14:10'), findsNothing);
+    expect(find.text('20:4'), findsNothing);
     expect(find.textContaining('孕期'), findsNothing);
 
     PillButton saveButton() =>
@@ -52,11 +52,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('孕期'), findsOneWidget);
 
-    await tester.tap(find.text('18:6'));
+    await tester.tap(find.text('吃两餐'));
     await tester.pumpAndSettle();
 
-    expect(find.text('12:00'), findsOneWidget);
-    expect(find.text('18:00'), findsOneWidget);
+    expect(find.textContaining('13:00'), findsWidgets);
+    expect(find.textContaining('19:00'), findsWidgets);
     expect(saveButton().onPressed, isNotNull);
   });
 }

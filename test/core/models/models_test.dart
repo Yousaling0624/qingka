@@ -5,12 +5,7 @@ import '../../support/fixtures.dart';
 
 void main() {
   group('FastingPlan', () {
-    const plan = FastingPlan(
-      enabled: true,
-      startHour: 12,
-      endHour: 20,
-      protocol: '16:8',
-    );
+    const plan = FastingPlan(enabled: true, startHour: 12);
 
     test('builds same-day windows', () {
       final day = DateTime(2026, 1, 1);
@@ -18,15 +13,30 @@ void main() {
       expect(plan.windowEnd(day), DateTime(2026, 1, 1, 20));
     });
 
+    test('always keeps an 8-hour eating window', () {
+      expect(plan.endHour, 20);
+      expect(const FastingPlan(enabled: true, startHour: 20).endHour, 4);
+      expect(FastingPlan.fastingHours, 16);
+      expect(FastingPlan.eatingHours, 8);
+    });
+
+    test('meal plan defaults to three meals and parses stored values', () {
+      expect(plan.mealPlan, FastingMealPlan.threeMeals);
+      expect(
+        FastingMealPlan.fromStorage('two_meals'),
+        FastingMealPlan.twoMeals,
+      );
+      expect(
+        FastingMealPlan.fromStorage('unknown'),
+        FastingMealPlan.threeMeals,
+      );
+      expect(FastingMealPlan.fromStorage(null), FastingMealPlan.threeMeals);
+    });
+
     test(
       'builds a window that ends on the next day when crossing midnight',
       () {
-        const overnight = FastingPlan(
-          enabled: true,
-          startHour: 20,
-          endHour: 4,
-          protocol: '20:4',
-        );
+        const overnight = FastingPlan(enabled: true, startHour: 20);
         expect(
           overnight.windowEnd(DateTime(2026, 1, 1)),
           DateTime(2026, 1, 2, 4),
@@ -35,12 +45,7 @@ void main() {
     );
 
     test('overnight eating window stays open after midnight', () {
-      const overnight = FastingPlan(
-        enabled: true,
-        startHour: 20,
-        endHour: 4,
-        protocol: '20:4',
-      );
+      const overnight = FastingPlan(enabled: true, startHour: 20);
       final now = DateTime(2026, 1, 2, 2);
 
       expect(overnight.isEatingWindow(now), isTrue);
@@ -55,12 +60,7 @@ void main() {
     });
 
     test('overnight window closes at its end and reopens in the evening', () {
-      const overnight = FastingPlan(
-        enabled: true,
-        startHour: 20,
-        endHour: 4,
-        protocol: '20:4',
-      );
+      const overnight = FastingPlan(enabled: true, startHour: 20);
 
       expect(overnight.isEatingWindow(DateTime(2026, 1, 2, 4)), isFalse);
       expect(overnight.isEatingWindow(DateTime(2026, 1, 2, 19)), isFalse);

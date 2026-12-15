@@ -538,15 +538,13 @@ final fastingPlanProvider = Provider<FastingPlan>((ref) {
   final enabled = settings[SettingsKeys.fastingEnabled] != 'false';
   final start =
       int.tryParse(settings[SettingsKeys.fastingStartHour] ?? '') ?? 12;
-  var end = int.tryParse(settings[SettingsKeys.fastingEndHour] ?? '') ?? 20;
-  if (start < 0 || start > 23 || end < 0 || end > 23 || start >= end) {
-    return FastingPlan.defaults;
-  }
+  if (start < 0 || start > 23) return FastingPlan.defaults;
   return FastingPlan(
     enabled: enabled,
     startHour: start,
-    endHour: end,
-    protocol: settings[SettingsKeys.fastingProtocol] ?? '16:8',
+    mealPlan: FastingMealPlan.fromStorage(
+      settings[SettingsKeys.fastingMealPlan],
+    ),
   );
 });
 

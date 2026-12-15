@@ -132,8 +132,8 @@ class SettingsScreen extends ConsumerWidget {
               iconColor: t.featureFasting,
               title: '轻断食',
               subtitle: plan.enabled
-                  ? '${plan.protocol} · ${formatHour(plan.startHour)}–'
-                        '${formatHour(plan.endHour)}'
+                  ? '16:8 · ${formatHour(plan.startHour)}–'
+                        '${formatHour(plan.endHour)} · ${plan.mealPlan.label}'
                   : '三餐模式',
               onTap: () => context.push('/settings/fasting'),
             ),
