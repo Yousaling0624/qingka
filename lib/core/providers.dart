@@ -224,13 +224,19 @@ final onboardingDoneProvider = Provider<bool>((ref) {
 final macroTargetsProvider = Provider<MacroTargets?>((ref) {
   final target = ref.watch(targetsProvider).value;
   if (target == null) return null;
-  return MacroTargets(
+  final stored = MacroTargets(
     calories: target.calories,
     proteinG: target.proteinG,
     fatG: target.fatG,
     carbsG: target.carbsG,
     sodiumMg: target.sodiumMg,
   );
+  // The home card's calorie target is the live budget (BMR + 7-day average
+  // activity - deficit). Keep the macro grams on the same calorie budget so
+  // the rings and the AI meal allocation never show a different total.
+  final budget = ref.watch(dailyEnergyBudgetProvider);
+  if (budget == null) return stored;
+  return NutritionMath.scaleMacros(stored, budget.calorieBudget.round());
 });
 
 class SelectedDayNotifier extends Notifier<DateTime> {
@@ -398,7 +404,11 @@ DailyEnergyBudget _dailyEnergyBudget({
   required double plannedDeficit,
   required double intake,
 }) {
-  final fallbackActive = sevenDayAverage > 0
+  // The daily target uses the past seven-day average activity, not today's
+  // partial-day reading: a morning sync of a few kcal must not collapse the
+  // target onto BMR and diverge from the AI/local target plan. Before any
+  // complete day exists (first day), fall back to the profile activity level.
+  final targetActive = sevenDayAverage > 0
       ? sevenDayAverage
       : NutritionMath.estimatedActiveCalories(profile.activityLevel);
   // Health Connect's BMR record (when the user has granted it) is the best
@@ -408,7 +418,7 @@ DailyEnergyBudget _dailyEnergyBudget({
       : _formulaBmr(profile);
   return DailyEnergyBudget(
     bmr: bmr,
-    activeCalories: health?.activeCalories ?? fallbackActive,
+    activeCalories: targetActive,
     plannedDeficit: plannedDeficit,
     intake: intake,
     sex: profile.sex,

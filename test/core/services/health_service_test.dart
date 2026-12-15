@@ -270,13 +270,20 @@ void main() {
     final today = DateTime(2026, 12, 14);
     final yesterday = today.subtract(const Duration(days: 1));
 
-    test('ignores today and requires three complete days', () {
+    test('ignores today and averages available complete days', () {
       expect(
         averageCompletedDayActiveCalories(
           samples: [sample(today, 52)],
           today: today,
         ),
         0,
+      );
+      expect(
+        averageCompletedDayActiveCalories(
+          samples: [sample(today, 52), sample(yesterday, 300)],
+          today: today,
+        ),
+        300,
       );
       expect(
         averageCompletedDayActiveCalories(
@@ -287,7 +294,7 @@ void main() {
           ],
           today: today,
         ),
-        0,
+        250,
       );
     });
 

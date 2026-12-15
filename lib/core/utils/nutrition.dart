@@ -173,6 +173,25 @@ class NutritionMath {
     );
   }
 
+  /// Scales a macro split to [calories], keeping the same protein/fat/carb
+  /// ratio. Used so the displayed target and the AI/plan allocation always
+  /// describe the same calorie budget.
+  static MacroTargets scaleMacros(MacroTargets targets, int calories) {
+    if (calories <= 0 ||
+        targets.calories <= 0 ||
+        targets.calories == calories) {
+      return targets;
+    }
+    final factor = calories / targets.calories;
+    return MacroTargets(
+      calories: calories,
+      proteinG: targets.proteinG * factor,
+      fatG: targets.fatG * factor,
+      carbsG: targets.carbsG * factor,
+      sodiumMg: targets.sodiumMg,
+    );
+  }
+
   static double deficit({required double burn, required double intake}) =>
       burn - intake;
 
