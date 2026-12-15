@@ -244,7 +244,7 @@ void main() {
 
     expect(find.text('再记录几天，就能给你更准的建议。'), findsOneWidget);
     expect(find.text('已经留下 1 天记录，先把这份关注保持住。'), findsOneWidget);
-    expect(find.text('明天先记录早餐或午餐，连续 3 天后这里会出现趋势分析。'), findsOneWidget);
+    expect(find.text('明天尽量记录每一餐，连续 3 天后这里会出现趋势分析。'), findsOneWidget);
     expect(find.text('AI 生成'), findsNothing);
     expect(find.text('本地建议'), findsOneWidget);
 

@@ -175,8 +175,11 @@ class AiTargetSuggestion {
   /// only the 1200/1500 kcal absolute floor is enforced.
   void validate({required String sex, required double weightKg, double? tdee}) {
     final minIntake = NutritionMath.calorieFloor(sex);
-    if (!calories.isFinite || calories < minIntake || calories > 6000) {
+    if (!calories.isFinite || calories < minIntake) {
       throw AiException('AI 给出的热量低于安全下限');
+    }
+    if (calories > 6000) {
+      throw AiException('AI 给出的热量超出合理范围');
     }
     if (!proteinG.isFinite ||
         !fatG.isFinite ||

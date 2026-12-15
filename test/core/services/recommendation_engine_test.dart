@@ -135,4 +135,19 @@ void main() {
       isEmpty,
     );
   });
+
+  test('keeps breakfast near the breakfast share of the daily target', () {
+    final recs = const RecommendationEngine().build(
+      foods: breakfastFoods(),
+      totals: DayTotals.zero,
+      targets: targets,
+      now: DateTime(2026, 1, 15, 8),
+    );
+
+    expect(recs, isNotEmpty);
+    // 1800 * 25% = 450 kcal; the local engine should stay near that budget.
+    for (final rec in recs) {
+      expect(rec.calories, lessThan(700));
+    }
+  });
 }

@@ -36,7 +36,7 @@ class TrendAdviceService {
       return TrendAdvice(
         encouragement: _encouragement(summary),
         observation: '再记录几天，就能给你更准的建议。',
-        suggestions: const ['明天先记录早餐或午餐，连续 3 天后这里会出现趋势分析。'],
+        suggestions: const ['明天尽量记录每一餐，连续 3 天后这里会出现趋势分析。'],
         insufficientData: true,
       );
     }
@@ -370,7 +370,12 @@ class TrendAdviceService {
   static const _eatEnoughWords = ['吃够', '吃到', '不低于', '安全下限', '增加摄入'];
 
   static const _unsafeExtraWords = [
+    '不吃早饭',
+    '不吃早餐',
+    '不吃午饭',
+    '不吃午餐',
     '不吃晚饭',
+    '不吃晚餐',
     '只吃一顿',
     '一天一顿',
     '代餐',
@@ -390,6 +395,7 @@ class TrendAdviceService {
 - encouragement 4–80 字，真诚、具体，先肯定记录习惯或一个小进步，不要空泛。
 - observation 8–140 字，只根据数据描述趋势，1–2 句，不夸大。
 - suggestions 1–3 条，每条 4–100 字，具体可执行；优先给一个最容易做到的动作。
+- 建议要落到日常三餐，不要把全天热量集中到某一餐，也不要建议跳过某一餐、代餐或极端节食。
 - 不提供医疗诊断或治疗建议，不承诺减重效果，不使用羞辱、焦虑或身材评价。
 - 任何每日摄入建议不得低于 safe_min_calories。如果 avg_intake 已低于 safe_min_calories，先建议吃够，不要建议继续减少。
 - 如果 too_fast 为 true，建议放慢速度，把缺口调小。
