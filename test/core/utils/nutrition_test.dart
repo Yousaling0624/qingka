@@ -38,6 +38,11 @@ void main() {
       );
       expect(NutritionMath.dailyDeficitFromWeeklyRate(0.5), closeTo(550, 0.01));
       expect(NutritionMath.dailyDeficitFromWeeklyRate(0), 0);
+      expect(
+        NutritionMath.weeklyRateFromDailyDeficit(550),
+        closeTo(-0.5, 0.0001),
+      );
+      expect(NutritionMath.weeklyRateFromDailyDeficit(0), 0);
     });
   });
 

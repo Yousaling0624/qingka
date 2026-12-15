@@ -44,9 +44,8 @@ class TargetPlan {
   final bool activeFromHealth;
   final TargetPlanSource source;
 
-  /// Deficit the user asked for when the local fallback clamped it to the
-  /// absolute safety floor. Null for AI plans, where the model chooses the
-  /// deficit itself.
+  /// Deficit the user asked for. When the safety floor clamped it the
+  /// effective [deficit] is lower.
   final double? requestedDeficit;
   final String? reason;
 
@@ -243,6 +242,7 @@ class AiTargetContext {
     required this.history,
     required this.weights,
     required this.now,
+    this.weeklyRateKg,
   });
 
   final Profile profile;
@@ -256,12 +256,35 @@ class AiTargetContext {
   final List<WeightLog> weights;
   final DateTime now;
 
+  /// Weekly weight-loss rate chosen on the targets page. Defaults to the
+  /// profile's saved rate when omitted.
+  final double? weeklyRateKg;
+
   int get age => NutritionMath.ageFromBirthYear(profile.birthYear);
 
   double get tdee => bmr + activeCalories;
 
+  double get effectiveWeeklyRateKg => weeklyRateKg ?? profile.weeklyRateKg;
+
   double get weeklyDeficit =>
-      NutritionMath.dailyDeficitFromWeeklyRate(profile.weeklyRateKg);
+      NutritionMath.dailyDeficitFromWeeklyRate(effectiveWeeklyRateKg);
+
+  /// Daily deficit the user explicitly asked for (0 means no planned deficit).
+  double get requestedDeficit => currentDeficit.isFinite
+      ? currentDeficit.clamp(0.0, 1000.0).toDouble()
+      : 0;
+
+  /// Intake target computed from [requestedDeficit] with the absolute safety
+  /// floor applied. The model must plan around this number.
+  double get targetCalories => NutritionMath.calorieBudget(
+    tdee: tdee,
+    deficit: requestedDeficit,
+    sex: profile.sex,
+  );
+
+  /// Effective deficit after the safety floor, matching [targetCalories].
+  double get targetDeficit =>
+      (tdee - targetCalories).clamp(0.0, 1000.0).toDouble();
 
   /// Largest deficit that still keeps the calorie target at or above the
   /// sex-specific absolute floor. BMR is not a floor: intake may go below it,
@@ -293,8 +316,8 @@ class AiTargetContext {
           '${profile.heightCm.toStringAsFixed(0)} cm，'
           '${profile.weightKg.toStringAsFixed(1)} kg，'
           '目标体重 ${profile.goalWeightKg.toStringAsFixed(1)} kg',
-      '活动水平：${_activityLabel(profile.activityLevel)}，每周目标：'
-          '${profile.weeklyRateKg.toStringAsFixed(2)} kg',
+      '活动水平：${_activityLabel(profile.activityLevel)}，每周减重目标：'
+          '${effectiveWeeklyRateKg.abs().toStringAsFixed(2)} kg/周',
       '基础代谢：${bmr.round()} kcal/天'
           '（${bmrFromHealth ? 'Health Connect' : '公式估算'}）',
       '近 7 天活动消耗：${activeCalories.round()} kcal/天'
@@ -303,8 +326,11 @@ class AiTargetContext {
       '每周目标对应缺口：${weeklyDeficit.round()} kcal/天',
       '可执行缺口上限：${maxFeasibleDeficit.round()} kcal/天'
           '（目标摄入不得低于安全下限）',
-      '当前计划缺口：${currentDeficit.round()} kcal/天'
-          '（仅作参考，请按每周目标和可执行上限重新决定）',
+      '用户设定每日缺口：${requestedDeficit.round()} kcal/天'
+          '（本次必须采用；0 表示不预设缺口）',
+      '本次目标摄入：${targetCalories.round()} kcal/天，'
+          '计划缺口：${targetDeficit.round()} kcal/天'
+          '（已按安全下限和可执行缺口上限校正）',
       '最低摄入：${minIntake.round()} kcal/天'
           '（男 1500 / 女 1200 的绝对安全下限；可以低于 BMR）',
       if (targetIsUsable)
@@ -333,7 +359,7 @@ class AiTargetContext {
         if (weightChange != null) '体重变化：${weightChange.toStringAsFixed(2)} kg',
       ],
       '',
-      '请给出新的每日目标，并让 deficit_kcal 与 TDEE 减去 calories 的结果一致。',
+      '请严格使用“本次目标摄入”和“计划缺口”作为 calories 和 deficit_kcal，不要改用每周目标对应缺口。',
     ].join('\n');
   }
 }
@@ -379,7 +405,7 @@ class TargetPlanService {
   final TargetCache cache;
   final AiService ai;
 
-  static const _cacheVersion = 'v3';
+  static const _cacheVersion = 'v4';
 
   Future<TargetPlan> plan({
     required Profile profile,
@@ -390,6 +416,7 @@ class TargetPlanService {
     required Target? currentTarget,
     required double currentDeficit,
     required AiConfig config,
+    double? weeklyRateKg,
     bool forceAi = false,
     DateTime? now,
   }) async {
@@ -445,25 +472,39 @@ class TargetPlanService {
 
     if (!config.isChatReady) return localPlan;
 
+    final effectiveWeeklyRate = weeklyRateKg ?? profile.weeklyRateKg;
     final signature = _signature(
       profile: profile,
       bmr: bmr,
       active: active,
       activeFromHealth: activeFromHealth,
       currentDeficit: deficit,
+      weeklyRateKg: effectiveWeeklyRate,
       now: at,
     );
     if (!forceAi) {
       final cached = await _readCache(signature, profile: profile, tdee: tdee);
       if (cached != null) {
-        return _planFromSuggestion(
-          cached,
-          bmr: bmr,
-          bmrFromHealth: measuredBmr != null,
-          activeFromHealth: activeFromHealth,
-          active: active,
-          source: TargetPlanSource.aiCache,
-        );
+        try {
+          final aligned = _alignSuggestion(
+            cached,
+            targetCalories: localCalories,
+            targetDeficit: localDeficit,
+            profile: profile,
+            tdee: tdee,
+          );
+          return _planFromSuggestion(
+            aligned,
+            bmr: bmr,
+            bmrFromHealth: measuredBmr != null,
+            activeFromHealth: activeFromHealth,
+            active: active,
+            source: TargetPlanSource.aiCache,
+            requestedDeficit: deficit,
+          );
+        } on AiException {
+          // A stale cache that can no longer be aligned falls through to AI.
+        }
       }
     }
 
@@ -479,6 +520,7 @@ class TargetPlanService {
         history: history,
         weights: weights,
         now: at,
+        weeklyRateKg: effectiveWeeklyRate,
       );
       final content = await ai.chatCompletion(
         config: config,
@@ -497,20 +539,66 @@ class TargetPlanService {
         weightKg: profile.weightKg,
         tdee: tdee,
       );
-      await _writeCache(signature, suggestion, at);
-      return _planFromSuggestion(
+      final aligned = _alignSuggestion(
         suggestion,
+        targetCalories: localCalories,
+        targetDeficit: localDeficit,
+        profile: profile,
+        tdee: tdee,
+      );
+      await _writeCache(signature, aligned, at);
+      return _planFromSuggestion(
+        aligned,
         bmr: bmr,
         bmrFromHealth: measuredBmr != null,
         activeFromHealth: activeFromHealth,
         active: active,
         source: TargetPlanSource.ai,
+        requestedDeficit: deficit,
       );
     } on AiException catch (e) {
       return localPlan.withError(e.message);
     } catch (e) {
       return localPlan.withError('AI 计划失败：$e');
     }
+  }
+
+  /// Forces the model's plan onto the calorie target derived from the user's
+  /// requested deficit. The model may still choose the macro split and reason,
+  /// but it cannot silently replace the deficit with the weekly-rate default.
+  AiTargetSuggestion _alignSuggestion(
+    AiTargetSuggestion suggestion, {
+    required int targetCalories,
+    required double targetDeficit,
+    required Profile profile,
+    required double tdee,
+  }) {
+    final sameCalories = suggestion.calories == targetCalories;
+    final sameDeficit = (suggestion.deficit - targetDeficit).abs() <= 1;
+    if (sameCalories && sameDeficit) return suggestion;
+    final scaled = NutritionMath.scaleMacros(
+      MacroTargets(
+        calories: suggestion.calories,
+        proteinG: suggestion.proteinG,
+        fatG: suggestion.fatG,
+        carbsG: suggestion.carbsG,
+        sodiumMg: suggestion.sodiumMg,
+      ),
+      targetCalories,
+    );
+    final baseReason = suggestion.reason.trim();
+    final note = '已按你设定的每日缺口 ${targetDeficit.round()} kcal 校正';
+    final aligned = AiTargetSuggestion(
+      calories: targetCalories,
+      proteinG: scaled.proteinG,
+      fatG: scaled.fatG,
+      carbsG: scaled.carbsG,
+      sodiumMg: suggestion.sodiumMg,
+      deficit: targetDeficit,
+      reason: baseReason.isEmpty ? note : '$baseReason（$note）',
+    );
+    aligned.validate(sex: profile.sex, weightKg: profile.weightKg, tdee: tdee);
+    return aligned;
   }
 
   TargetPlan _planFromSuggestion(
@@ -520,6 +608,7 @@ class TargetPlanService {
     required bool activeFromHealth,
     required double active,
     required TargetPlanSource source,
+    required double requestedDeficit,
   }) => TargetPlan(
     calories: suggestion.calories,
     proteinG: suggestion.proteinG,
@@ -532,6 +621,7 @@ class TargetPlanService {
     activeCalories: active,
     activeFromHealth: activeFromHealth,
     source: source,
+    requestedDeficit: requestedDeficit,
     reason: suggestion.reason.isEmpty ? null : suggestion.reason,
   );
 
@@ -541,6 +631,7 @@ class TargetPlanService {
     required double active,
     required bool activeFromHealth,
     required double currentDeficit,
+    required double weeklyRateKg,
     required DateTime now,
   }) => <String>[
     _cacheVersion,
@@ -552,6 +643,7 @@ class TargetPlanService {
     profile.goalWeightKg.toStringAsFixed(1),
     profile.activityLevel,
     profile.weeklyRateKg.toStringAsFixed(2),
+    weeklyRateKg.toStringAsFixed(2),
     (bmr / 10).round().toString(),
     (active / 50).round().toString(),
     activeFromHealth ? 'hc' : 'est',
@@ -595,17 +687,17 @@ class TargetPlanService {
   }
 
   static const _systemPrompt = '''
-你是轻卡的营养规划助手。根据用户资料、基础代谢、活动消耗、每周目标、当前计划和历史记录，给出可持续的每日营养计划，并由你决定每日热量缺口。
+你是轻卡的营养规划助手。根据用户资料、基础代谢、活动消耗、每周目标、当前计划和历史记录，在用户设定的每日缺口和目标摄入内安排可持续的每日营养计划。
 只输出一个 JSON 对象，不要 markdown，不要思考过程。
 输出格式：
 {"calories":2415,"protein_g":165,"fat_g":75,"carbs_g":262,"sodium_mg":2000,"deficit_kcal":400,"reason":"一句话说明依据"}
 要求：
-- calories 为每日摄入目标，必须不低于男 1500 / 女 1200 kcal 的绝对安全下限；可以低于 BMR，此时缺口由饮食和活动共同创造，不要因为低于 BMR 就抬高 calories。
-- deficit_kcal 为计划每日缺口，必须等于 TDEE − calories（允许 ±1% 或 ±30 kcal 的取整误差），且不得超过“可执行缺口上限”。
-- 优先采用每周目标对应的缺口；若超过可执行缺口上限，请在限额内取尽可能接近的值，并在 reason 中说明受安全下限或活动量限制；不要为了凑每周目标把 calories 压到绝对安全下限以下。
+- calories 必须等于用户消息中的“本次目标摄入”，不得自行更改；必须不低于男 1500 / 女 1200 kcal 的绝对安全下限；可以低于 BMR，此时缺口由饮食和活动共同创造，不要因为低于 BMR 就抬高 calories。
+- deficit_kcal 必须等于用户消息中的“计划缺口”，必须等于 TDEE − calories（允许 ±1% 或 ±30 kcal 的取整误差），且不得超过“可执行缺口上限”。
+- 用户设定的每日缺口优先于每周目标对应缺口：即使两者不同，也必须采用用户设定的目标摄入和计划缺口，绝不要改回每周目标对应缺口。“本次目标摄入”和“计划缺口”已经按安全下限与可执行上限校正，直接采用。
 - protein_g 建议 1.2-2.2 g/kg 体重；fat_g 建议 0.6-1.0 g/kg；carbs_g 取剩余热量且不少于 80g；三者热量之和与 calories 的误差不超过 5%。
 - sodium_mg 在 1500-2500 之间。
-- 当前目标仅作参考：若它与本次算出的缺口和热量一致，可保持稳定；若冲突（例如缺口明显偏离每周目标），按本次计算重新安排。提示当前目标异常时完全忽略它。
+- 当前目标仅作参考：若它与本次算出的缺口和热量一致，可保持稳定；若冲突，按本次计算重新安排。提示当前目标异常时完全忽略它。
 - 不要推荐极端低碳水、极低热量或快速减重；优先保证蛋白质和可持续性。
 - reason 用一句中文说明依据（包括缺口为何取该值），不要包含医疗诊断。
 - 不要输出任何 JSON 以外的文字。''';

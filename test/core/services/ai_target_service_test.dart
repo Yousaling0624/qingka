@@ -22,6 +22,7 @@ class _FakeAiService extends AiService {
   final String? response;
   final Object? error;
   int calls = 0;
+  List<Map<String, dynamic>>? lastMessages;
 
   @override
   Future<String> chatCompletion({
@@ -34,6 +35,7 @@ class _FakeAiService extends AiService {
     Duration timeout = const Duration(seconds: 60),
   }) async {
     calls++;
+    lastMessages = messages;
     if (error != null) throw error!;
     return response!;
   }
@@ -149,6 +151,7 @@ Future<TargetPlan> _plan(
   Profile? profile,
   double sevenDayActiveCalories = 450,
   double currentDeficit = 550,
+  double? weeklyRateKg,
 }) {
   final at = now ?? DateTime(2026, 12, 14, 10);
   return service.plan(
@@ -159,6 +162,7 @@ Future<TargetPlan> _plan(
     weights: _weights(at),
     currentTarget: _target(),
     currentDeficit: currentDeficit,
+    weeklyRateKg: weeklyRateKg,
     config: config,
     forceAi: forceAi,
     now: at,
@@ -275,12 +279,38 @@ void main() {
       expect(prompt, contains('2504'));
       expect(prompt, contains('Health Connect 完整日均'));
       expect(prompt, contains('每周目标对应缺口：550'));
+      expect(prompt, contains('用户设定每日缺口：550'));
+      expect(prompt, contains('本次目标摄入：2404'));
+      expect(prompt, contains('计划缺口：550'));
       expect(prompt, contains('可执行缺口上限：1454'));
       expect(prompt, contains('最低摄入：1500'));
       expect(prompt, contains('可以低于 BMR'));
       expect(prompt, contains('当前目标：2704'));
       expect(prompt, contains('2026-12-13'));
       expect(prompt, contains('体重变化'));
+    });
+
+    test('uses the targets-page weekly rate and user deficit over profile', () {
+      final now = DateTime(2026, 12, 14, 10);
+      final prompt = AiTargetContext(
+        profile: _profile(),
+        bmr: 2504,
+        bmrFromHealth: true,
+        activeCalories: 450,
+        activeFromHealth: true,
+        currentTarget: _target(),
+        currentDeficit: 400,
+        weeklyRateKg: -0.75,
+        history: _history(now),
+        weights: _weights(now),
+        now: now,
+      ).toPrompt();
+
+      expect(prompt, contains('每周减重目标：0.75 kg/周'));
+      expect(prompt, contains('每周目标对应缺口：825'));
+      expect(prompt, contains('用户设定每日缺口：400'));
+      expect(prompt, contains('本次目标摄入：2554'));
+      expect(prompt, contains('计划缺口：400'));
     });
 
     test('labels the activity estimate when Health Connect is thin', () {
@@ -350,8 +380,11 @@ void main() {
 
         final first = await _plan(service);
         expect(first.source, TargetPlanSource.ai);
-        expect(first.calories, 2504);
-        expect(first.deficit, 450);
+        // The model answered 2504 kcal / 450 deficit, but the user asked for
+        // a 550 deficit, so the plan is aligned to 2954 - 550 = 2404 kcal.
+        expect(first.calories, 2404);
+        expect(first.deficit, 550);
+        expect(first.requestedDeficit, 550);
         expect(first.bmrFromHealth, isTrue);
         expect(first.activeFromHealth, isTrue);
         expect(first.deficitAdjusted, isFalse);
@@ -360,8 +393,8 @@ void main() {
 
         final second = await _plan(service);
         expect(second.source, TargetPlanSource.aiCache);
-        expect(second.calories, 2504);
-        expect(second.deficit, 450);
+        expect(second.calories, 2404);
+        expect(second.deficit, 550);
         expect(ai.calls, 1);
 
         final forced = await _plan(service, forceAi: true);
@@ -412,20 +445,69 @@ void main() {
       expect(plan.deficitAdjusted, isFalse);
     });
 
-    test('keeps a consistent AI deficit instead of clamping it', () async {
-      final ai = _FakeAiService(
-        response:
-            '{"calories":2554,"protein_g":176,"fat_g":88,"carbs_g":264,'
-            '"sodium_mg":2000,"deficit_kcal":400,"reason":"x"}',
-      );
+    test(
+      'keeps a consistent AI plan when it matches the user deficit',
+      () async {
+        final ai = _FakeAiService(
+          response:
+              '{"calories":2554,"protein_g":176,"fat_g":88,"carbs_g":264,'
+              '"sodium_mg":2000,"deficit_kcal":400,"reason":"x"}',
+        );
+        final service = TargetPlanService(cache: _MemoryCache(), ai: ai);
+
+        final plan = await _plan(service, currentDeficit: 400);
+
+        expect(plan.source, TargetPlanSource.ai);
+        expect(plan.calories, 2554);
+        // TDEE (2954) - calories (2554) = 400, matching the user's deficit.
+        expect(plan.deficit, 400);
+        expect(plan.requestedDeficit, 400);
+        expect(plan.deficitAdjusted, isFalse);
+        expect(plan.reason, 'x');
+      },
+    );
+
+    test(
+      'aligns AI output to the user deficit instead of the weekly rate',
+      () async {
+        final ai = _FakeAiService(
+          response:
+              '{"calories":2404,"protein_g":176,"fat_g":88,"carbs_g":227,'
+              '"sodium_mg":2000,"deficit_kcal":550,"reason":"按每周目标"}',
+        );
+        final service = TargetPlanService(cache: _MemoryCache(), ai: ai);
+
+        final plan = await _plan(
+          service,
+          currentDeficit: 700,
+          weeklyRateKg: -0.75,
+        );
+
+        expect(plan.source, TargetPlanSource.ai);
+        expect(plan.calories, 2254);
+        expect(plan.deficit, 700);
+        expect(plan.requestedDeficit, 700);
+        expect(plan.deficitAdjusted, isFalse);
+        expect(plan.reason, contains('按每周目标'));
+        expect(plan.reason, contains('已按你设定的每日缺口 700 kcal 校正'));
+        final prompt = ai.lastMessages!.last['content'] as String;
+        expect(prompt, contains('每周减重目标：0.75 kg/周'));
+        expect(prompt, contains('用户设定每日缺口：700'));
+        expect(prompt, contains('本次目标摄入：2254'));
+        expect(prompt, contains('计划缺口：700'));
+      },
+    );
+
+    test('zero requested deficit keeps maintenance calories', () async {
+      final ai = _FakeAiService(response: _validResponse);
       final service = TargetPlanService(cache: _MemoryCache(), ai: ai);
 
-      final plan = await _plan(service);
+      final plan = await _plan(service, currentDeficit: 0);
 
       expect(plan.source, TargetPlanSource.ai);
-      expect(plan.calories, 2554);
-      // TDEE (2954) - calories (2554) = 400, matching the model's deficit.
-      expect(plan.deficit, 400);
+      expect(plan.calories, 2954);
+      expect(plan.deficit, 0);
+      expect(plan.requestedDeficit, 0);
       expect(plan.deficitAdjusted, isFalse);
     });
 
