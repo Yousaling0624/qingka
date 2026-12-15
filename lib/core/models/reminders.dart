@@ -355,14 +355,13 @@ List<ScheduledReminder> buildReminderSchedule({
   }
 
   if (settings.fastingEnabled && fastingPlan.enabled) {
-    final hours = 24 - (fastingPlan.endHour - fastingPlan.startHour);
     addDaily(
       ReminderKind.fastingStart,
       ReminderIds.fastingStart,
       fastingPlan.startHour * 60,
       '进食窗口开始',
       '现在可以开始进食了 · 每天 ${_hh(fastingPlan.startHour)}–'
-          '${_hh(fastingPlan.endHour)}（断食 $hours 小时）',
+          '${_hh(fastingPlan.endHour)}（断食 ${FastingPlan.fastingHours} 小时）',
     );
     addDaily(
       ReminderKind.fastingEnd,

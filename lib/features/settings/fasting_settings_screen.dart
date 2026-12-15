@@ -10,6 +10,7 @@ import '../../core/theme/glass.dart';
 import '../../core/widgets/app_detail_scaffold.dart';
 import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/fasting_plan_picker.dart';
 
 class FastingSettingsScreen extends ConsumerStatefulWidget {
   const FastingSettingsScreen({super.key});
@@ -22,13 +23,11 @@ class FastingSettingsScreen extends ConsumerStatefulWidget {
 class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
   late bool _enabled;
   late int _start;
-  late int _end;
-  late String _protocol;
+  late FastingMealPlan _mealPlan;
 
   late final bool _initialEnabled;
   late final int _initialStart;
-  late final int _initialEnd;
-  late final String _initialProtocol;
+  late final FastingMealPlan _initialMealPlan;
 
   bool _saving = false;
   bool _tipExpanded = false;
@@ -39,48 +38,35 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
     final plan = ref.read(fastingPlanProvider);
     _enabled = plan.enabled;
     _start = plan.startHour;
-    _end = plan.endHour;
-    _protocol = plan.protocol;
+    _mealPlan = plan.mealPlan;
     _initialEnabled = _enabled;
     _initialStart = _start;
-    _initialEnd = _end;
-    _initialProtocol = _protocol;
+    _initialMealPlan = _mealPlan;
   }
 
   bool get _dirty =>
       _enabled != _initialEnabled ||
       _start != _initialStart ||
-      _end != _initialEnd ||
-      _protocol != _initialProtocol;
-
-  void _applyPreset(String protocol) {
-    final window = switch (protocol) {
-      '18:6' => (12, 18),
-      '14:10' => (9, 19),
-      '20:4' => (14, 18),
-      _ => (12, 20),
-    };
-    setState(() {
-      _protocol = protocol;
-      _start = window.$1;
-      _end = window.$2;
-    });
-  }
+      _mealPlan != _initialMealPlan;
 
   Future<void> _save() async {
     if (_saving) return;
-    if (_end <= _start) {
-      showAppSnack(context, '进食结束时间要晚于开始时间', error: true);
-      return;
-    }
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
+    final preview = FastingPlan(
+      enabled: _enabled,
+      startHour: _start,
+      mealPlan: _mealPlan,
+    );
     try {
       final db = ref.read(databaseProvider);
       await db.setSetting(SettingsKeys.fastingEnabled, _enabled.toString());
       await db.setSetting(SettingsKeys.fastingStartHour, _start.toString());
-      await db.setSetting(SettingsKeys.fastingEndHour, _end.toString());
-      await db.setSetting(SettingsKeys.fastingProtocol, _protocol);
+      await db.setSetting(
+        SettingsKeys.fastingEndHour,
+        preview.endHour.toString(),
+      );
+      await db.setSetting(SettingsKeys.fastingMealPlan, _mealPlan.storageValue);
       if (!mounted) return;
       Navigator.of(context).pop();
       messenger.showSnackBar(const SnackBar(content: Text('轻断食设置已保存')));
@@ -91,8 +77,8 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
     }
   }
 
-  Future<void> _pickHour({required bool start}) async {
-    var draft = start ? _start : _end;
+  Future<void> _pickStartHour() async {
+    var draft = _start;
     final picked = await showModalBottomSheet<int>(
       context: context,
       isScrollControlled: true,
@@ -104,10 +90,7 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
           children: [
             Row(
               children: [
-                Text(
-                  start ? '开始时间' : '结束时间',
-                  style: context.tokens.text.section,
-                ),
+                Text('开始时间', style: context.tokens.text.section),
                 const Spacer(),
                 TextButton(
                   onPressed: () => Navigator.of(sheetContext).pop(),
@@ -146,13 +129,7 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
       ),
     );
     if (picked == null || !mounted) return;
-    setState(() {
-      if (start) {
-        _start = picked;
-      } else {
-        _end = picked;
-      }
-    });
+    setState(() => _start = picked);
   }
 
   @override
@@ -162,17 +139,16 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
     final preview = FastingPlan(
       enabled: _enabled,
       startHour: _start,
-      endHour: _end,
-      protocol: _protocol,
+      mealPlan: _mealPlan,
     );
     final status = preview.status(now);
-    final valid = _end > _start;
     final statusLabel = !_enabled
         ? '三餐模式 · 随时记录'
         : '${status.isEatingWindow ? '进食窗口中' : '断食中'} · 剩 ${_clock(status.remaining(now))}';
 
     return AppDetailScaffold(
       title: '轻断食',
+      subtitle: '16:8 · 固定 8 小时进食窗口',
       bottomBar: PillButton(
         label: _saving ? '保存中…' : '保存设置',
         style: PillButtonStyle.primary,
@@ -197,15 +173,11 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
             ),
           ],
         ),
-        SizedBox(height: t.space.lg),
-        const AppSectionTitle(title: '方案'),
-        AppSegmentedControl<String>(
-          values: const ['16:8', '18:6', '14:10', '20:4'],
-          selected: _protocol,
-          labelOf: (value) => value,
-          onChanged: _applyPreset,
+        SizedBox(height: t.space.xl),
+        const AppSectionTitle(
+          title: '16:8 进食窗口',
+          subtitle: '固定 16 小时断食 · 8 小时进食',
         ),
-        SizedBox(height: t.space.lg),
         BentoCard(
           padding: EdgeInsets.all(t.space.lg),
           child: Column(
@@ -220,39 +192,49 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
               SizedBox(height: t.space.md),
               _FastingTimeline(
                 startHour: _start,
-                endHour: _end,
+                endHour: preview.endHour,
                 now: now,
                 color: _enabled ? t.featureFasting : t.textSecondary,
               ),
               SizedBox(height: t.space.sm),
               Text(
-                valid
-                    ? '${formatHour(_start)}–${formatHour(_end)} 进食 · '
-                          '${24 - (_end - _start)} 小时断食'
-                    : '结束时间需要晚于开始时间',
-                style: t.text.caption.copyWith(
-                  color: valid ? t.textSecondary : t.warningStrong,
-                ),
+                '${formatHour(_start)}–${formatHour(preview.endHour)} 进食 · '
+                '${FastingPlan.fastingHours} 小时断食',
+                style: t.text.caption,
               ),
             ],
           ),
         ),
-        SizedBox(height: t.space.lg),
+        SizedBox(height: t.space.md),
         SettingsGroup(
           children: [
             SettingsValueRow(
               label: '开始时间',
               value: formatHour(_start),
-              onTap: () => _pickHour(start: true),
+              onTap: _pickStartHour,
             ),
             SettingsValueRow(
               label: '结束时间',
-              value: formatHour(_end),
-              onTap: () => _pickHour(start: false),
+              value: formatHour(preview.endHour),
+              showChevron: false,
+              trailing: Text(
+                '自动 +${FastingPlan.eatingHours} 小时',
+                style: t.text.caption,
+              ),
             ),
           ],
         ),
-        SizedBox(height: t.space.lg),
+        SizedBox(height: t.space.xl),
+        const AppSectionTitle(
+          title: '选择方案',
+          subtitle: '两种都按 16:8 执行，选更贴近你习惯的一种',
+        ),
+        FastingPlanPicker(
+          selected: _mealPlan,
+          startHour: _start,
+          onChanged: (plan) => setState(() => _mealPlan = plan),
+        ),
+        SizedBox(height: t.space.xl),
         _TipCard(
           expanded: _tipExpanded,
           onToggle: () => setState(() => _tipExpanded = !_tipExpanded),
@@ -353,14 +335,38 @@ class _TimelinePainter extends CustomPainter {
     );
     canvas.drawRRect(rail, Paint()..color = track);
 
-    if (endHour > startHour) {
-      final left = size.width * (startHour * 60 / 1440);
-      final right = size.width * (endHour * 60 / 1440);
-      final segment = RRect.fromRectAndRadius(
-        Rect.fromLTWH(left, top, right - left, railHeight),
-        const Radius.circular(railHeight / 2),
+    final start = startHour * 60;
+    final end = endHour * 60;
+    final paint = Paint()..color = color;
+    if (end > start) {
+      final left = size.width * (start / 1440);
+      final right = size.width * (end / 1440);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(left, top, right - left, railHeight),
+          const Radius.circular(railHeight / 2),
+        ),
+        paint,
       );
-      canvas.drawRRect(segment, Paint()..color = color);
+    } else {
+      final startLeft = size.width * (start / 1440);
+      final endRight = size.width * (end / 1440);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(startLeft, top, size.width - startLeft, railHeight),
+          const Radius.circular(railHeight / 2),
+        ),
+        paint,
+      );
+      if (endRight > 0) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(0, top, endRight, railHeight),
+            const Radius.circular(railHeight / 2),
+          ),
+          paint,
+        );
+      }
     }
 
     final x = (size.width * (minuteOfDay / 1440)).clamp(0.0, size.width);
@@ -440,7 +446,12 @@ class _TipCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '建议先从 14:10 或 16:8 开始；断食期间可以喝水、无糖茶或黑咖啡。',
+                          '把进食集中在固定的 8 小时窗口内，其余 16 小时只喝水、无糖茶或黑咖啡。',
+                          style: t.text.caption.copyWith(height: 1.5),
+                        ),
+                        SizedBox(height: t.space.xs),
+                        Text(
+                          '两套方案都按 16:8 执行：吃三餐更容易坚持，吃两餐更接近常见做法；不必纠结精确百分比，规律和每餐质量更重要。',
                           style: t.text.caption.copyWith(height: 1.5),
                         ),
                         SizedBox(height: t.space.xs),

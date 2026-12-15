@@ -89,11 +89,11 @@ class FastingCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('轻断食 · ${plan.protocol}', style: t.text.bodyStrong),
+                    Text('轻断食 · 16:8', style: t.text.bodyStrong),
                     const SizedBox(height: 2),
                     Text(
                       '${formatHour(plan.startHour)}–'
-                      '${formatHour(plan.endHour)} 进食',
+                      '${formatHour(plan.endHour)} 进食 · ${plan.mealPlan.label}',
                       style: t.text.caption,
                     ),
                   ],
