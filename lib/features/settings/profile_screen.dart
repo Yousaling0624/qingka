@@ -86,19 +86,27 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await ref
-          .read(databaseProvider)
-          .saveProfile(
-            ProfilesCompanion(
-              sex: Value(_sex),
-              birthYear: Value(DateTime.now().year - age),
-              heightCm: Value(height),
-              weightKg: Value(weight),
-              goalWeightKg: Value(goal),
-              activityLevel: Value(_activity),
-              weeklyRateKg: Value(_weeklyRate),
-            ),
-          );
+      final db = ref.read(databaseProvider);
+      await db.transaction(() async {
+        await db.saveProfile(
+          ProfilesCompanion(
+            sex: Value(_sex),
+            birthYear: Value(DateTime.now().year - age),
+            heightCm: Value(height),
+            weightKg: Value(weight),
+            goalWeightKg: Value(goal),
+            activityLevel: Value(_activity),
+            weeklyRateKg: Value(_weeklyRate),
+          ),
+        );
+        await ref
+            .read(weightPlanServiceProvider)
+            .syncProfileGoals(
+              goalWeightKg: goal,
+              weeklyRateKg: _weeklyRate,
+              activityLevel: _activity,
+            );
+      });
       if (!mounted) return;
       Navigator.of(context).pop();
       messenger.showSnackBar(
@@ -252,7 +260,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               SizedBox(width: t.space.sm),
               Expanded(
                 child: Text(
-                  '修改资料后，每日热量和宏量目标不会自动变化。到「每日目标」里点一次自动计算即可。',
+                  '修改资料后，目标体重和减重速度会同步到当前计划；每日热量和宏量目标不会自动变化，到「每日目标」里点一次自动计算即可。',
                   style: t.text.caption.copyWith(color: t.textSecondary),
                 ),
               ),

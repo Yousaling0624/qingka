@@ -21,6 +21,7 @@ class BackupPayload {
     required this.settings,
     required this.fasting,
     this.goalMilestones = const [],
+    this.weightPlans = const [],
     this.exportedAt,
   });
 
@@ -33,6 +34,7 @@ class BackupPayload {
   final List<AppSetting> settings;
   final List<FastingSession> fasting;
   final List<GoalMilestone> goalMilestones;
+  final List<WeightPlan> weightPlans;
   final DateTime? exportedAt;
 }
 
@@ -44,7 +46,7 @@ class BackupCodec {
   const BackupCodec._();
 
   static const appId = 'qingka';
-  static const version = 2;
+  static const version = 3;
 
   static Map<String, dynamic> encode({
     required List<Profile> profiles,
@@ -56,6 +58,7 @@ class BackupCodec {
     required List<AppSetting> settings,
     required List<FastingSession> fasting,
     List<GoalMilestone> goalMilestones = const [],
+    List<WeightPlan> weightPlans = const [],
     DateTime? exportedAt,
   }) {
     return {
@@ -71,6 +74,7 @@ class BackupCodec {
       'settings': settings.map((row) => row.toJson()).toList(),
       'fastingSessions': fasting.map((row) => row.toJson()).toList(),
       'goalMilestones': goalMilestones.map((row) => row.toJson()).toList(),
+      'weightPlans': weightPlans.map((row) => row.toJson()).toList(),
     };
   }
 
@@ -130,6 +134,10 @@ class BackupCodec {
       goalMilestones: _parseList(
         data['goalMilestones'],
         (json) => GoalMilestone.fromJson(json),
+      ),
+      weightPlans: _parseList(
+        data['weightPlans'],
+        (json) => WeightPlan.fromJson(json),
       ),
       exportedAt: DateTime.tryParse('${data['exportedAt'] ?? ''}'),
     );

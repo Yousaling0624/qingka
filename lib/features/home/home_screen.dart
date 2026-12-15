@@ -9,6 +9,7 @@ import '../../core/theme/app_tokens.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/milestones.dart';
 import '../../core/utils/nutrition.dart';
+import '../../core/utils/weight_plan.dart';
 import '../../core/widgets/animated_number.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_page_scaffold.dart';
@@ -42,6 +43,7 @@ class HomeScreen extends ConsumerWidget {
         : null;
     final now = ref.watch(nowProvider).value ?? DateTime.now();
     final weights = ref.watch(weightLogsProvider).value ?? const <WeightLog>[];
+    final activePlan = ref.watch(activePlanProvider).value;
     final summaries =
         ref.watch(daySummariesProvider).value ?? const <DaySummary>[];
     final dailyCopy = ref.watch(dailyCopyProvider);
@@ -51,13 +53,22 @@ class HomeScreen extends ConsumerWidget {
       return const Center(child: CircularProgressIndicator(strokeWidth: 2.4));
     }
 
+    final planLogs = activePlan == null
+        ? weights
+        : weights
+              .where(
+                (log) => !log.loggedAt.isBefore(startOfDay(activePlan.startAt)),
+              )
+              .toList();
     final bmr = budget.bmr;
     final activeCalories = budget.activeCalories;
     final actualDeficit = budget.actualDeficit;
     final targetCalories = budget.calorieBudget.round();
     final remaining = budget.remainingCalories;
     final plannedDeficit = budget.plannedDeficit;
-    final dayCount = DateTime.now().difference(profile.createdAt).inDays + 1;
+    final dayCount = activePlan != null
+        ? planDayNumber(activePlan.startAt, now)
+        : now.difference(profile.createdAt).inDays + 1;
     final t = context.tokens;
 
     Future<void> addWeight() async {
@@ -80,9 +91,9 @@ class HomeScreen extends ConsumerWidget {
           final milestone = ([
             ...newlyAchieved,
           ]..sort((a, b) => a.percent.compareTo(b.percent))).last;
-          final startWeight = weights.isNotEmpty
-              ? weights.first.weightKg
-              : value;
+          final startWeight =
+              activePlan?.startWeightKg ??
+              (planLogs.isNotEmpty ? planLogs.first.weightKg : value);
           showAppSnack(
             context,
             formatWeightMilestoneCelebration(
@@ -172,7 +183,7 @@ class HomeScreen extends ConsumerWidget {
                 SizedBox(width: t.space.gap),
                 Expanded(
                   child: _WeightHalfCard(
-                    weights: weights,
+                    weights: planLogs,
                     fallbackWeight: profile.weightKg,
                     onTap: addWeight,
                   ),

@@ -1,6 +1,7 @@
 import 'package:uuid/uuid.dart';
 
 import '../db/app_database.dart';
+import '../utils/dates.dart';
 import 'milestone_service.dart';
 
 /// Single write path for logging a weight so profile weight and goal
@@ -12,6 +13,10 @@ class WeightLogService {
 
   /// Adds a weight log, updates the profile weight and syncs milestones.
   /// Returns milestones unlocked by this entry (empty when none).
+  ///
+  /// When an active weight-loss plan exists, milestones are scoped to the
+  /// plan's start weight and logs since its start day so resetting/starting a
+  /// plan restarts progress.
   Future<List<GoalMilestone>> logWeight({
     required double weightKg,
     required Profile? profile,
@@ -26,9 +31,19 @@ class WeightLogService {
     );
     if (profile == null) return const [];
     await db.updateProfileWeight(weightKg);
-    final logs = await db.getWeightLogs();
-    final result = await MilestoneService(db)
-        .syncWeightMilestones(goalWeightKg: profile.goalWeightKg, logs: logs);
+    final plan = await db.getActivePlan();
+    final allLogs = await db.getWeightLogs();
+    final logs = plan == null
+        ? allLogs
+        : allLogs.where((log) {
+            final start = startOfDay(plan.startAt);
+            return !log.loggedAt.isBefore(start);
+          }).toList();
+    final result = await MilestoneService(db).syncWeightMilestones(
+      goalWeightKg: plan?.goalWeightKg ?? profile.goalWeightKg,
+      startWeightKg: plan?.startWeightKg,
+      logs: logs,
+    );
     return result.newlyAchieved;
   }
 }

@@ -17,6 +17,15 @@ void main() {
       health: [makeHealthSample()],
       settings: [makeSetting(key: 'ai.model', value: 'qwen3-vl-plus')],
       fasting: [makeFastingSession()],
+      weightPlans: [
+        makePlan(),
+        makePlan(
+          id: 'plan-0',
+          name: '减脂计划 0',
+          isActive: false,
+          endedAt: DateTime(2026, 1, 15),
+        ),
+      ],
     );
   }
 
@@ -30,6 +39,7 @@ void main() {
       health: payload.health,
       settings: payload.settings,
       fasting: payload.fasting,
+      weightPlans: payload.weightPlans,
       exportedAt: exportedAt,
     );
   }
@@ -39,7 +49,7 @@ void main() {
     final data = encodeFull(fullPayload(), exportedAt);
 
     expect(data['app'], 'qingka');
-    expect(data['version'], 2);
+    expect(data['version'], 3);
     expect(data['exportedAt'], exportedAt.toIso8601String());
     expect(data['profile'], isA<List<dynamic>>());
     expect(data['targets'], isA<List<dynamic>>());
@@ -50,6 +60,7 @@ void main() {
     expect(data['settings'], isA<List<dynamic>>());
     expect(data['fastingSessions'], isA<List<dynamic>>());
     expect(data['goalMilestones'], isA<List<dynamic>>());
+    expect(data['weightPlans'], isA<List<dynamic>>());
   });
 
   test('round-trips goal milestone records', () {
@@ -96,6 +107,12 @@ void main() {
     expect(decoded.health.single.toJson(), payload.health.single.toJson());
     expect(decoded.settings.single.toJson(), payload.settings.single.toJson());
     expect(decoded.fasting.single.toJson(), payload.fasting.single.toJson());
+    expect(decoded.weightPlans, hasLength(2));
+    expect(
+      decoded.weightPlans.first.toJson(),
+      payload.weightPlans.first.toJson(),
+    );
+    expect(decoded.weightPlans.last.isActive, isFalse);
     expect(decoded.exportedAt, DateTime(2026, 1, 2));
   });
 
@@ -139,6 +156,7 @@ void main() {
     expect(payload.settings, isEmpty);
     expect(payload.fasting, isEmpty);
     expect(payload.goalMilestones, isEmpty);
+    expect(payload.weightPlans, isEmpty);
   });
 
   test('ignores non-map items in a collection', () {
@@ -196,7 +214,7 @@ void main() {
   test('rejects a newer backup version', () {
     final content = jsonEncode({
       'app': 'qingka',
-      'version': 3,
+      'version': 4,
       'profile': [makeProfile().toJson()],
     });
     expect(
@@ -205,7 +223,7 @@ void main() {
         isA<BackupException>().having(
           (error) => error.message,
           'message',
-          '备份版本过新（v3），请升级 App',
+          '备份版本过新（v4），请升级 App',
         ),
       ),
     );

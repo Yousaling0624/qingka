@@ -167,3 +167,43 @@ FastingSession makeFastingSession({String id = 'fasting-1'}) {
     createdAt: testDateTime,
   );
 }
+
+WeightPlan makePlan({
+  String id = 'plan-1',
+  String name = '减脂计划 1',
+  double startWeightKg = 75,
+  double goalWeightKg = 65,
+  double weeklyRateKg = -0.5,
+  String activityLevel = 'moderate',
+  int calories = 1800,
+  double proteinG = 120,
+  double fatG = 60,
+  double carbsG = 195,
+  int sodiumMg = 2000,
+  int dailyDeficit = 550,
+  DateTime? startAt,
+  DateTime? endedAt,
+  bool isActive = true,
+  DateTime? createdAt,
+  DateTime? updatedAt,
+}) {
+  return WeightPlan(
+    id: id,
+    name: name,
+    startWeightKg: startWeightKg,
+    goalWeightKg: goalWeightKg,
+    weeklyRateKg: weeklyRateKg,
+    activityLevel: activityLevel,
+    calories: calories,
+    proteinG: proteinG,
+    fatG: fatG,
+    carbsG: carbsG,
+    sodiumMg: sodiumMg,
+    dailyDeficit: dailyDeficit,
+    startAt: startAt ?? testDateTime,
+    endedAt: endedAt,
+    isActive: isActive,
+    createdAt: createdAt ?? testDateTime,
+    updatedAt: updatedAt ?? testDateTime,
+  );
+}

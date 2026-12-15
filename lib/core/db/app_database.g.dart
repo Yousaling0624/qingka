@@ -5022,6 +5022,967 @@ class GoalMilestonesCompanion extends UpdateCompanion<GoalMilestone> {
   }
 }
 
+class $WeightPlansTable extends WeightPlans
+    with TableInfo<$WeightPlansTable, WeightPlan> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $WeightPlansTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _startWeightKgMeta = const VerificationMeta(
+    'startWeightKg',
+  );
+  @override
+  late final GeneratedColumn<double> startWeightKg = GeneratedColumn<double>(
+    'start_weight_kg',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _goalWeightKgMeta = const VerificationMeta(
+    'goalWeightKg',
+  );
+  @override
+  late final GeneratedColumn<double> goalWeightKg = GeneratedColumn<double>(
+    'goal_weight_kg',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _weeklyRateKgMeta = const VerificationMeta(
+    'weeklyRateKg',
+  );
+  @override
+  late final GeneratedColumn<double> weeklyRateKg = GeneratedColumn<double>(
+    'weekly_rate_kg',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _activityLevelMeta = const VerificationMeta(
+    'activityLevel',
+  );
+  @override
+  late final GeneratedColumn<String> activityLevel = GeneratedColumn<String>(
+    'activity_level',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _caloriesMeta = const VerificationMeta(
+    'calories',
+  );
+  @override
+  late final GeneratedColumn<int> calories = GeneratedColumn<int>(
+    'calories',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _proteinGMeta = const VerificationMeta(
+    'proteinG',
+  );
+  @override
+  late final GeneratedColumn<double> proteinG = GeneratedColumn<double>(
+    'protein_g',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _fatGMeta = const VerificationMeta('fatG');
+  @override
+  late final GeneratedColumn<double> fatG = GeneratedColumn<double>(
+    'fat_g',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _carbsGMeta = const VerificationMeta('carbsG');
+  @override
+  late final GeneratedColumn<double> carbsG = GeneratedColumn<double>(
+    'carbs_g',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sodiumMgMeta = const VerificationMeta(
+    'sodiumMg',
+  );
+  @override
+  late final GeneratedColumn<int> sodiumMg = GeneratedColumn<int>(
+    'sodium_mg',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _dailyDeficitMeta = const VerificationMeta(
+    'dailyDeficit',
+  );
+  @override
+  late final GeneratedColumn<int> dailyDeficit = GeneratedColumn<int>(
+    'daily_deficit',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _startAtMeta = const VerificationMeta(
+    'startAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> startAt = GeneratedColumn<DateTime>(
+    'start_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _endedAtMeta = const VerificationMeta(
+    'endedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> endedAt = GeneratedColumn<DateTime>(
+    'ended_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _isActiveMeta = const VerificationMeta(
+    'isActive',
+  );
+  @override
+  late final GeneratedColumn<bool> isActive = GeneratedColumn<bool>(
+    'is_active',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_active" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    startWeightKg,
+    goalWeightKg,
+    weeklyRateKg,
+    activityLevel,
+    calories,
+    proteinG,
+    fatG,
+    carbsG,
+    sodiumMg,
+    dailyDeficit,
+    startAt,
+    endedAt,
+    isActive,
+    createdAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'weight_plans';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<WeightPlan> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('start_weight_kg')) {
+      context.handle(
+        _startWeightKgMeta,
+        startWeightKg.isAcceptableOrUnknown(
+          data['start_weight_kg']!,
+          _startWeightKgMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_startWeightKgMeta);
+    }
+    if (data.containsKey('goal_weight_kg')) {
+      context.handle(
+        _goalWeightKgMeta,
+        goalWeightKg.isAcceptableOrUnknown(
+          data['goal_weight_kg']!,
+          _goalWeightKgMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_goalWeightKgMeta);
+    }
+    if (data.containsKey('weekly_rate_kg')) {
+      context.handle(
+        _weeklyRateKgMeta,
+        weeklyRateKg.isAcceptableOrUnknown(
+          data['weekly_rate_kg']!,
+          _weeklyRateKgMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_weeklyRateKgMeta);
+    }
+    if (data.containsKey('activity_level')) {
+      context.handle(
+        _activityLevelMeta,
+        activityLevel.isAcceptableOrUnknown(
+          data['activity_level']!,
+          _activityLevelMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_activityLevelMeta);
+    }
+    if (data.containsKey('calories')) {
+      context.handle(
+        _caloriesMeta,
+        calories.isAcceptableOrUnknown(data['calories']!, _caloriesMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_caloriesMeta);
+    }
+    if (data.containsKey('protein_g')) {
+      context.handle(
+        _proteinGMeta,
+        proteinG.isAcceptableOrUnknown(data['protein_g']!, _proteinGMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_proteinGMeta);
+    }
+    if (data.containsKey('fat_g')) {
+      context.handle(
+        _fatGMeta,
+        fatG.isAcceptableOrUnknown(data['fat_g']!, _fatGMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_fatGMeta);
+    }
+    if (data.containsKey('carbs_g')) {
+      context.handle(
+        _carbsGMeta,
+        carbsG.isAcceptableOrUnknown(data['carbs_g']!, _carbsGMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_carbsGMeta);
+    }
+    if (data.containsKey('sodium_mg')) {
+      context.handle(
+        _sodiumMgMeta,
+        sodiumMg.isAcceptableOrUnknown(data['sodium_mg']!, _sodiumMgMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sodiumMgMeta);
+    }
+    if (data.containsKey('daily_deficit')) {
+      context.handle(
+        _dailyDeficitMeta,
+        dailyDeficit.isAcceptableOrUnknown(
+          data['daily_deficit']!,
+          _dailyDeficitMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_dailyDeficitMeta);
+    }
+    if (data.containsKey('start_at')) {
+      context.handle(
+        _startAtMeta,
+        startAt.isAcceptableOrUnknown(data['start_at']!, _startAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_startAtMeta);
+    }
+    if (data.containsKey('ended_at')) {
+      context.handle(
+        _endedAtMeta,
+        endedAt.isAcceptableOrUnknown(data['ended_at']!, _endedAtMeta),
+      );
+    }
+    if (data.containsKey('is_active')) {
+      context.handle(
+        _isActiveMeta,
+        isActive.isAcceptableOrUnknown(data['is_active']!, _isActiveMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  WeightPlan map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return WeightPlan(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      startWeightKg: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}start_weight_kg'],
+      )!,
+      goalWeightKg: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}goal_weight_kg'],
+      )!,
+      weeklyRateKg: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}weekly_rate_kg'],
+      )!,
+      activityLevel: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}activity_level'],
+      )!,
+      calories: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}calories'],
+      )!,
+      proteinG: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}protein_g'],
+      )!,
+      fatG: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}fat_g'],
+      )!,
+      carbsG: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}carbs_g'],
+      )!,
+      sodiumMg: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sodium_mg'],
+      )!,
+      dailyDeficit: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}daily_deficit'],
+      )!,
+      startAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}start_at'],
+      )!,
+      endedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}ended_at'],
+      ),
+      isActive: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_active'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $WeightPlansTable createAlias(String alias) {
+    return $WeightPlansTable(attachedDatabase, alias);
+  }
+}
+
+class WeightPlan extends DataClass implements Insertable<WeightPlan> {
+  final String id;
+  final String name;
+  final double startWeightKg;
+  final double goalWeightKg;
+  final double weeklyRateKg;
+  final String activityLevel;
+  final int calories;
+  final double proteinG;
+  final double fatG;
+  final double carbsG;
+  final int sodiumMg;
+  final int dailyDeficit;
+  final DateTime startAt;
+  final DateTime? endedAt;
+  final bool isActive;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  const WeightPlan({
+    required this.id,
+    required this.name,
+    required this.startWeightKg,
+    required this.goalWeightKg,
+    required this.weeklyRateKg,
+    required this.activityLevel,
+    required this.calories,
+    required this.proteinG,
+    required this.fatG,
+    required this.carbsG,
+    required this.sodiumMg,
+    required this.dailyDeficit,
+    required this.startAt,
+    this.endedAt,
+    required this.isActive,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['name'] = Variable<String>(name);
+    map['start_weight_kg'] = Variable<double>(startWeightKg);
+    map['goal_weight_kg'] = Variable<double>(goalWeightKg);
+    map['weekly_rate_kg'] = Variable<double>(weeklyRateKg);
+    map['activity_level'] = Variable<String>(activityLevel);
+    map['calories'] = Variable<int>(calories);
+    map['protein_g'] = Variable<double>(proteinG);
+    map['fat_g'] = Variable<double>(fatG);
+    map['carbs_g'] = Variable<double>(carbsG);
+    map['sodium_mg'] = Variable<int>(sodiumMg);
+    map['daily_deficit'] = Variable<int>(dailyDeficit);
+    map['start_at'] = Variable<DateTime>(startAt);
+    if (!nullToAbsent || endedAt != null) {
+      map['ended_at'] = Variable<DateTime>(endedAt);
+    }
+    map['is_active'] = Variable<bool>(isActive);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  WeightPlansCompanion toCompanion(bool nullToAbsent) {
+    return WeightPlansCompanion(
+      id: Value(id),
+      name: Value(name),
+      startWeightKg: Value(startWeightKg),
+      goalWeightKg: Value(goalWeightKg),
+      weeklyRateKg: Value(weeklyRateKg),
+      activityLevel: Value(activityLevel),
+      calories: Value(calories),
+      proteinG: Value(proteinG),
+      fatG: Value(fatG),
+      carbsG: Value(carbsG),
+      sodiumMg: Value(sodiumMg),
+      dailyDeficit: Value(dailyDeficit),
+      startAt: Value(startAt),
+      endedAt: endedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(endedAt),
+      isActive: Value(isActive),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory WeightPlan.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return WeightPlan(
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      startWeightKg: serializer.fromJson<double>(json['startWeightKg']),
+      goalWeightKg: serializer.fromJson<double>(json['goalWeightKg']),
+      weeklyRateKg: serializer.fromJson<double>(json['weeklyRateKg']),
+      activityLevel: serializer.fromJson<String>(json['activityLevel']),
+      calories: serializer.fromJson<int>(json['calories']),
+      proteinG: serializer.fromJson<double>(json['proteinG']),
+      fatG: serializer.fromJson<double>(json['fatG']),
+      carbsG: serializer.fromJson<double>(json['carbsG']),
+      sodiumMg: serializer.fromJson<int>(json['sodiumMg']),
+      dailyDeficit: serializer.fromJson<int>(json['dailyDeficit']),
+      startAt: serializer.fromJson<DateTime>(json['startAt']),
+      endedAt: serializer.fromJson<DateTime?>(json['endedAt']),
+      isActive: serializer.fromJson<bool>(json['isActive']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String>(name),
+      'startWeightKg': serializer.toJson<double>(startWeightKg),
+      'goalWeightKg': serializer.toJson<double>(goalWeightKg),
+      'weeklyRateKg': serializer.toJson<double>(weeklyRateKg),
+      'activityLevel': serializer.toJson<String>(activityLevel),
+      'calories': serializer.toJson<int>(calories),
+      'proteinG': serializer.toJson<double>(proteinG),
+      'fatG': serializer.toJson<double>(fatG),
+      'carbsG': serializer.toJson<double>(carbsG),
+      'sodiumMg': serializer.toJson<int>(sodiumMg),
+      'dailyDeficit': serializer.toJson<int>(dailyDeficit),
+      'startAt': serializer.toJson<DateTime>(startAt),
+      'endedAt': serializer.toJson<DateTime?>(endedAt),
+      'isActive': serializer.toJson<bool>(isActive),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  WeightPlan copyWith({
+    String? id,
+    String? name,
+    double? startWeightKg,
+    double? goalWeightKg,
+    double? weeklyRateKg,
+    String? activityLevel,
+    int? calories,
+    double? proteinG,
+    double? fatG,
+    double? carbsG,
+    int? sodiumMg,
+    int? dailyDeficit,
+    DateTime? startAt,
+    Value<DateTime?> endedAt = const Value.absent(),
+    bool? isActive,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) => WeightPlan(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    startWeightKg: startWeightKg ?? this.startWeightKg,
+    goalWeightKg: goalWeightKg ?? this.goalWeightKg,
+    weeklyRateKg: weeklyRateKg ?? this.weeklyRateKg,
+    activityLevel: activityLevel ?? this.activityLevel,
+    calories: calories ?? this.calories,
+    proteinG: proteinG ?? this.proteinG,
+    fatG: fatG ?? this.fatG,
+    carbsG: carbsG ?? this.carbsG,
+    sodiumMg: sodiumMg ?? this.sodiumMg,
+    dailyDeficit: dailyDeficit ?? this.dailyDeficit,
+    startAt: startAt ?? this.startAt,
+    endedAt: endedAt.present ? endedAt.value : this.endedAt,
+    isActive: isActive ?? this.isActive,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  WeightPlan copyWithCompanion(WeightPlansCompanion data) {
+    return WeightPlan(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      startWeightKg: data.startWeightKg.present
+          ? data.startWeightKg.value
+          : this.startWeightKg,
+      goalWeightKg: data.goalWeightKg.present
+          ? data.goalWeightKg.value
+          : this.goalWeightKg,
+      weeklyRateKg: data.weeklyRateKg.present
+          ? data.weeklyRateKg.value
+          : this.weeklyRateKg,
+      activityLevel: data.activityLevel.present
+          ? data.activityLevel.value
+          : this.activityLevel,
+      calories: data.calories.present ? data.calories.value : this.calories,
+      proteinG: data.proteinG.present ? data.proteinG.value : this.proteinG,
+      fatG: data.fatG.present ? data.fatG.value : this.fatG,
+      carbsG: data.carbsG.present ? data.carbsG.value : this.carbsG,
+      sodiumMg: data.sodiumMg.present ? data.sodiumMg.value : this.sodiumMg,
+      dailyDeficit: data.dailyDeficit.present
+          ? data.dailyDeficit.value
+          : this.dailyDeficit,
+      startAt: data.startAt.present ? data.startAt.value : this.startAt,
+      endedAt: data.endedAt.present ? data.endedAt.value : this.endedAt,
+      isActive: data.isActive.present ? data.isActive.value : this.isActive,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('WeightPlan(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('startWeightKg: $startWeightKg, ')
+          ..write('goalWeightKg: $goalWeightKg, ')
+          ..write('weeklyRateKg: $weeklyRateKg, ')
+          ..write('activityLevel: $activityLevel, ')
+          ..write('calories: $calories, ')
+          ..write('proteinG: $proteinG, ')
+          ..write('fatG: $fatG, ')
+          ..write('carbsG: $carbsG, ')
+          ..write('sodiumMg: $sodiumMg, ')
+          ..write('dailyDeficit: $dailyDeficit, ')
+          ..write('startAt: $startAt, ')
+          ..write('endedAt: $endedAt, ')
+          ..write('isActive: $isActive, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    name,
+    startWeightKg,
+    goalWeightKg,
+    weeklyRateKg,
+    activityLevel,
+    calories,
+    proteinG,
+    fatG,
+    carbsG,
+    sodiumMg,
+    dailyDeficit,
+    startAt,
+    endedAt,
+    isActive,
+    createdAt,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is WeightPlan &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.startWeightKg == this.startWeightKg &&
+          other.goalWeightKg == this.goalWeightKg &&
+          other.weeklyRateKg == this.weeklyRateKg &&
+          other.activityLevel == this.activityLevel &&
+          other.calories == this.calories &&
+          other.proteinG == this.proteinG &&
+          other.fatG == this.fatG &&
+          other.carbsG == this.carbsG &&
+          other.sodiumMg == this.sodiumMg &&
+          other.dailyDeficit == this.dailyDeficit &&
+          other.startAt == this.startAt &&
+          other.endedAt == this.endedAt &&
+          other.isActive == this.isActive &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class WeightPlansCompanion extends UpdateCompanion<WeightPlan> {
+  final Value<String> id;
+  final Value<String> name;
+  final Value<double> startWeightKg;
+  final Value<double> goalWeightKg;
+  final Value<double> weeklyRateKg;
+  final Value<String> activityLevel;
+  final Value<int> calories;
+  final Value<double> proteinG;
+  final Value<double> fatG;
+  final Value<double> carbsG;
+  final Value<int> sodiumMg;
+  final Value<int> dailyDeficit;
+  final Value<DateTime> startAt;
+  final Value<DateTime?> endedAt;
+  final Value<bool> isActive;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const WeightPlansCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.startWeightKg = const Value.absent(),
+    this.goalWeightKg = const Value.absent(),
+    this.weeklyRateKg = const Value.absent(),
+    this.activityLevel = const Value.absent(),
+    this.calories = const Value.absent(),
+    this.proteinG = const Value.absent(),
+    this.fatG = const Value.absent(),
+    this.carbsG = const Value.absent(),
+    this.sodiumMg = const Value.absent(),
+    this.dailyDeficit = const Value.absent(),
+    this.startAt = const Value.absent(),
+    this.endedAt = const Value.absent(),
+    this.isActive = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  WeightPlansCompanion.insert({
+    required String id,
+    required String name,
+    required double startWeightKg,
+    required double goalWeightKg,
+    required double weeklyRateKg,
+    required String activityLevel,
+    required int calories,
+    required double proteinG,
+    required double fatG,
+    required double carbsG,
+    required int sodiumMg,
+    required int dailyDeficit,
+    required DateTime startAt,
+    this.endedAt = const Value.absent(),
+    this.isActive = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       name = Value(name),
+       startWeightKg = Value(startWeightKg),
+       goalWeightKg = Value(goalWeightKg),
+       weeklyRateKg = Value(weeklyRateKg),
+       activityLevel = Value(activityLevel),
+       calories = Value(calories),
+       proteinG = Value(proteinG),
+       fatG = Value(fatG),
+       carbsG = Value(carbsG),
+       sodiumMg = Value(sodiumMg),
+       dailyDeficit = Value(dailyDeficit),
+       startAt = Value(startAt);
+  static Insertable<WeightPlan> custom({
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<double>? startWeightKg,
+    Expression<double>? goalWeightKg,
+    Expression<double>? weeklyRateKg,
+    Expression<String>? activityLevel,
+    Expression<int>? calories,
+    Expression<double>? proteinG,
+    Expression<double>? fatG,
+    Expression<double>? carbsG,
+    Expression<int>? sodiumMg,
+    Expression<int>? dailyDeficit,
+    Expression<DateTime>? startAt,
+    Expression<DateTime>? endedAt,
+    Expression<bool>? isActive,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (startWeightKg != null) 'start_weight_kg': startWeightKg,
+      if (goalWeightKg != null) 'goal_weight_kg': goalWeightKg,
+      if (weeklyRateKg != null) 'weekly_rate_kg': weeklyRateKg,
+      if (activityLevel != null) 'activity_level': activityLevel,
+      if (calories != null) 'calories': calories,
+      if (proteinG != null) 'protein_g': proteinG,
+      if (fatG != null) 'fat_g': fatG,
+      if (carbsG != null) 'carbs_g': carbsG,
+      if (sodiumMg != null) 'sodium_mg': sodiumMg,
+      if (dailyDeficit != null) 'daily_deficit': dailyDeficit,
+      if (startAt != null) 'start_at': startAt,
+      if (endedAt != null) 'ended_at': endedAt,
+      if (isActive != null) 'is_active': isActive,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  WeightPlansCompanion copyWith({
+    Value<String>? id,
+    Value<String>? name,
+    Value<double>? startWeightKg,
+    Value<double>? goalWeightKg,
+    Value<double>? weeklyRateKg,
+    Value<String>? activityLevel,
+    Value<int>? calories,
+    Value<double>? proteinG,
+    Value<double>? fatG,
+    Value<double>? carbsG,
+    Value<int>? sodiumMg,
+    Value<int>? dailyDeficit,
+    Value<DateTime>? startAt,
+    Value<DateTime?>? endedAt,
+    Value<bool>? isActive,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return WeightPlansCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      startWeightKg: startWeightKg ?? this.startWeightKg,
+      goalWeightKg: goalWeightKg ?? this.goalWeightKg,
+      weeklyRateKg: weeklyRateKg ?? this.weeklyRateKg,
+      activityLevel: activityLevel ?? this.activityLevel,
+      calories: calories ?? this.calories,
+      proteinG: proteinG ?? this.proteinG,
+      fatG: fatG ?? this.fatG,
+      carbsG: carbsG ?? this.carbsG,
+      sodiumMg: sodiumMg ?? this.sodiumMg,
+      dailyDeficit: dailyDeficit ?? this.dailyDeficit,
+      startAt: startAt ?? this.startAt,
+      endedAt: endedAt ?? this.endedAt,
+      isActive: isActive ?? this.isActive,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (startWeightKg.present) {
+      map['start_weight_kg'] = Variable<double>(startWeightKg.value);
+    }
+    if (goalWeightKg.present) {
+      map['goal_weight_kg'] = Variable<double>(goalWeightKg.value);
+    }
+    if (weeklyRateKg.present) {
+      map['weekly_rate_kg'] = Variable<double>(weeklyRateKg.value);
+    }
+    if (activityLevel.present) {
+      map['activity_level'] = Variable<String>(activityLevel.value);
+    }
+    if (calories.present) {
+      map['calories'] = Variable<int>(calories.value);
+    }
+    if (proteinG.present) {
+      map['protein_g'] = Variable<double>(proteinG.value);
+    }
+    if (fatG.present) {
+      map['fat_g'] = Variable<double>(fatG.value);
+    }
+    if (carbsG.present) {
+      map['carbs_g'] = Variable<double>(carbsG.value);
+    }
+    if (sodiumMg.present) {
+      map['sodium_mg'] = Variable<int>(sodiumMg.value);
+    }
+    if (dailyDeficit.present) {
+      map['daily_deficit'] = Variable<int>(dailyDeficit.value);
+    }
+    if (startAt.present) {
+      map['start_at'] = Variable<DateTime>(startAt.value);
+    }
+    if (endedAt.present) {
+      map['ended_at'] = Variable<DateTime>(endedAt.value);
+    }
+    if (isActive.present) {
+      map['is_active'] = Variable<bool>(isActive.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('WeightPlansCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('startWeightKg: $startWeightKg, ')
+          ..write('goalWeightKg: $goalWeightKg, ')
+          ..write('weeklyRateKg: $weeklyRateKg, ')
+          ..write('activityLevel: $activityLevel, ')
+          ..write('calories: $calories, ')
+          ..write('proteinG: $proteinG, ')
+          ..write('fatG: $fatG, ')
+          ..write('carbsG: $carbsG, ')
+          ..write('sodiumMg: $sodiumMg, ')
+          ..write('dailyDeficit: $dailyDeficit, ')
+          ..write('startAt: $startAt, ')
+          ..write('endedAt: $endedAt, ')
+          ..write('isActive: $isActive, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -5036,6 +5997,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     this,
   );
   late final $GoalMilestonesTable goalMilestones = $GoalMilestonesTable(this);
+  late final $WeightPlansTable weightPlans = $WeightPlansTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -5050,6 +6012,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     appSettings,
     fastingSessions,
     goalMilestones,
+    weightPlans,
   ];
 }
 
@@ -7618,6 +8581,453 @@ typedef $$GoalMilestonesTableProcessedTableManager =
       GoalMilestone,
       PrefetchHooks Function()
     >;
+typedef $$WeightPlansTableCreateCompanionBuilder =
+    WeightPlansCompanion Function({
+      required String id,
+      required String name,
+      required double startWeightKg,
+      required double goalWeightKg,
+      required double weeklyRateKg,
+      required String activityLevel,
+      required int calories,
+      required double proteinG,
+      required double fatG,
+      required double carbsG,
+      required int sodiumMg,
+      required int dailyDeficit,
+      required DateTime startAt,
+      Value<DateTime?> endedAt,
+      Value<bool> isActive,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+typedef $$WeightPlansTableUpdateCompanionBuilder =
+    WeightPlansCompanion Function({
+      Value<String> id,
+      Value<String> name,
+      Value<double> startWeightKg,
+      Value<double> goalWeightKg,
+      Value<double> weeklyRateKg,
+      Value<String> activityLevel,
+      Value<int> calories,
+      Value<double> proteinG,
+      Value<double> fatG,
+      Value<double> carbsG,
+      Value<int> sodiumMg,
+      Value<int> dailyDeficit,
+      Value<DateTime> startAt,
+      Value<DateTime?> endedAt,
+      Value<bool> isActive,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$WeightPlansTableFilterComposer
+    extends Composer<_$AppDatabase, $WeightPlansTable> {
+  $$WeightPlansTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get startWeightKg => $composableBuilder(
+    column: $table.startWeightKg,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get goalWeightKg => $composableBuilder(
+    column: $table.goalWeightKg,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get weeklyRateKg => $composableBuilder(
+    column: $table.weeklyRateKg,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get activityLevel => $composableBuilder(
+    column: $table.activityLevel,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get calories => $composableBuilder(
+    column: $table.calories,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get proteinG => $composableBuilder(
+    column: $table.proteinG,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get fatG => $composableBuilder(
+    column: $table.fatG,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get carbsG => $composableBuilder(
+    column: $table.carbsG,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sodiumMg => $composableBuilder(
+    column: $table.sodiumMg,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get dailyDeficit => $composableBuilder(
+    column: $table.dailyDeficit,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get startAt => $composableBuilder(
+    column: $table.startAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get endedAt => $composableBuilder(
+    column: $table.endedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isActive => $composableBuilder(
+    column: $table.isActive,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$WeightPlansTableOrderingComposer
+    extends Composer<_$AppDatabase, $WeightPlansTable> {
+  $$WeightPlansTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get startWeightKg => $composableBuilder(
+    column: $table.startWeightKg,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get goalWeightKg => $composableBuilder(
+    column: $table.goalWeightKg,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get weeklyRateKg => $composableBuilder(
+    column: $table.weeklyRateKg,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get activityLevel => $composableBuilder(
+    column: $table.activityLevel,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get calories => $composableBuilder(
+    column: $table.calories,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get proteinG => $composableBuilder(
+    column: $table.proteinG,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get fatG => $composableBuilder(
+    column: $table.fatG,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get carbsG => $composableBuilder(
+    column: $table.carbsG,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sodiumMg => $composableBuilder(
+    column: $table.sodiumMg,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get dailyDeficit => $composableBuilder(
+    column: $table.dailyDeficit,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get startAt => $composableBuilder(
+    column: $table.startAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get endedAt => $composableBuilder(
+    column: $table.endedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isActive => $composableBuilder(
+    column: $table.isActive,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$WeightPlansTableAnnotationComposer
+    extends Composer<_$AppDatabase, $WeightPlansTable> {
+  $$WeightPlansTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<double> get startWeightKg => $composableBuilder(
+    column: $table.startWeightKg,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get goalWeightKg => $composableBuilder(
+    column: $table.goalWeightKg,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get weeklyRateKg => $composableBuilder(
+    column: $table.weeklyRateKg,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get activityLevel => $composableBuilder(
+    column: $table.activityLevel,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get calories =>
+      $composableBuilder(column: $table.calories, builder: (column) => column);
+
+  GeneratedColumn<double> get proteinG =>
+      $composableBuilder(column: $table.proteinG, builder: (column) => column);
+
+  GeneratedColumn<double> get fatG =>
+      $composableBuilder(column: $table.fatG, builder: (column) => column);
+
+  GeneratedColumn<double> get carbsG =>
+      $composableBuilder(column: $table.carbsG, builder: (column) => column);
+
+  GeneratedColumn<int> get sodiumMg =>
+      $composableBuilder(column: $table.sodiumMg, builder: (column) => column);
+
+  GeneratedColumn<int> get dailyDeficit => $composableBuilder(
+    column: $table.dailyDeficit,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get startAt =>
+      $composableBuilder(column: $table.startAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get endedAt =>
+      $composableBuilder(column: $table.endedAt, builder: (column) => column);
+
+  GeneratedColumn<bool> get isActive =>
+      $composableBuilder(column: $table.isActive, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$WeightPlansTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $WeightPlansTable,
+          WeightPlan,
+          $$WeightPlansTableFilterComposer,
+          $$WeightPlansTableOrderingComposer,
+          $$WeightPlansTableAnnotationComposer,
+          $$WeightPlansTableCreateCompanionBuilder,
+          $$WeightPlansTableUpdateCompanionBuilder,
+          (
+            WeightPlan,
+            BaseReferences<_$AppDatabase, $WeightPlansTable, WeightPlan>,
+          ),
+          WeightPlan,
+          PrefetchHooks Function()
+        > {
+  $$WeightPlansTableTableManager(_$AppDatabase db, $WeightPlansTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$WeightPlansTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$WeightPlansTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$WeightPlansTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<double> startWeightKg = const Value.absent(),
+                Value<double> goalWeightKg = const Value.absent(),
+                Value<double> weeklyRateKg = const Value.absent(),
+                Value<String> activityLevel = const Value.absent(),
+                Value<int> calories = const Value.absent(),
+                Value<double> proteinG = const Value.absent(),
+                Value<double> fatG = const Value.absent(),
+                Value<double> carbsG = const Value.absent(),
+                Value<int> sodiumMg = const Value.absent(),
+                Value<int> dailyDeficit = const Value.absent(),
+                Value<DateTime> startAt = const Value.absent(),
+                Value<DateTime?> endedAt = const Value.absent(),
+                Value<bool> isActive = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => WeightPlansCompanion(
+                id: id,
+                name: name,
+                startWeightKg: startWeightKg,
+                goalWeightKg: goalWeightKg,
+                weeklyRateKg: weeklyRateKg,
+                activityLevel: activityLevel,
+                calories: calories,
+                proteinG: proteinG,
+                fatG: fatG,
+                carbsG: carbsG,
+                sodiumMg: sodiumMg,
+                dailyDeficit: dailyDeficit,
+                startAt: startAt,
+                endedAt: endedAt,
+                isActive: isActive,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String name,
+                required double startWeightKg,
+                required double goalWeightKg,
+                required double weeklyRateKg,
+                required String activityLevel,
+                required int calories,
+                required double proteinG,
+                required double fatG,
+                required double carbsG,
+                required int sodiumMg,
+                required int dailyDeficit,
+                required DateTime startAt,
+                Value<DateTime?> endedAt = const Value.absent(),
+                Value<bool> isActive = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => WeightPlansCompanion.insert(
+                id: id,
+                name: name,
+                startWeightKg: startWeightKg,
+                goalWeightKg: goalWeightKg,
+                weeklyRateKg: weeklyRateKg,
+                activityLevel: activityLevel,
+                calories: calories,
+                proteinG: proteinG,
+                fatG: fatG,
+                carbsG: carbsG,
+                sodiumMg: sodiumMg,
+                dailyDeficit: dailyDeficit,
+                startAt: startAt,
+                endedAt: endedAt,
+                isActive: isActive,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$WeightPlansTable, WeightPlan>(table),
+                  BaseReferences<_$AppDatabase, $WeightPlansTable, WeightPlan>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$WeightPlansTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $WeightPlansTable,
+      WeightPlan,
+      $$WeightPlansTableFilterComposer,
+      $$WeightPlansTableOrderingComposer,
+      $$WeightPlansTableAnnotationComposer,
+      $$WeightPlansTableCreateCompanionBuilder,
+      $$WeightPlansTableUpdateCompanionBuilder,
+      (
+        WeightPlan,
+        BaseReferences<_$AppDatabase, $WeightPlansTable, WeightPlan>,
+      ),
+      WeightPlan,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -7640,4 +9050,6 @@ class $AppDatabaseManager {
       $$FastingSessionsTableTableManager(_db, _db.fastingSessions);
   $$GoalMilestonesTableTableManager get goalMilestones =>
       $$GoalMilestonesTableTableManager(_db, _db.goalMilestones);
+  $$WeightPlansTableTableManager get weightPlans =>
+      $$WeightPlansTableTableManager(_db, _db.weightPlans);
 }
