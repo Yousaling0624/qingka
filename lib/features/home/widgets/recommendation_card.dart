@@ -46,21 +46,78 @@ class RecommendationCard extends ConsumerStatefulWidget {
   ConsumerState<RecommendationCard> createState() => _RecommendationCardState();
 }
 
-class _RecommendationCardState extends ConsumerState<RecommendationCard> {
+class _RecommendationCardState extends ConsumerState<RecommendationCard>
+    with TickerProviderStateMixin {
   final PageController _controller = PageController(viewportFraction: 0.94);
+  late final AnimationController _spinController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 800),
+  );
+  late final AnimationController _refreshController = AnimationController(
+    vsync: this,
+    duration: AppMotion.staggerItem,
+    value: 1,
+  );
+  late final Animation<double> _refreshOpacity = CurvedAnimation(
+    parent: _refreshController,
+    curve: AppMotion.easeOutCubic,
+  );
+  late final Animation<Offset> _refreshOffset =
+      Tween<Offset>(begin: const Offset(0, 0.04), end: Offset.zero).animate(
+        CurvedAnimation(
+          parent: _refreshController,
+          curve: AppMotion.easeOutCubic,
+        ),
+      );
   int _page = 0;
   bool _fallbackNoticeShown = false;
+  bool _refreshRequested = false;
 
   @override
   void dispose() {
+    _spinController.dispose();
+    _refreshController.dispose();
     _controller.dispose();
     super.dispose();
+  }
+
+  void _startSpinning() {
+    if (!_spinController.isAnimating) _spinController.repeat();
+  }
+
+  void _stopSpinning() {
+    if (_spinController.isAnimating || _spinController.value != 0) {
+      _spinController
+        ..stop()
+        ..value = 0;
+    }
+  }
+
+  void _playRefresh() {
+    if (AppMotion.reduce(context)) {
+      _refreshController.value = 1;
+      return;
+    }
+    _refreshController.forward(from: 0);
   }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final recsAsync = ref.watch(recommendationsProvider);
+    ref.listen<AsyncValue<RecommendationResult>>(recommendationsProvider, (
+      previous,
+      next,
+    ) {
+      if (next.isLoading) {
+        _startSpinning();
+        return;
+      }
+      _stopSpinning();
+      final wasRefreshing = _refreshRequested || (previous?.isLoading ?? false);
+      _refreshRequested = false;
+      if (wasRefreshing) _playRefresh();
+    });
     final now = ref.watch(nowProvider).value ?? DateTime.now();
     final meal = mealTypeForTime(now);
     final result = recsAsync.value ?? RecommendationResult.empty;
@@ -94,10 +151,13 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
             PillButton(
               label: '换一换',
               icon: Icons.refresh_rounded,
+              iconRotation: _spinController,
               height: 32,
               onPressed: loading
                   ? null
                   : () {
+                      _refreshRequested = true;
+                      _startSpinning();
                       ref.read(recommendationSeedProvider.notifier).shuffle();
                       if (_controller.hasClients) {
                         _controller.animateToPage(
@@ -147,23 +207,29 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
             ),
           )
         else ...[
-          SizedBox(
-            height: tileHeight,
-            child: PageView.builder(
-              controller: _controller,
-              padEnds: false,
-              itemCount: recs.length,
-              onPageChanged: (index) => setState(() => _page = index),
-              itemBuilder: (context, index) => Padding(
-                padding: EdgeInsets.only(right: t.space.gap),
-                child: _RecommendationTile(
-                  recommendation: recs[index],
-                  meal: meal,
-                  height: tileHeight,
-                  onLog: () => _log(recs[index], meal),
-                  onAlternatives: recs.length > 1
-                      ? () => _showAlternatives(recs, meal)
-                      : null,
+          FadeTransition(
+            opacity: _refreshOpacity,
+            child: SlideTransition(
+              position: _refreshOffset,
+              child: SizedBox(
+                height: tileHeight,
+                child: PageView.builder(
+                  controller: _controller,
+                  padEnds: false,
+                  itemCount: recs.length,
+                  onPageChanged: (index) => setState(() => _page = index),
+                  itemBuilder: (context, index) => Padding(
+                    padding: EdgeInsets.only(right: t.space.gap),
+                    child: _RecommendationTile(
+                      recommendation: recs[index],
+                      meal: meal,
+                      height: tileHeight,
+                      onLog: () => _log(recs[index], meal),
+                      onAlternatives: recs.length > 1
+                          ? () => _showAlternatives(recs, meal)
+                          : null,
+                    ),
+                  ),
                 ),
               ),
             ),

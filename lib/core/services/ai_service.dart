@@ -224,6 +224,7 @@ class AiService {
     int maxTokens = 700,
     bool jsonMode = false,
     bool visionRequest = false,
+    bool disableReasoning = false,
     Duration timeout = const Duration(seconds: 60),
   }) async {
     if (!config.enabled) {
@@ -242,6 +243,7 @@ class AiService {
       maxTokens: maxTokens,
       jsonMode: jsonMode,
       visionRequest: visionRequest,
+      disableReasoning: disableReasoning,
       timeout: timeout,
     );
   }
@@ -548,6 +550,16 @@ class AiService {
     );
   }
 
+  /// Parameters that ask common OpenAI-compatible reasoning models (Qwen,
+  /// DeepSeek, GLM, OpenAI) to skip or minimise their hidden thinking pass.
+  /// Providers that do not recognise them usually ignore them; ones that
+  /// reject them with 400/422 are retried without these fields.
+  static const Map<String, dynamic> _reasoningOffParams = {
+    'enable_thinking': false,
+    'thinking': {'type': 'disabled'},
+    'reasoning_effort': 'low',
+  };
+
   Future<String> _postChat({
     required AiConfig config,
     required String baseUrl,
@@ -556,62 +568,67 @@ class AiService {
     required int maxTokens,
     required bool jsonMode,
     required bool visionRequest,
+    bool disableReasoning = false,
     required Duration timeout,
   }) async {
-    Future<Response<dynamic>> send(bool withJsonMode) {
-      final body = <String, dynamic>{
-        'model': config.model.trim(),
-        'temperature': temperature,
-        'max_tokens': maxTokens,
-        'messages': messages,
-        if (withJsonMode) 'response_format': {'type': 'json_object'},
-      };
-      return _dio
-          .post<dynamic>(
-            '$baseUrl/chat/completions',
-            data: body,
-            options: Options(
-              headers: {
-                'Authorization': 'Bearer ${config.apiKey.trim()}',
-                'Content-Type': 'application/json',
-              },
-              sendTimeout: timeout,
-              receiveTimeout: timeout,
-            ),
-          )
-          .timeout(timeout);
-    }
+    Map<String, dynamic> buildBody({
+      required bool withJsonMode,
+      required bool reasoningOff,
+    }) => <String, dynamic>{
+      'model': config.model.trim(),
+      'temperature': temperature,
+      'max_tokens': maxTokens,
+      'messages': messages,
+      if (withJsonMode) 'response_format': {'type': 'json_object'},
+      if (reasoningOff) ..._reasoningOffParams,
+    };
 
-    Response<dynamic> response;
-    try {
-      response = await send(jsonMode);
-    } on DioException catch (e) {
-      if (visionRequest && _isVisionUnsupported(e)) {
-        throw AiException('当前模型不支持图片输入，请切换到支持视觉的模型');
-      }
-      if (jsonMode && e.response?.statusCode == 400) {
-        try {
-          response = await send(false);
-        } on DioException catch (retryError) {
-          if (visionRequest && _isVisionUnsupported(retryError)) {
-            throw AiException('当前模型不支持图片输入，请切换到支持视觉的模型');
-          }
-          throw AiException(_describeError(retryError));
-        } on TimeoutException {
-          throw AiException('请求超时，请检查网络或代理');
+    // Most capable body first; fall back only on a 400/422 caused by optional
+    // fields so ordinary errors (401/429/timeouts) are reported immediately.
+    final attempts = <({bool json, bool reasoningOff})>[
+      (json: jsonMode, reasoningOff: disableReasoning),
+      if (jsonMode && disableReasoning) (json: true, reasoningOff: false),
+      if (jsonMode) (json: false, reasoningOff: false),
+    ];
+
+    for (var i = 0; i < attempts.length; i++) {
+      final attempt = attempts[i];
+      final canRetry = i < attempts.length - 1;
+      try {
+        final response = await _dio
+            .post<dynamic>(
+              '$baseUrl/chat/completions',
+              data: buildBody(
+                withJsonMode: attempt.json,
+                reasoningOff: attempt.reasoningOff,
+              ),
+              options: Options(
+                headers: {
+                  'Authorization': 'Bearer ${config.apiKey.trim()}',
+                  'Content-Type': 'application/json',
+                },
+                sendTimeout: timeout,
+                receiveTimeout: timeout,
+              ),
+            )
+            .timeout(timeout);
+        final status = response.statusCode;
+        if (status != null && (status < 200 || status >= 300)) {
+          throw AiException('请求失败（$status）');
         }
-      } else {
+        return _extractContent(response.data);
+      } on TimeoutException {
+        throw AiException('请求超时，请检查网络或代理');
+      } on DioException catch (e) {
+        if (visionRequest && _isVisionUnsupported(e)) {
+          throw AiException('当前模型不支持图片输入，请切换到支持视觉的模型');
+        }
+        final status = e.response?.statusCode;
+        if (canRetry && (status == 400 || status == 422)) continue;
         throw AiException(_describeError(e));
       }
-    } on TimeoutException {
-      throw AiException('请求超时，请检查网络或代理');
     }
-
-    final status = response.statusCode;
-    if (status != null && (status < 200 || status >= 300)) {
-      throw AiException('请求失败（$status）');
-    }
-    return _extractContent(response.data);
+    throw AiException('请求失败，请稍后重试');
   }
 
   bool _isVisionUnsupported(DioException e) {
@@ -693,7 +710,7 @@ class AiService {
       }
       if (parts.isNotEmpty) return parts.join('\n');
     }
-    throw AiException('模型返回内容为空');
+    throw AiException('模型返回内容为空，可能思考过长或额度已用尽，请换一个非思考模型');
   }
 
   AiFoodResult _parseContent(String content) {

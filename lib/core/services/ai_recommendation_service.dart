@@ -84,9 +84,10 @@ class AiRecommendationService {
           avoid: avoid,
           candidates: candidates,
         ),
-        maxTokens: 900,
+        maxTokens: 1200,
         jsonMode: true,
-        timeout: const Duration(seconds: 14),
+        disableReasoning: true,
+        timeout: const Duration(seconds: 45),
       );
       final recommendations = parse(content, foods);
       if (recommendations == null || recommendations.isEmpty) {

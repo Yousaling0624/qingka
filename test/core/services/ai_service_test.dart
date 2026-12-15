@@ -1,8 +1,54 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qingka/core/models/models.dart';
 import 'package:qingka/core/services/ai_service.dart';
+
+class _FakeAdapter implements HttpClientAdapter {
+  _FakeAdapter(this.onRequest);
+
+  final ResponseBody Function(RequestOptions options) onRequest;
+  final List<Map<String, dynamic>> bodies = [];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    bodies.add(jsonDecode(jsonEncode(options.data)) as Map<String, dynamic>);
+    return onRequest(options);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+ResponseBody _okBody(String content) => ResponseBody.fromString(
+  jsonEncode({
+    'choices': [
+      {
+        'message': {'role': 'assistant', 'content': content},
+      },
+    ],
+  }),
+  200,
+  headers: {
+    Headers.contentTypeHeader: [Headers.jsonContentType],
+  },
+);
+
+ResponseBody _badRequestBody(String message) => ResponseBody.fromString(
+  jsonEncode({
+    'error': {'message': message},
+  }),
+  400,
+  headers: {
+    Headers.contentTypeHeader: [Headers.jsonContentType],
+  },
+);
 
 void main() {
   group('normalizeAiBaseUrl', () {
@@ -373,6 +419,110 @@ void main() {
         AiService.parseBbox({'x': 'nope', 'y': 0, 'w': 0.2, 'h': 0.2}),
         isNull,
       );
+    });
+  });
+
+  group('chatCompletion reasoning controls', () {
+    const config = AiConfig(
+      baseUrl: 'https://example.com/v1',
+      model: 'test-model',
+      apiKey: 'sk-test',
+      enabled: true,
+    );
+
+    test('disables reasoning and requests JSON when asked', () async {
+      final adapter = _FakeAdapter((_) => _okBody('{"ok":true}'));
+      final service = AiService(dio: Dio()..httpClientAdapter = adapter);
+
+      final content = await service.chatCompletion(
+        config: config,
+        messages: [
+          {'role': 'user', 'content': 'hi'},
+        ],
+        jsonMode: true,
+        disableReasoning: true,
+      );
+
+      expect(content, '{"ok":true}');
+      expect(adapter.bodies, hasLength(1));
+      final body = adapter.bodies.single;
+      expect(body['enable_thinking'], isFalse);
+      expect(body['thinking'], {'type': 'disabled'});
+      expect(body['reasoning_effort'], 'low');
+      expect(body['response_format'], {'type': 'json_object'});
+    });
+
+    test(
+      'retries without reasoning fields when provider rejects them',
+      () async {
+        final adapter = _FakeAdapter((options) {
+          final body = options.data as Map<String, dynamic>;
+          if (body.containsKey('enable_thinking')) {
+            return _badRequestBody('unknown field enable_thinking');
+          }
+          return _okBody('{"ok":true}');
+        });
+        final service = AiService(dio: Dio()..httpClientAdapter = adapter);
+
+        final content = await service.chatCompletion(
+          config: config,
+          messages: [
+            {'role': 'user', 'content': 'hi'},
+          ],
+          jsonMode: true,
+          disableReasoning: true,
+        );
+
+        expect(content, '{"ok":true}');
+        expect(adapter.bodies, hasLength(2));
+        expect(adapter.bodies.last.containsKey('enable_thinking'), isFalse);
+        expect(adapter.bodies.last['response_format'], {'type': 'json_object'});
+      },
+    );
+
+    test('retries without JSON mode when provider rejects it too', () async {
+      final adapter = _FakeAdapter((options) {
+        final body = options.data as Map<String, dynamic>;
+        if (body.containsKey('enable_thinking') ||
+            body.containsKey('response_format')) {
+          return _badRequestBody('unsupported field');
+        }
+        return _okBody('{"ok":true}');
+      });
+      final service = AiService(dio: Dio()..httpClientAdapter = adapter);
+
+      final content = await service.chatCompletion(
+        config: config,
+        messages: [
+          {'role': 'user', 'content': 'hi'},
+        ],
+        jsonMode: true,
+        disableReasoning: true,
+      );
+
+      expect(content, '{"ok":true}');
+      expect(adapter.bodies, hasLength(3));
+      expect(adapter.bodies.last.containsKey('response_format'), isFalse);
+    });
+
+    test('does not retry on auth errors', () async {
+      final adapter = _FakeAdapter(
+        (_) => ResponseBody.fromString('{"error":"bad key"}', 401),
+      );
+      final service = AiService(dio: Dio()..httpClientAdapter = adapter);
+
+      await expectLater(
+        service.chatCompletion(
+          config: config,
+          messages: [
+            {'role': 'user', 'content': 'hi'},
+          ],
+          jsonMode: true,
+          disableReasoning: true,
+        ),
+        throwsA(isA<AiException>()),
+      );
+      expect(adapter.bodies, hasLength(1));
     });
   });
 }

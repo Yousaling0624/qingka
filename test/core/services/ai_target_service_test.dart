@@ -31,6 +31,7 @@ class _FakeAiService extends AiService {
     int maxTokens = 700,
     bool jsonMode = false,
     bool visionRequest = false,
+    bool disableReasoning = false,
     Duration timeout = const Duration(seconds: 60),
   }) async {
     calls++;

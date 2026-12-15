@@ -663,6 +663,7 @@ class PillButton extends StatelessWidget {
     this.expand = false,
     this.height,
     this.loading = false,
+    this.iconRotation,
   });
 
   final String label;
@@ -671,6 +672,10 @@ class PillButton extends StatelessWidget {
   final IconData? icon;
   final bool expand;
   final double? height;
+
+  /// Optional turns driver for the leading [icon]; pass a repeating 0..1
+  /// animation to spin a refresh icon while an action is running.
+  final Animation<double>? iconRotation;
 
   /// Replaces the leading icon with an 18dp spinner while an async action runs.
   /// The label stays visible so the button keeps its width.
@@ -718,7 +723,12 @@ class PillButton extends StatelessWidget {
                   ),
                 )
               else if (icon != null)
-                Icon(icon, size: 18, color: foreground),
+                iconRotation != null
+                    ? RotationTransition(
+                        turns: iconRotation!,
+                        child: Icon(icon, size: 18, color: foreground),
+                      )
+                    : Icon(icon, size: 18, color: foreground),
               if (loading || icon != null) SizedBox(width: t.space.xs),
               if (expand)
                 Flexible(
