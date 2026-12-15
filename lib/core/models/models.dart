@@ -18,7 +18,7 @@ class SettingsKeys {
   static const fastingEnabled = 'fasting.enabled';
   static const fastingStartHour = 'fasting.startHour';
   static const fastingEndHour = 'fasting.endHour';
-  static const fastingProtocol = 'fasting.protocol';
+  static const fastingMealPlan = 'fasting.mealPlan';
   static const demoHealth = 'health.demo';
   static const notificationHealthEnabled = 'health.notification.enabled';
   static const notificationsEnabled = 'notifications.enabled';
@@ -649,24 +649,47 @@ class DailyCopy {
   final bool fromAi;
 }
 
+/// How meals are arranged inside the fixed 8-hour eating window.
+enum FastingMealPlan {
+  threeMeals('three_meals', '吃三餐'),
+  twoMeals('two_meals', '吃两餐');
+
+  const FastingMealPlan(this.storageValue, this.label);
+
+  final String storageValue;
+  final String label;
+
+  static FastingMealPlan fromStorage(String? raw) {
+    for (final plan in values) {
+      if (plan.storageValue == raw) return plan;
+    }
+    return FastingMealPlan.threeMeals;
+  }
+}
+
+/// Fixed 16:8 fasting plan: a 16-hour fast and an 8-hour eating window that
+/// starts at [startHour]. The end hour is always derived so the window can
+/// never drift away from 16:8.
 class FastingPlan {
   const FastingPlan({
     required this.enabled,
     required this.startHour,
-    required this.endHour,
-    required this.protocol,
+    this.mealPlan = FastingMealPlan.threeMeals,
   });
 
   final bool enabled;
   final int startHour;
-  final int endHour;
-  final String protocol;
+  final FastingMealPlan mealPlan;
+
+  static const eatingHours = 8;
+  static const fastingHours = 24 - eatingHours;
+
+  int get endHour => (startHour + eatingHours) % 24;
 
   static const defaults = FastingPlan(
     enabled: true,
     startHour: 12,
-    endHour: 20,
-    protocol: '16:8',
+    mealPlan: FastingMealPlan.threeMeals,
   );
 
   DateTime windowStart(DateTime day) =>

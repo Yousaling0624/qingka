@@ -62,12 +62,7 @@ class _FakeReminderBackend implements ReminderBackend {
   }
 }
 
-const _plan = FastingPlan(
-  enabled: true,
-  startHour: 12,
-  endHour: 20,
-  protocol: '16:8',
-);
+const _plan = FastingPlan(enabled: true, startHour: 12);
 
 void main() {
   test('sync cancels every owned id then schedules the enabled set', () async {

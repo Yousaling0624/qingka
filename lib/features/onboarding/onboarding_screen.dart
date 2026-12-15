@@ -13,6 +13,7 @@ import '../../core/utils/nutrition.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/fasting_plan_picker.dart';
 
 part 'widgets/onboarding_steps.dart';
 
@@ -40,6 +41,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   String _activity = 'moderate';
   double _weeklyRate = -0.5;
   bool _fasting = true;
+  FastingMealPlan _fastingMealPlan = FastingMealPlan.threeMeals;
   bool _demoHealth = true;
   bool _notificationHealth = true;
   bool _saving = false;
@@ -154,7 +156,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       await db.setSetting(SettingsKeys.fastingEnabled, _fasting.toString());
       await db.setSetting(SettingsKeys.fastingStartHour, '12');
       await db.setSetting(SettingsKeys.fastingEndHour, '20');
-      await db.setSetting(SettingsKeys.fastingProtocol, '16:8');
+      await db.setSetting(
+        SettingsKeys.fastingMealPlan,
+        _fastingMealPlan.storageValue,
+      );
       // Save the effective deficit, not the requested weekly-rate deficit:
       // when the absolute safety floor raises the calorie target, the plan's
       // real deficit is smaller and the home "计划缺口" label must match it.

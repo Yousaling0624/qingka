@@ -275,6 +275,21 @@ extension on _OnboardingScreenState {
                   value: _fasting,
                   onChanged: (value) => rebuild(() => _fasting = value),
                 ),
+                if (_fasting) ...[
+                  SizedBox(height: t.space.lg),
+                  Container(height: t.space.hairline, color: t.divider),
+                  SizedBox(height: t.space.md),
+                  Text('选择 16:8 方案', style: t.text.bodyStrong),
+                  SizedBox(height: t.space.xxxs),
+                  Text('两种都按 16:8 执行，之后可在「我的 → 轻断食」修改。', style: t.text.caption),
+                  SizedBox(height: t.space.md),
+                  FastingPlanPicker(
+                    selected: _fastingMealPlan,
+                    startHour: 12,
+                    embedded: true,
+                    onChanged: (plan) => rebuild(() => _fastingMealPlan = plan),
+                  ),
+                ],
                 SizedBox(height: t.space.lg),
                 _SwitchRow(
                   icon: Icons.watch_rounded,

@@ -21,12 +21,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final now = DateTime(2026, 1, 15, 12);
-    const plan = FastingPlan(
-      enabled: true,
-      startHour: 12,
-      endHour: 20,
-      protocol: '16:8',
-    );
+    const plan = FastingPlan(enabled: true, startHour: 12);
 
     await tester.pumpWidget(
       ProviderScope(
@@ -131,12 +126,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final now = DateTime(2026, 1, 15, 12, 30);
-    const plan = FastingPlan(
-      enabled: true,
-      startHour: 12,
-      endHour: 20,
-      protocol: '16:8',
-    );
+    const plan = FastingPlan(enabled: true, startHour: 12);
     final recommendation = MealRecommendation(
       title: '鸡胸肉饭',
       reason: '蛋白质充足，脂肪温和，适合训练后的一餐。',
@@ -268,12 +258,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final now = DateTime(2026, 1, 15, 12);
-    const plan = FastingPlan(
-      enabled: true,
-      startHour: 12,
-      endHour: 20,
-      protocol: '16:8',
-    );
+    const plan = FastingPlan(enabled: true, startHour: 12);
 
     await tester.pumpWidget(
       ProviderScope(

@@ -278,7 +278,7 @@ class _FastingHalfCard extends StatelessWidget {
           ),
           SizedBox(height: t.space.xxxs),
           Text(
-            plan.enabled ? '${status.label} · ${plan.protocol}' : '三餐模式',
+            plan.enabled ? '${status.label} · ${plan.mealPlan.label}' : '三餐模式',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: t.text.caption,
