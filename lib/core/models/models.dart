@@ -41,6 +41,11 @@ class SettingsKeys {
   static const fixedDeficit = 'targets.fixedDeficit';
   static const preferencesAvoid = 'preferences.avoid';
   static const lastBackupAt = 'backup.lastExportedAt';
+  static const webdavUrl = 'webdav.url';
+  static const webdavUsername = 'webdav.username';
+  static const webdavPath = 'webdav.path';
+  static const webdavEnabled = 'webdav.enabled';
+  static const webdavLastSyncAt = 'webdav.lastSyncAt';
   static const foodSeedVersion = 'foods.seedVersion';
   static const foodComboSeedVersion = 'foods.comboSeedVersion';
 }

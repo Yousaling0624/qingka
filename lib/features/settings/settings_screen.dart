@@ -6,6 +6,7 @@ import '../../core/models/models.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
+import '../../core/utils/dates.dart';
 import '../../core/widgets/accent_picker.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_page_scaffold.dart';
@@ -150,6 +151,13 @@ class SettingsScreen extends ConsumerWidget {
               subtitle: '导出 JSON 文件，或从备份导入',
               onTap: () => context.push('/settings/backup'),
             ),
+            SettingsTile(
+              icon: Icons.cloud_sync_rounded,
+              iconColor: t.featureBackup,
+              title: 'WebDAV 同步',
+              subtitle: _webDavSubtitle(settings),
+              onTap: () => context.push('/settings/sync'),
+            ),
           ],
         ),
         SizedBox(height: t.space.xxl),
@@ -205,6 +213,21 @@ class SettingsScreen extends ConsumerWidget {
         ),
       ],
     );
+  }
+
+  String _webDavSubtitle(Map<String, String> settings) {
+    final configured = (settings[SettingsKeys.webdavUrl] ?? '')
+        .trim()
+        .isNotEmpty;
+    if (!configured) return '多设备同步记录、体重与目标';
+    final enabled = settings[SettingsKeys.webdavEnabled] == 'true';
+    final lastSync = DateTime.tryParse(
+      settings[SettingsKeys.webdavLastSyncAt] ?? '',
+    );
+    final status = enabled ? '已开启' : '仅手动同步';
+    return lastSync == null
+        ? '$status · 尚未同步'
+        : '$status · 最近同步 ${formatDateTime(lastSync)}';
   }
 
   void _showAbout(BuildContext context) {

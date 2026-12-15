@@ -14,6 +14,7 @@ import '../features/settings/new_plan_screen.dart';
 import '../features/settings/plans_screen.dart';
 import '../features/settings/profile_screen.dart';
 import '../features/settings/reminders_screen.dart';
+import '../features/settings/sync_settings_screen.dart';
 import '../features/settings/targets_screen.dart';
 import '../features/shell/root_gate.dart';
 import '../core/db/app_database.dart' show Food;
@@ -87,6 +88,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/settings/backup',
         builder: (context, state) => const BackupScreen(),
+      ),
+      GoRoute(
+        path: '/settings/sync',
+        builder: (context, state) => const SyncSettingsScreen(),
       ),
     ],
   );
