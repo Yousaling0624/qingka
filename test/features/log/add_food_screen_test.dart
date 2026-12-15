@@ -284,6 +284,36 @@ void main() {
     expect(await db.select(db.mealEntries).get(), isEmpty);
   });
 
+  testWidgets('quick-add undo snackbar auto-dismisses instead of persisting', (
+    tester,
+  ) async {
+    _useViewport(tester, const Size(390, 1600));
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final egg = makeFood(
+      id: 'food-egg',
+      name: '鸡蛋',
+      caloriesPer100g: 139,
+      defaultPortionGrams: 50,
+      portionLabel: '1个',
+      unitsJson: '[{"label":"个","grams":50}]',
+    );
+
+    await tester.pumpWidget(_app(foods: [egg], db: db));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('快速添加 1个'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.textContaining('已添加 鸡蛋'), findsOneWidget);
+    expect(find.text('撤销'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已添加 鸡蛋'), findsNothing);
+  });
+
   testWidgets('一句话记录 entry opens the describe route for this meal and day', (
     tester,
   ) async {
