@@ -4,7 +4,8 @@
 
 ## 1. 分支与提交
 
-- 维护性改动从 `main` 新建分支，例如 `chore/maintainability`；不要在默认分支直接开发。
+- 开发时建议从最新 `main` 新建功能 / 维护分支，例如 `chore/maintainability`，不要在本地 `main` 堆叠未验证改动。
+- 任务完成并通过第 2 节门禁后，默认自动提交并推送 `main` 触发 GitHub Actions，无需再次征求确认；若在独立分支开发，同时推送当前分支。不得 force push 或改写远端历史。
 - 一个阶段一个提交，提交信息清晰，使用前缀：
   - `docs:` 文档
   - `chore:` 工程/仓库维护
@@ -33,6 +34,7 @@ dart format .
 
 约定：
 
+- 质量门禁通过后直接执行自动提交与推送，不再等待用户确认推送。
 - `flutter analyze` 必须 0 issue；如果暂时无法清零，必须先报告并在 CI 中使用明确的降级策略，不得静默忽略。
 - `flutter test` 必须全部通过；新增核心逻辑必须附带测试。
 - 本地 Windows/WSL 调用方式见 [CLAUDE.md](CLAUDE.md) 的「常用命令」。
@@ -79,7 +81,8 @@ dart format .
 
 ## 7. CI 与依赖
 
-- CI 目标（阶段四落地）：push / PR 运行格式检查、`flutter analyze`、`flutter test --coverage`；PR 构建 debug APK 并上传 artifact。
+- 当前 CI 在每次 push（含 `main`）和 PR 时运行格式检查、`flutter analyze`、`flutter test --coverage`，随后构建 release APK；PR 额外构建 debug APK；`main` / `v*` 在 release 签名可用时发布或更新 Release。
+- 默认交付流程：任务完成并通过门禁后，自动提交并 push 到 `main` 触发 CI；推送后直接向用户汇报提交与已触发 CI，不监听、等待或轮询构建 / Release 结果。
 - Flutter 版本固定，保证本地与 CI 一致；当前为 `3.47.9`。
 - Dependabot 每周检查 `pub` 和 `github-actions` 依赖。
 - 不保留未使用的直接依赖；删除依赖前先确认运行时/Manifest/插件传递依赖，不直接批量删除。

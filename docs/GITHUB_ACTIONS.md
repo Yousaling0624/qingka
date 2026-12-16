@@ -16,6 +16,9 @@
 
 关键行为：
 
+- **默认交付**：每次任务完成并通过质量门禁后，默认自动提交并 push 到 `main`
+  触发本工作流，无需再次征求确认；若在独立分支开发，同时推送当前分支。推送后
+  直接向用户汇报提交信息，不监听、等待或轮询构建与 Release 结果。
 - **质量门禁**：`dart format --set-exit-if-changed .`、`analyze`、`test --coverage`
   任一失败，都不会开始构建。格式检查使用 Flutter 内置 Dart，与本地
   `dart format .` 一致。
