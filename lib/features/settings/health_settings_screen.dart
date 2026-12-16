@@ -97,6 +97,8 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
       final state = await ref.read(notificationHealthStateProvider.future);
       if (!mounted) return;
       if (state.accessGranted) {
+        await ref.read(notificationHealthServiceProvider).refresh();
+        if (!mounted) return;
         _invalidateHealthProviders();
         showAppSnack(context, '已开启通知使用权，轻卡会自动读取健康通知');
       } else {
@@ -113,10 +115,9 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
     if (_notificationBusy) return;
     setState(() => _notificationBusy = true);
     try {
-      ref.invalidate(notificationHealthStateProvider);
-      final state = await ref.read(notificationHealthStateProvider.future);
-      _invalidateHealthProviders();
+      final state = await ref.read(notificationHealthServiceProvider).refresh();
       if (!mounted) return;
+      _invalidateHealthProviders();
       final sample = state.today;
       showAppSnack(
         context,
@@ -145,10 +146,7 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
   Future<void> _handlePrimaryAction(HealthSummary real) async {
     if (_busy) return;
     final service = ref.read(healthServiceProvider);
-    final needsAuthorization =
-        real.access == HealthAccessState.unauthorized ||
-        real.access == HealthAccessState.needsInstallOrUpdate ||
-        (real.authorized && (!real.basalGranted || !real.weightGranted));
+    final needsAuthorization = healthNeedsAuthorization(real);
     setState(() => _busy = true);
     try {
       // Tapping 去授权 is the only place that may request permissions; 同步 and
@@ -232,7 +230,12 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
         return '去授权';
       case HealthAccessState.authorized:
       case HealthAccessState.authorizedNoData:
-        return real.basalGranted && real.weightGranted ? '同步' : '补全授权';
+        return real.stepsGranted &&
+                real.activeCaloriesGranted &&
+                real.basalGranted &&
+                real.weightGranted
+            ? '同步'
+            : '补全授权';
       case HealthAccessState.failed:
         return '重试';
       case HealthAccessState.demo:
@@ -252,7 +255,8 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
       );
     }
     if (summary == null) return null;
-    if (summary.partiallyGranted) {
+    if (summary.partiallyGranted ||
+        (summary.authorized && summary.message != null)) {
       return InlineNotice(
         message: summary.message ?? '已连接，但缺少部分读取权限，可在 Health Connect 中补全授权。',
         icon: Icons.lock_outline_rounded,
@@ -831,6 +835,15 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
     );
   }
 }
+
+bool healthNeedsAuthorization(HealthSummary summary) =>
+    summary.access == HealthAccessState.unauthorized ||
+    summary.access == HealthAccessState.needsInstallOrUpdate ||
+    (summary.authorized &&
+        (!summary.stepsGranted ||
+            !summary.activeCaloriesGranted ||
+            !summary.basalGranted ||
+            !summary.weightGranted));
 
 String _formatSteps(int steps) {
   final text = steps.toString();

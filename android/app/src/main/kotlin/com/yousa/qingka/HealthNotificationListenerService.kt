@@ -15,8 +15,19 @@ import java.util.Locale
 class HealthNotificationListenerService : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
+        connectedService = this
         captureActiveNotifications()
         NotificationHealthBridge.emitState(this)
+    }
+
+    override fun onListenerDisconnected() {
+        if (connectedService === this) connectedService = null
+        super.onListenerDisconnected()
+    }
+
+    override fun onDestroy() {
+        if (connectedService === this) connectedService = null
+        super.onDestroy()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -24,11 +35,13 @@ class HealthNotificationListenerService : NotificationListenerService() {
         handle(notification)
     }
 
-    private fun captureActiveNotifications() {
-        try {
+    private fun captureActiveNotifications(): Boolean {
+        return try {
             activeNotifications?.forEach { handle(it) }
+            true
         } catch (e: Exception) {
             Log.w(TAG, "Unable to read active notifications", e)
+            false
         }
     }
 
@@ -88,6 +101,14 @@ class HealthNotificationListenerService : NotificationListenerService() {
 
     companion object {
         private const val TAG = "QingKaNotification"
+        @Volatile
+        private var connectedService: HealthNotificationListenerService? = null
+
+        fun captureNow(): Boolean {
+            val service = connectedService ?: return false
+            return service.captureActiveNotifications()
+        }
+
         private val keywords = listOf(
             "步",
             "热量",
@@ -98,6 +119,9 @@ class HealthNotificationListenerService : NotificationListenerService() {
             "活动",
             "消耗",
             "运动",
+            "steps",
+            "calories",
+            "active energy",
         )
     }
 }

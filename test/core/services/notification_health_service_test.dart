@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qingka/core/services/notification_health_service.dart';
@@ -41,6 +42,7 @@ class _FakeAdapter implements NotificationHealthAdapter {
   final Stream<NotificationHealthPlatformState> _changes;
   bool opened = false;
   bool cleared = false;
+  int refreshCount = 0;
   bool? enabled;
 
   @override
@@ -55,6 +57,11 @@ class _FakeAdapter implements NotificationHealthAdapter {
   @override
   Future<void> setEnabled(bool enabled) async {
     this.enabled = enabled;
+  }
+
+  @override
+  Future<void> refresh() async {
+    refreshCount++;
   }
 
   @override
@@ -133,6 +140,32 @@ void main() {
     test('ignores workout-session calories', () {
       expect(_parse('本次运动消耗 450 千卡'), isNull);
       expect(_parse('今日运动 30 分钟，消耗 220 千卡'), isNull);
+      expect(_parse('本次运动 30 分钟，活动热量 220 千卡'), isNull);
+    });
+
+    test(
+      'keeps daily totals when the same notification mentions a workout',
+      () {
+        final sample = _parse('今日运动 30 分钟，活动热量 320 千卡，步数 8,234 步');
+        expect(sample, isNotNull);
+        expect(sample!.activeCalories, 320);
+        expect(sample.steps, 8234);
+      },
+    );
+
+    test(
+      'keeps today figure while ignoring session calories in the same text',
+      () {
+        final sample = _parse('运动记录：慢跑 3 公里，消耗 450 千卡，今日活动热量 320 千卡');
+        expect(sample, isNotNull);
+        expect(sample!.activeCalories, 320);
+      },
+    );
+
+    test('ignores workout steps and keeps a separate daily step total', () {
+      final sample = _parse('本次运动 6,000 步，今日步数 8,000 步');
+      expect(sample, isNotNull);
+      expect(sample!.steps, 8000);
     });
 
     test('ignores weekly summaries without a today marker', () {
@@ -175,6 +208,29 @@ void main() {
     test('falls back to a generic label for unknown packages', () {
       final sample = _parse('今日步数 7,000 步', package: 'com.example.health');
       expect(sample!.sourceLabel, '健康通知');
+    });
+
+    test('labels OPPO and OnePlus health notifications', () {
+      expect(
+        _parse('今日步数 7,000 步', package: 'com.heytap.health')!.sourceLabel,
+        'OPPO 健康',
+      );
+      expect(
+        _parse(
+          'Today 7,000 steps',
+          package: 'com.oneplus.health.international',
+        )!.sourceLabel,
+        'OnePlus 健康',
+      );
+    });
+
+    test('native allow-list accepts every Dart notification source', () {
+      final store = File(
+        'android/app/src/main/kotlin/com/yousa/qingka/NotificationHealthStore.kt',
+      ).readAsStringSync();
+      for (final package in notificationHealthSourceLabels.keys) {
+        expect(store, contains('"$package"'));
+      }
     });
   });
 
@@ -273,6 +329,30 @@ void main() {
       await service.clear();
       expect(adapter.opened, isTrue);
       expect(adapter.cleared, isTrue);
+    });
+
+    test('refresh re-captures native notifications before loading', () async {
+      final adapter = _FakeAdapter(
+        platform: NotificationHealthPlatformState(
+          supported: true,
+          accessGranted: true,
+          items: [_item('今日步数 5,000 步')],
+        ),
+      );
+      final service = NotificationHealthService(
+        adapter: adapter,
+        clock: () => _now,
+      );
+
+      adapter.platform = NotificationHealthPlatformState(
+        supported: true,
+        accessGranted: true,
+        items: [_item('今日步数 6,200 步')],
+      );
+      final state = await service.refresh();
+
+      expect(adapter.refreshCount, 1);
+      expect(state.today!.steps, 6200);
     });
   });
 }
