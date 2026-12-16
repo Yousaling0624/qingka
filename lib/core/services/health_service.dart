@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/services.dart';
 import 'package:health/health.dart';
 
 import '../db/app_database.dart';
@@ -34,6 +35,47 @@ abstract class HealthAdapter {
     required DateTime end,
     required List<HealthDataType> types,
   });
+}
+
+/// Seam over the Android runtime permission that Health Connect requires
+/// before an app may read step data.
+abstract class HealthPermissionAdapter {
+  Future<bool> hasActivityRecognition();
+
+  Future<bool> requestActivityRecognition();
+}
+
+class MethodChannelHealthPermissionAdapter implements HealthPermissionAdapter {
+  static const _channel = MethodChannel('qingka/health_permissions');
+
+  @override
+  Future<bool> hasActivityRecognition() async {
+    try {
+      return await _channel.invokeMethod<bool>('hasActivityRecognition') ??
+          true;
+    } on MissingPluginException {
+      // Non-Android platforms do not have Android's runtime permission.
+      return true;
+    } catch (e) {
+      debugPrint('Activity recognition permission check failed: $e');
+      // Let Health Connect report the real permission error instead of
+      // blocking the whole integration because the helper channel failed.
+      return true;
+    }
+  }
+
+  @override
+  Future<bool> requestActivityRecognition() async {
+    try {
+      return await _channel.invokeMethod<bool>('requestActivityRecognition') ??
+          false;
+    } on MissingPluginException {
+      return true;
+    } catch (e) {
+      debugPrint('Activity recognition permission request failed: $e');
+      return false;
+    }
+  }
 }
 
 class PluginHealthAdapter implements HealthAdapter {
@@ -149,12 +191,16 @@ class HealthService {
   HealthService(
     this.db, {
     HealthAdapter? adapter,
+    HealthPermissionAdapter? permissionAdapter,
     NotificationHealthService? notificationHealth,
   }) : _adapter = adapter ?? PluginHealthAdapter(),
+       _permissionAdapter =
+           permissionAdapter ?? MethodChannelHealthPermissionAdapter(),
        _notificationHealth = notificationHealth ?? NotificationHealthService();
 
   final AppDatabase db;
   final HealthAdapter _adapter;
+  final HealthPermissionAdapter _permissionAdapter;
   final NotificationHealthService _notificationHealth;
 
   static const _stepsType = HealthDataType.STEPS;
@@ -213,14 +259,22 @@ class HealthService {
 
       // Ask per type because Health Connect returns true only when every type
       // in one call is granted; partial grants are common and allowed here.
-      final stepsGranted = await _hasPermission(_stepsType);
+      // Reading steps additionally requires Android's runtime
+      // ACTIVITY_RECOGNITION permission. Status checks must never prompt, so
+      // only an explicit authorize() call can request it.
+      final activityRecognitionGranted = await _permissionAdapter
+          .hasActivityRecognition();
+      final stepsGranted =
+          activityRecognitionGranted && await _hasPermission(_stepsType);
       final activeCaloriesGranted = await _hasPermission(_activeCaloriesType);
       final basalGranted = await _hasPermission(_basalCaloriesType);
       final weightGranted = await _hasPermission(_weightType);
       if (!stepsGranted && !activeCaloriesGranted) {
         return HealthSummary.empty(
           access: HealthAccessState.unauthorized,
-          message: '尚未授权健康数据，点「去授权」读取步数、活动热量、基础代谢与体重',
+          message: activityRecognitionGranted
+              ? '尚未授权健康数据，点「去授权」读取步数、活动热量、基础代谢与体重'
+              : '尚未开启运动识别权限，点「去授权」后才能读取步数；也可一并授权活动热量、基础代谢与体重',
         );
       }
       return await _readToday(
@@ -229,6 +283,7 @@ class HealthService {
         activeCaloriesGranted: activeCaloriesGranted,
         basalGranted: basalGranted,
         weightGranted: weightGranted,
+        activityRecognitionGranted: activityRecognitionGranted,
       );
     } catch (e) {
       debugPrint('Health Connect fetch failed: $e');
@@ -310,16 +365,29 @@ class HealthService {
         return _sdkSummary(sdkStatus);
       }
 
-      var stepsGranted = await _hasPermission(_stepsType);
+      // Health Connect only exposes step records when the app also holds
+      // Android's ACTIVITY_RECOGNITION runtime permission. Ask for it first so
+      // the subsequent Health Connect dialog can grant a usable step permission.
+      var activityRecognitionGranted = await _permissionAdapter
+          .hasActivityRecognition();
+      if (!activityRecognitionGranted) {
+        activityRecognitionGranted = await _permissionAdapter
+            .requestActivityRecognition();
+        debugPrint(
+          'Activity recognition permission returned: $activityRecognitionGranted',
+        );
+      }
+
+      var healthConnectStepsGranted = await _hasPermission(_stepsType);
       var activeCaloriesGranted = await _hasPermission(_activeCaloriesType);
       var basalGranted = await _hasPermission(_basalCaloriesType);
       var weightGranted = await _hasPermission(_weightType);
-      if (!stepsGranted ||
+      if (!healthConnectStepsGranted ||
           !activeCaloriesGranted ||
           !basalGranted ||
           !weightGranted) {
         final missingTypes = <HealthDataType>[
-          if (!stepsGranted) _stepsType,
+          if (!healthConnectStepsGranted) _stepsType,
           if (!activeCaloriesGranted) _activeCaloriesType,
           if (!basalGranted) _basalCaloriesType,
           if (!weightGranted) _weightType,
@@ -334,16 +402,22 @@ class HealthService {
         // The plugin only reports whether at least one permission may have
         // been granted, so re-check every type before trusting the result.
         debugPrint('Health Connect authorization dialog returned: $granted');
-        stepsGranted = await _hasPermission(_stepsType);
+        activityRecognitionGranted = await _permissionAdapter
+            .hasActivityRecognition();
+        healthConnectStepsGranted = await _hasPermission(_stepsType);
         activeCaloriesGranted = await _hasPermission(_activeCaloriesType);
         basalGranted = await _hasPermission(_basalCaloriesType);
         weightGranted = await _hasPermission(_weightType);
       }
 
+      final stepsGranted =
+          activityRecognitionGranted && healthConnectStepsGranted;
       if (!stepsGranted && !activeCaloriesGranted) {
         return HealthSummary.empty(
           access: HealthAccessState.unauthorized,
-          message: '未获得健康数据读取权限，可点「去授权」重试，或在 Health Connect 中手动开启。',
+          message: activityRecognitionGranted
+              ? '未获得健康数据读取权限，可点「去授权」重试，或在 Health Connect 中手动开启。'
+              : '未获得运动识别权限，无法读取步数。请在系统设置中允许轻卡的运动识别（身体活动）权限后重试。',
         );
       }
       return await _readToday(
@@ -352,6 +426,7 @@ class HealthService {
         activeCaloriesGranted: activeCaloriesGranted,
         basalGranted: basalGranted,
         weightGranted: weightGranted,
+        activityRecognitionGranted: activityRecognitionGranted,
       );
     } catch (e) {
       debugPrint('Health Connect authorize failed: $e');
@@ -368,18 +443,25 @@ class HealthService {
     required bool activeCaloriesGranted,
     required bool basalGranted,
     bool weightGranted = false,
+    bool activityRecognitionGranted = true,
   }) async {
     final today = startOfDay(DateTime.now());
     final now = DateTime.now();
-    final types = <HealthDataType>[
-      if (stepsGranted) _stepsType,
-      if (activeCaloriesGranted) _activeCaloriesType,
-    ];
-    final points = await _adapter.readPoints(
-      start: today,
-      end: now,
-      types: types,
-    );
+    // Read each metric separately so a failure for one type (for example a
+    // revoked system permission for steps) cannot discard the other metric.
+    final stepsPoints = stepsGranted
+        ? await _readTypeOrNull(_stepsType, start: today, end: now)
+        : null;
+    final activePoints = activeCaloriesGranted
+        ? await _readTypeOrNull(_activeCaloriesType, start: today, end: now)
+        : null;
+    final stepsReadFailed = stepsGranted && stepsPoints == null;
+    final activeReadFailed = activeCaloriesGranted && activePoints == null;
+    if ((!stepsGranted || stepsReadFailed) &&
+        (!activeCaloriesGranted || activeReadFailed)) {
+      return _failureSummary(today);
+    }
+
     final basalCalories = basalGranted
         ? await _readLatestBasalCalories()
         : null;
@@ -390,23 +472,50 @@ class HealthService {
 
     var active = 0.0;
     var steps = 0;
-    for (final point in points) {
+    for (final point in activePoints ?? const <HealthDataPoint>[]) {
       final value = point.value;
       if (value is! NumericHealthValue) continue;
-      if (point.type == _activeCaloriesType) {
-        active += value.numericValue.toDouble();
-      } else if (point.type == _stepsType) {
-        steps += value.numericValue.toInt();
-      }
+      active += value.numericValue.toDouble();
+    }
+    for (final point in stepsPoints ?? const <HealthDataPoint>[]) {
+      final value = point.value;
+      if (value is! NumericHealthValue) continue;
+      steps += value.numericValue.toInt();
+    }
+
+    // Keep the last Health Connect value for the failed metric instead of
+    // flashing zero or wiping it from today's cache.
+    final existing = await db.getHealthSample(today);
+    final cachedHealthConnect = existing?.source == 'health_connect'
+        ? existing
+        : null;
+    if (activeReadFailed && cachedHealthConnect != null) {
+      active = math.max(active, cachedHealthConnect.activeCalories);
+    }
+    if (stepsReadFailed && cachedHealthConnect != null) {
+      steps = math.max(steps, cachedHealthConnect.steps);
     }
 
     final hasData = active > 0 || steps > 0;
     final missing = <String>[
-      if (!stepsGranted) '步数',
+      if (!stepsGranted) activityRecognitionGranted ? '步数' : '运动识别（步数）',
       if (!activeCaloriesGranted) '活动热量',
       if (!basalGranted) '基础代谢',
       if (!weightGranted) '体重',
     ];
+    final failed = <String>[
+      if (stepsReadFailed) '步数',
+      if (activeReadFailed) '活动热量',
+    ];
+    final issues = <String>[
+      if (missing.isNotEmpty) '缺少${missing.join('、')}的读取权限',
+      if (failed.isNotEmpty) '${failed.join('、')}读取失败',
+    ];
+    final message = !stepsGranted && !activityRecognitionGranted
+        ? '已连接，但尚未开启系统「运动识别」权限，无法读取步数；请点「补全授权」或到系统设置 → 应用 → 轻卡 → 权限中开启。'
+        : issues.isEmpty
+        ? null
+        : '已连接，但${issues.join('，')}，可点「补全授权」或在 Health Connect 中调整权限。';
     final summary = HealthSummary(
       activeCalories: active,
       steps: steps,
@@ -418,9 +527,7 @@ class HealthService {
         activeCaloriesGranted: activeCaloriesGranted,
         hasData: hasData,
       ),
-      message: missing.isEmpty
-          ? null
-          : '已连接，但缺少${missing.join('、')}的读取权限，可在 Health Connect 中补全授权。',
+      message: message,
       stepsGranted: stepsGranted,
       activeCaloriesGranted: activeCaloriesGranted,
       basalGranted: basalGranted,
@@ -431,8 +538,7 @@ class HealthService {
     );
     // An authorized Health Connect read with no samples must not erase values
     // that were already read from a health notification earlier today.
-    final existing = await db.getHealthSample(today);
-    if (hasData || existing?.source != 'notification') {
+    if (hasData || failed.isNotEmpty || existing?.source != 'notification') {
       await db.upsertHealthSample(
         HealthSamplesCompanion.insert(
           day: today,
@@ -444,6 +550,19 @@ class HealthService {
       );
     }
     return summary;
+  }
+
+  Future<List<HealthDataPoint>?> _readTypeOrNull(
+    HealthDataType type, {
+    required DateTime start,
+    required DateTime end,
+  }) async {
+    try {
+      return await _adapter.readPoints(start: start, end: end, types: [type]);
+    } catch (e) {
+      debugPrint('Health Connect ${type.name} read failed: $e');
+      return null;
+    }
   }
 
   /// Health Connect stores BMR as an instantaneous kcal/day record. Devices

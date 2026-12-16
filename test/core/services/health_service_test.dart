@@ -357,7 +357,11 @@ void main() {
             ],
           },
         );
-        final service = HealthService(db, adapter: adapter);
+        final service = HealthService(
+          db,
+          adapter: adapter,
+          permissionAdapter: _FakeHealthPermissionAdapter(),
+        );
 
         final summary = await service.fetchHealthConnectStatus();
 
@@ -394,7 +398,11 @@ void main() {
             HealthDataType.BASAL_ENERGY_BURNED,
           },
         );
-        final service = HealthService(db, adapter: adapter);
+        final service = HealthService(
+          db,
+          adapter: adapter,
+          permissionAdapter: _FakeHealthPermissionAdapter(),
+        );
 
         final summary = await service.fetchHealthConnectStatus();
 
@@ -405,6 +413,179 @@ void main() {
       },
     );
   });
+
+  group('Health Connect permissions and partial reads', () {
+    late AppDatabase db;
+
+    setUp(() {
+      db = AppDatabase.forTesting(NativeDatabase.memory());
+    });
+
+    tearDown(() => db.close());
+
+    final now = DateTime.now();
+    final day = DateTime(now.year, now.month, now.day);
+
+    test(
+      'status reports missing activity recognition without prompting',
+      () async {
+        final adapter = _FakeHealthAdapter(
+          sdkStatus: HealthConnectSdkStatus.sdkAvailable,
+          granted: {HealthDataType.STEPS, HealthDataType.ACTIVE_ENERGY_BURNED},
+          points: {
+            HealthDataType.STEPS: [
+              _numericPoint(HealthDataType.STEPS, 5000, now),
+            ],
+            HealthDataType.ACTIVE_ENERGY_BURNED: [
+              _numericPoint(HealthDataType.ACTIVE_ENERGY_BURNED, 180, now),
+            ],
+          },
+        );
+        final permissions = _FakeHealthPermissionAdapter(granted: false);
+        final service = HealthService(
+          db,
+          adapter: adapter,
+          permissionAdapter: permissions,
+        );
+
+        final summary = await service.fetchHealthConnectStatus();
+
+        expect(permissions.requestCount, 0);
+        expect(summary.stepsGranted, isFalse);
+        expect(summary.activeCaloriesGranted, isTrue);
+        expect(summary.activeCalories, 180);
+        expect(summary.steps, 0);
+        expect(summary.message, contains('运动识别'));
+        expect(
+          adapter.readCalls.expand((types) => types),
+          isNot(contains(HealthDataType.STEPS)),
+        );
+      },
+    );
+
+    test(
+      'authorize requests runtime permission before Health Connect dialog',
+      () async {
+        final events = <String>[];
+        final adapter = _FakeHealthAdapter(
+          sdkStatus: HealthConnectSdkStatus.sdkAvailable,
+          granted: {},
+          points: {
+            HealthDataType.STEPS: [
+              _numericPoint(HealthDataType.STEPS, 5000, now),
+            ],
+            HealthDataType.ACTIVE_ENERGY_BURNED: [
+              _numericPoint(HealthDataType.ACTIVE_ENERGY_BURNED, 180, now),
+            ],
+          },
+          events: events,
+        );
+        final permissions = _FakeHealthPermissionAdapter(
+          granted: false,
+          grantOnRequest: true,
+          events: events,
+        );
+        final service = HealthService(
+          db,
+          adapter: adapter,
+          permissionAdapter: permissions,
+        );
+
+        final summary = await service.authorize();
+
+        expect(permissions.requestCount, 1);
+        expect(events, [
+          'activity_recognition_request',
+          'health_connect_request',
+        ]);
+        expect(summary.stepsGranted, isTrue);
+        expect(summary.steps, 5000);
+        expect(summary.activeCalories, 180);
+      },
+    );
+
+    test('steps read failure keeps active calories', () async {
+      final adapter = _FakeHealthAdapter(
+        sdkStatus: HealthConnectSdkStatus.sdkAvailable,
+        granted: {HealthDataType.STEPS, HealthDataType.ACTIVE_ENERGY_BURNED},
+        points: {
+          HealthDataType.ACTIVE_ENERGY_BURNED: [
+            _numericPoint(HealthDataType.ACTIVE_ENERGY_BURNED, 250, now),
+          ],
+        },
+        throwOnRead: {HealthDataType.STEPS},
+      );
+      final service = HealthService(
+        db,
+        adapter: adapter,
+        permissionAdapter: _FakeHealthPermissionAdapter(),
+      );
+
+      final summary = await service.fetchHealthConnectStatus();
+
+      expect(summary.access, HealthAccessState.authorized);
+      expect(summary.activeCalories, 250);
+      expect(summary.steps, 0);
+      expect(summary.message, contains('步数读取失败'));
+    });
+
+    test(
+      'keeps cached health-connect steps when only steps read fails',
+      () async {
+        await db.upsertHealthSample(
+          HealthSamplesCompanion.insert(
+            day: day,
+            source: 'health_connect',
+            activeCalories: const Value(120),
+            totalCalories: const Value(120),
+            steps: const Value(6000),
+          ),
+        );
+        final adapter = _FakeHealthAdapter(
+          sdkStatus: HealthConnectSdkStatus.sdkAvailable,
+          granted: {HealthDataType.STEPS, HealthDataType.ACTIVE_ENERGY_BURNED},
+          points: {
+            HealthDataType.ACTIVE_ENERGY_BURNED: [
+              _numericPoint(HealthDataType.ACTIVE_ENERGY_BURNED, 300, now),
+            ],
+          },
+          throwOnRead: {HealthDataType.STEPS},
+        );
+        final service = HealthService(
+          db,
+          adapter: adapter,
+          permissionAdapter: _FakeHealthPermissionAdapter(),
+        );
+
+        final summary = await service.fetchHealthConnectStatus();
+
+        expect(summary.activeCalories, 300);
+        expect(summary.steps, 6000);
+        expect(summary.message, contains('步数读取失败'));
+      },
+    );
+
+    test('both today reads failing returns a failed summary', () async {
+      final adapter = _FakeHealthAdapter(
+        sdkStatus: HealthConnectSdkStatus.sdkAvailable,
+        granted: {HealthDataType.STEPS, HealthDataType.ACTIVE_ENERGY_BURNED},
+        throwOnRead: {
+          HealthDataType.STEPS,
+          HealthDataType.ACTIVE_ENERGY_BURNED,
+        },
+      );
+      final service = HealthService(
+        db,
+        adapter: adapter,
+        permissionAdapter: _FakeHealthPermissionAdapter(),
+      );
+
+      final summary = await service.fetchHealthConnectStatus();
+
+      expect(summary.access, HealthAccessState.failed);
+      expect(summary.message, contains('读取 Health Connect 失败'));
+    });
+  });
 }
 
 class _FakeHealthAdapter implements HealthAdapter {
@@ -412,11 +593,16 @@ class _FakeHealthAdapter implements HealthAdapter {
     required this.sdkStatus,
     required this.granted,
     this.points = const {},
+    this.throwOnRead = const {},
+    this.events,
   });
 
   final HealthConnectSdkStatus sdkStatus;
   final Set<HealthDataType> granted;
   final Map<HealthDataType, List<HealthDataPoint>> points;
+  final Set<HealthDataType> throwOnRead;
+  final List<String>? events;
+  final List<List<HealthDataType>> readCalls = [];
 
   @override
   Future<void> configure() async {}
@@ -434,7 +620,11 @@ class _FakeHealthAdapter implements HealthAdapter {
   Future<bool> requestAuthorization(
     List<HealthDataType> types, {
     List<HealthDataAccess>? permissions,
-  }) async => true;
+  }) async {
+    events?.add('health_connect_request');
+    granted.addAll(types);
+    return true;
+  }
 
   @override
   Future<void> installHealthConnect() async {}
@@ -445,7 +635,36 @@ class _FakeHealthAdapter implements HealthAdapter {
     required DateTime end,
     required List<HealthDataType> types,
   }) async {
+    readCalls.add([...types]);
+    final failed = types.where(throwOnRead.contains).toList();
+    if (failed.isNotEmpty) {
+      throw StateError('read failed for ${failed.map((type) => type.name)}');
+    }
     return [for (final type in types) ...?points[type]];
+  }
+}
+
+class _FakeHealthPermissionAdapter implements HealthPermissionAdapter {
+  _FakeHealthPermissionAdapter({
+    this.granted = true,
+    this.grantOnRequest = false,
+    this.events,
+  });
+
+  bool granted;
+  final bool grantOnRequest;
+  final List<String>? events;
+  int requestCount = 0;
+
+  @override
+  Future<bool> hasActivityRecognition() async => granted;
+
+  @override
+  Future<bool> requestActivityRecognition() async {
+    requestCount++;
+    events?.add('activity_recognition_request');
+    if (grantOnRequest) granted = true;
+    return granted;
   }
 }
 
@@ -455,6 +674,23 @@ HealthDataPoint _weightPoint(double kg, DateTime at) {
     value: NumericHealthValue(numericValue: kg),
     type: HealthDataType.WEIGHT,
     unit: HealthDataUnit.KILOGRAM,
+    dateFrom: at,
+    dateTo: at,
+    sourcePlatform: HealthPlatformType.googleHealthConnect,
+    sourceDeviceId: 'test-device',
+    sourceId: 'test-source',
+    sourceName: 'test',
+  );
+}
+
+HealthDataPoint _numericPoint(HealthDataType type, double value, DateTime at) {
+  return HealthDataPoint(
+    uuid: '${type.name}-${at.millisecondsSinceEpoch}',
+    value: NumericHealthValue(numericValue: value),
+    type: type,
+    unit: type == HealthDataType.STEPS
+        ? HealthDataUnit.COUNT
+        : HealthDataUnit.KILOCALORIE,
     dateFrom: at,
     dateTo: at,
     sourcePlatform: HealthPlatformType.googleHealthConnect,

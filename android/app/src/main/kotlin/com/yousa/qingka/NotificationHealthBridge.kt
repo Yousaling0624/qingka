@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
@@ -39,6 +40,14 @@ object NotificationHealthBridge {
                 "setEnabled" -> {
                     val enabled = call.argument<Boolean>("enabled") ?: true
                     NotificationHealthStore.setEnabled(appContext, enabled)
+                    result.success(null)
+                }
+                "refresh" -> {
+                    if (isAccessGranted(appContext) &&
+                        !HealthNotificationListenerService.captureNow()
+                    ) {
+                        requestListenerRebind(appContext)
+                    }
                     result.success(null)
                 }
                 "clear" -> {
@@ -123,6 +132,18 @@ object NotificationHealthBridge {
             enabled.contains(
                 "${context.packageName}/${HealthNotificationListenerService::class.java.name}",
             )
+    }
+
+    private fun requestListenerRebind(context: Context) {
+        val component = ComponentName(
+            context,
+            HealthNotificationListenerService::class.java,
+        )
+        try {
+            NotificationListenerService.requestRebind(component)
+        } catch (_: Exception) {
+            // The event stream and resume-based refresh remain as fallbacks.
+        }
     }
 
     private fun openSettings(context: Context): Boolean {

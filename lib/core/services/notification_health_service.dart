@@ -12,6 +12,9 @@ const notificationHealthSourceLabels = <String, String>{
   'com.huawei.health': '华为运动健康',
   'com.hihonor.health': '荣耀运动健康',
   'com.mi.health': '小米运动健康',
+  'com.heytap.health': 'OPPO 健康',
+  'com.heytap.health.international': 'OHealth',
+  'com.oneplus.health.international': 'OnePlus 健康',
   'com.sec.android.app.shealth': '三星健康',
   'com.garmin.android.apps.connectmobile': 'Garmin Connect',
   'com.huami.watch.hmwatchmanager': 'Zepp',
@@ -126,6 +129,10 @@ abstract class NotificationHealthAdapter {
   /// Turns native capture on or off. Disabling also drops stored text.
   Future<void> setEnabled(bool enabled);
 
+  /// Re-captures active notifications or asks the system to reconnect the
+  /// listener service.
+  Future<void> refresh();
+
   Future<void> clear();
 
   Stream<NotificationHealthPlatformState> get changes;
@@ -173,6 +180,17 @@ class MethodChannelNotificationHealthAdapter
       // Unsupported platform; there is no native capture to toggle.
     } catch (e) {
       debugPrint('Notification health toggle failed: $e');
+    }
+  }
+
+  @override
+  Future<void> refresh() async {
+    try {
+      await _methodChannel.invokeMethod<void>('refresh');
+    } on MissingPluginException {
+      // Unsupported platform; there is no native capture to refresh.
+    } catch (e) {
+      debugPrint('Notification health refresh failed: $e');
     }
   }
 
@@ -270,6 +288,11 @@ class NotificationHealthService {
 
   Future<bool> openSettings() => _adapter.openSettings();
 
+  Future<NotificationHealthState> refresh() async {
+    await _adapter.refresh();
+    return load();
+  }
+
   Future<void> clear() => _adapter.clear();
 
   NotificationHealthState _stateFrom(NotificationHealthPlatformState platform) {
@@ -297,7 +320,20 @@ abstract final class NotificationHealthParser {
     caseSensitive: false,
   );
   static final _workoutPattern = RegExp(
-    r'本次|单次|这次|刚才|运动记录|配速|平均心率|恢复时间|运动时长|锻炼时长|运动\s*\d+\s*分钟|锻炼\s*\d+\s*分钟',
+    r'本次|单次|这次|刚才|运动记录|锻炼记录|配速|平均心率|恢复时间|运动时长|锻炼时长|运动\s*\d+\s*分钟|锻炼\s*\d+\s*分钟|workout\s+(?:summary|record)|this\s+(?:workout|session)|workout\s+duration',
+    caseSensitive: false,
+  );
+  static final _sessionWorkoutPattern = RegExp(
+    r'本次|单次|这次|刚才|运动记录|锻炼记录|workout\s+(?:summary|record)|this\s+(?:workout|session)',
+    caseSensitive: false,
+  );
+  static final _dailyCalorieLabel = RegExp(
+    r'活动热量|活动消耗|消耗热量|已消耗|今日(?:消耗|燃烧|活动)|active calories?|calories burned|active energy|calories\s+out',
+    caseSensitive: false,
+  );
+  static final _dailyStepsLabel = RegExp(
+    r'今日步数|步数|已走|走了|行走|步行|today[^.\n]{0,10}steps?|steps?',
+    caseSensitive: false,
   );
   static final _targetPattern = RegExp(r'目标|摄入|饮食|食物|早餐|午餐|晚餐|加餐|还需|还差|剩余');
   static final _nonCalorieUnitPattern = RegExp(
@@ -382,11 +418,11 @@ abstract final class NotificationHealthParser {
     );
   }
 
-  /// Drops workout-only and weekly/monthly summaries. When a notification
-  /// mixes a weekly total with a today figure, keep only the part after the
-  /// today marker so the weekly number is never mistaken for today's value.
+  /// Drops weekly/monthly summaries. When a notification mixes a weekly total
+  /// with a today figure, keep only the part after the today marker so the
+  /// weekly number is never mistaken for today's value. Workout mentions are
+  /// handled per clause so a daily summary may still include a workout duration.
   static String? _usableContent(String content) {
-    if (_workoutPattern.hasMatch(content)) return null;
     if (!_aggregatePattern.hasMatch(content)) return content;
     final todayMatch = _todayPattern.firstMatch(content);
     if (todayMatch == null) return null;
@@ -409,6 +445,14 @@ abstract final class NotificationHealthParser {
           final suffix = _suffix(content, match.end, 5);
           if (_nonCalorieUnitPattern.hasMatch(suffix)) continue;
         }
+        final clause = _clauseAround(content, match.start, match.end);
+        if (_isWorkoutDerived(
+          content,
+          clause,
+          hasDailyLabel: _dailyCalorieLabel.hasMatch(clause),
+        )) {
+          continue;
+        }
         return value;
       }
     }
@@ -423,11 +467,57 @@ abstract final class NotificationHealthParser {
         if (_targetPattern.hasMatch(match.group(0) ?? '')) continue;
         final prefix = _prefix(content, match.start, 6);
         if (_targetPattern.hasMatch(prefix)) continue;
+        final clause = _clauseAround(content, match.start, match.end);
+        if (_isWorkoutDerived(
+          content,
+          clause,
+          hasDailyLabel: _dailyStepsLabel.hasMatch(clause),
+        )) {
+          continue;
+        }
         return value.round();
       }
     }
     return null;
   }
+
+  static bool _isWorkoutDerived(
+    String content,
+    String clause, {
+    required bool hasDailyLabel,
+  }) {
+    if (_workoutPattern.hasMatch(clause)) return true;
+    if (!_workoutPattern.hasMatch(content)) return false;
+    if (_sessionWorkoutPattern.hasMatch(content) &&
+        !_todayPattern.hasMatch(clause)) {
+      return true;
+    }
+    return !hasDailyLabel;
+  }
+
+  static String _clauseAround(String content, int start, int end) {
+    var left = start;
+    while (left > 0 && !_isClauseDelimiter(content.codeUnitAt(left - 1))) {
+      left--;
+    }
+    var right = end;
+    while (right < content.length &&
+        !_isClauseDelimiter(content.codeUnitAt(right))) {
+      right++;
+    }
+    return content.substring(left, right);
+  }
+
+  static bool _isClauseDelimiter(int codeUnit) =>
+      codeUnit == 0x0A || // newline
+      codeUnit == 0x2C || // comma
+      codeUnit == 0x3002 || // 。
+      codeUnit == 0x3001 || // 、
+      codeUnit == 0xFF1B || // ；
+      codeUnit == 0x3B || // ;
+      codeUnit == 0x00B7 || // ·
+      codeUnit == 0x7C || // |
+      codeUnit == 0x2F; // /
 
   static double? _number(String? raw) {
     if (raw == null) return null;

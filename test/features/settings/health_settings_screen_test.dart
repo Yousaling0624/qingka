@@ -323,4 +323,27 @@ void main() {
     expect(find.text('未授权体重，无法读取最新体重；可点「补全授权」。'), findsOneWidget);
     expect(find.text('同步'), findsNothing);
   });
+
+  testWidgets('missing steps permission still offers permission completion', (
+    tester,
+  ) async {
+    final partial = HealthSummary(
+      activeCalories: 420,
+      steps: 0,
+      source: 'Health Connect',
+      updatedAt: DateTime(2026, 1, 15, 18, 30),
+      access: HealthAccessState.authorized,
+      stepsGranted: false,
+      activeCaloriesGranted: true,
+      basalGranted: true,
+      basalCalories: 2504,
+      weightGranted: true,
+      message: '已连接，但缺少运动识别（步数）的读取权限，可点「补全授权」。',
+    );
+    await _pumpScreen(tester, demo: false, today: partial, status: partial);
+
+    expect(find.text('补全授权'), findsOneWidget);
+    expect(find.textContaining('缺少运动识别（步数）'), findsOneWidget);
+    expect(find.text('同步'), findsNothing);
+  });
 }
