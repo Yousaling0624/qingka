@@ -9,6 +9,7 @@ import '../../core/db/app_database.dart';
 import '../../core/models/food_units.dart';
 import '../../core/providers.dart';
 import '../../core/services/ai_service.dart';
+import '../../core/services/barcode_food_service.dart';
 import '../../core/services/food_library_service.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/food_source.dart';
@@ -33,11 +34,32 @@ const _customCategories = [
   '调味',
 ];
 
+/// Route payload for opening [CustomFoodScreen] pre-bound to a scanned barcode
+/// and/or prefilled with catalog nutrition values.
+class CustomFoodDraft {
+  const CustomFoodDraft({this.existing, this.prefill, this.barcode});
+
+  final Food? existing;
+  final Food? prefill;
+  final String? barcode;
+}
+
 class CustomFoodScreen extends ConsumerStatefulWidget {
-  const CustomFoodScreen({super.key, this.existing});
+  const CustomFoodScreen({
+    super.key,
+    this.existing,
+    this.prefill,
+    this.barcode,
+  });
 
   /// When set, the form edits this food in place instead of creating a new one.
   final Food? existing;
+
+  /// Optional initial values for a new food (for example from barcode lookup).
+  final Food? prefill;
+
+  /// Optional normalized barcode to bind the saved food id (`barcode-<code>`).
+  final String? barcode;
 
   @override
   ConsumerState<CustomFoodScreen> createState() => _CustomFoodScreenState();
@@ -72,21 +94,31 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
   @override
   void initState() {
     super.initState();
-    final existing = widget.existing;
-    if (existing == null) return;
-    _name.text = existing.name;
-    _category = existing.category;
-    _calories.text = formatEditableNumber(existing.caloriesPer100g);
-    _protein.text = formatEditableNumber(existing.proteinPer100g);
-    _fat.text = formatEditableNumber(existing.fatPer100g);
-    _carbs.text = formatEditableNumber(existing.carbsPer100g);
-    _sodium.text = formatEditableNumber(existing.sodiumPer100g);
-    _portionGrams.text = formatEditableNumber(existing.defaultPortionGrams);
-    _portionLabel.text = existing.portionLabel;
+    final initial = widget.existing ?? widget.prefill;
+    if (initial == null) return;
+    _name.text = initial.name;
+    _category = initial.category;
+    if (initial.caloriesPer100g > 0 || widget.existing != null) {
+      _calories.text = formatEditableNumber(initial.caloriesPer100g);
+    }
+    if (initial.proteinPer100g > 0 || widget.existing != null) {
+      _protein.text = formatEditableNumber(initial.proteinPer100g);
+    }
+    if (initial.fatPer100g > 0 || widget.existing != null) {
+      _fat.text = formatEditableNumber(initial.fatPer100g);
+    }
+    if (initial.carbsPer100g > 0 || widget.existing != null) {
+      _carbs.text = formatEditableNumber(initial.carbsPer100g);
+    }
+    if (initial.sodiumPer100g > 0 || widget.existing != null) {
+      _sodium.text = formatEditableNumber(initial.sodiumPer100g);
+    }
+    _portionGrams.text = formatEditableNumber(initial.defaultPortionGrams);
+    _portionLabel.text = initial.portionLabel;
     final units = resolveFoodUnits(
-      unitsJson: existing.unitsJson,
-      portionLabel: existing.portionLabel,
-      portionGrams: existing.defaultPortionGrams,
+      unitsJson: initial.unitsJson,
+      portionLabel: initial.portionLabel,
+      portionGrams: initial.defaultPortionGrams,
     );
     for (final unit in units) {
       final draft = _UnitDraft();
@@ -332,17 +364,25 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
     final existing = widget.existing;
     try {
       final db = ref.read(databaseProvider);
+      final normalizedBarcode = widget.barcode == null
+          ? ''
+          : BarcodeFoodService.normalizeBarcode(widget.barcode!);
+      final targetId =
+          existing?.id ??
+          (normalizedBarcode.isNotEmpty
+              ? BarcodeFoodService.foodIdFor(normalizedBarcode)
+              : const Uuid().v4());
       final duplicate = await db.findFoodByName(name);
-      if (duplicate != null && duplicate.id != existing?.id) {
+      if (duplicate != null && duplicate.id != targetId) {
         if (!mounted) return;
         setState(() => _saving = false);
         showAppSnack(context, '已有同名食物「$name」，换个名字或直接编辑已有食物', error: true);
         return;
       }
       if (existing == null) {
-        await db.addCustomFood(
+        await db.updateFood(
           FoodsCompanion.insert(
-            id: const Uuid().v4(),
+            id: targetId,
             name: name,
             pinyin: const Value(''),
             category: _category,
@@ -376,10 +416,11 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
           ),
         );
       }
+      final saved = await db.getFoodById(targetId);
       ref.invalidate(foodsProvider);
       ref.invalidate(foodHistoryProvider);
       if (!mounted) return;
-      Navigator.of(context).pop();
+      Navigator.of(context).pop(saved);
       messenger.showSnackBar(
         SnackBar(
           content: Text(existing == null ? '已创建自定义食物：$name' : '已更新自定义食物：$name'),

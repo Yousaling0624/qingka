@@ -20,6 +20,10 @@ void main() {
 
       expect(foodSourceInfo('custom').label, '自定义');
       expect(foodSourceInfo('custom').estimated, isFalse);
+
+      expect(foodSourceInfo('barcode').label, '条码营养库');
+      expect(foodSourceInfo('barcode').shortLabel, '条码');
+      expect(foodSourceInfo('barcode').estimated, isFalse);
     });
 
     test('unknown sources fall back to a generic library label', () {

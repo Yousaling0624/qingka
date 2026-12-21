@@ -14,6 +14,7 @@ import 'services/ai_recommendation_service.dart';
 import 'services/ai_service.dart';
 import 'services/ai_target_service.dart';
 import 'services/backup_service.dart';
+import 'services/barcode_food_service.dart';
 import 'services/daily_copy_service.dart';
 import 'services/describe_log_service.dart';
 import 'services/food_library_service.dart';
@@ -79,6 +80,10 @@ final foodLibraryServiceProvider = Provider<FoodLibraryService>((ref) {
     ref.watch(databaseProvider),
     ref.watch(aiServiceProvider),
   );
+});
+
+final barcodeFoodServiceProvider = Provider<BarcodeFoodService>((ref) {
+  return BarcodeFoodService(ref.watch(databaseProvider));
 });
 
 final describeLogServiceProvider = Provider<DescribeLogService>((ref) {
