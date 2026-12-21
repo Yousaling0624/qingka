@@ -78,7 +78,7 @@ class _AppShellState extends ConsumerState<AppShell>
         onGallery: () =>
             context.push('/photo?meal=$_meal&day=$_day&source=gallery'),
         onText: () => context.push('/add-food?meal=$_meal&day=$_day'),
-        onScan: () => showAppSnack(context, '扫码识别还在开发中，先用拍照或相册吧'),
+        onScan: () => context.push('/scan?meal=$_meal&day=$_day'),
         onDescribe: () => context.push('/describe?meal=$_meal&day=$_day'),
         onManual: () => context.push('/food/new'),
       ),

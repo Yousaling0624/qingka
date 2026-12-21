@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/log/add_food_screen.dart';
+import '../features/log/barcode_scan_screen.dart';
 import '../features/log/custom_food_list_screen.dart';
 import '../features/log/custom_food_screen.dart';
 import '../features/log/describe_log_screen.dart';
@@ -44,10 +45,26 @@ final routerProvider = Provider<GoRouter>((ref) {
             DescribeLogScreen(mealType: _mealFrom(state), day: _dayFrom(state)),
       ),
       GoRoute(
+        path: '/scan',
+        builder: (context, state) =>
+            BarcodeScanScreen(mealType: _mealFrom(state), day: _dayFrom(state)),
+      ),
+      GoRoute(
         path: '/food/new',
-        builder: (context, state) => CustomFoodScreen(
-          existing: state.extra is Food ? state.extra as Food : null,
-        ),
+        builder: (context, state) {
+          final extra = state.extra;
+          if (extra is CustomFoodDraft) {
+            return CustomFoodScreen(
+              existing: extra.existing,
+              prefill: extra.prefill,
+              barcode: extra.barcode,
+            );
+          }
+          return CustomFoodScreen(
+            existing: extra is Food ? extra : null,
+            barcode: state.uri.queryParameters['barcode'],
+          );
+        },
       ),
       GoRoute(
         path: '/food/manage',

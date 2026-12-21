@@ -124,6 +124,13 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
       onBack: () => context.pop(),
       actions: [
         AppIconButton(
+          icon: Icons.qr_code_scanner_rounded,
+          tooltip: '扫码添加',
+          filled: true,
+          onTap: _openScan,
+        ),
+        SizedBox(width: t.space.xs),
+        AppIconButton(
           icon: Icons.camera_alt_rounded,
           tooltip: '拍照识别',
           filled: true,
@@ -347,6 +354,11 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
   void _openPhoto() {
     final day = Uri.encodeComponent(widget.day.toIso8601String());
     context.push('/photo?meal=${widget.mealType}&day=$day');
+  }
+
+  void _openScan() {
+    final day = Uri.encodeComponent(widget.day.toIso8601String());
+    context.push('/scan?meal=${widget.mealType}&day=$day');
   }
 
   void _openDescribe() {
