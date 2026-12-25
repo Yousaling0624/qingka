@@ -6,7 +6,27 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qingka/core/db/app_database.dart';
+import 'package:qingka/core/models/models.dart';
+import 'package:qingka/core/services/ai_service.dart';
 import 'package:qingka/core/services/barcode_food_service.dart';
+import 'package:qingka/core/services/food_library_service.dart';
+
+class _FakeFoodLibrary extends FoodLibraryService {
+  _FakeFoodLibrary(super.db, super.ai, this.onSuggest);
+
+  final Future<FoodSuggestion?> Function(String name, AiConfig config)
+  onSuggest;
+  int calls = 0;
+
+  @override
+  Future<FoodSuggestion?> suggestByName({
+    required String name,
+    required AiConfig config,
+  }) {
+    calls++;
+    return onSuggest(name, config);
+  }
+}
 
 class _StubAdapter implements HttpClientAdapter {
   _StubAdapter(this.handler);
@@ -35,6 +55,28 @@ ResponseBody _jsonResponse(Map<String, dynamic> body, {int statusCode = 200}) {
     headers: {
       Headers.contentTypeHeader: [Headers.jsonContentType],
     },
+  );
+}
+
+FoodSuggestion _suggestion({
+  required String name,
+  double calories = 180,
+  bool fromLibrary = true,
+  String category = '零食',
+}) {
+  return FoodSuggestion(
+    name: name,
+    category: category,
+    caloriesPer100g: calories,
+    proteinPer100g: 5,
+    fatPer100g: 6,
+    carbsPer100g: 30,
+    sodiumPer100g: 80,
+    defaultPortionGrams: 30,
+    portionLabel: '1袋',
+    units: const [],
+    fromLibrary: fromLibrary,
+    source: fromLibrary ? 'chain' : 'ai',
   );
 }
 
@@ -223,5 +265,129 @@ void main() {
       expect(result.errorMessage, isNotEmpty);
       expect(adapter.calls, 0);
     });
+
+    test('falls back to Chinese barcode catalog and enriches nutrition from local library', () async {
+      final adapter = _StubAdapter((options) {
+        if (options.uri.host == 'world.openfoodfacts.org') {
+          return _jsonResponse({'status': 0}, statusCode: 404);
+        }
+        return _jsonResponse({
+          'code': 0,
+          'msg': '成功',
+          'data': {
+            'name': '脉动维生素饮料（水蜜桃口味）600ml',
+            'brand': '达能',
+            'spec': '600ml',
+            'found': true,
+          },
+        });
+      });
+      final dio = Dio()..httpClientAdapter = adapter;
+      final library = _FakeFoodLibrary(
+        db,
+        _stubAi(),
+        (name, config) async =>
+            _suggestion(name: name, calories: 20, fromLibrary: true),
+      );
+      final service = BarcodeFoodService(db, dio: dio, foodLibrary: library);
+
+      final result = await service.lookup('6902538005141');
+      expect(result.status, BarcodeLookupStatus.foundRemote);
+      final product = result.product!;
+      expect(product.name, contains('脉动'));
+      expect(product.caloriesPer100g, 20);
+      expect(product.nutritionComplete, isTrue);
+      expect(product.source, 'chain');
+      // 600ml spec from the package is preserved rather than replaced by 30g.
+      expect(product.defaultPortionGrams, 600);
+      expect(library.calls, 1);
+      expect(adapter.calls, 2); // 1 OFF + 1 domestic catalog
+    });
+
+    test('enriches missing OFF nutrition via AI suggestion', () async {
+      final adapter = _StubAdapter((options) {
+        if (options.uri.host == 'world.openfoodfacts.org') {
+          return _jsonResponse({
+            'status': 1,
+            'product': {
+              'product_name_zh': '某种国产零食',
+              'brands': '某牌',
+              'quantity': '100克',
+              'nutriments': <String, dynamic>{},
+            },
+          });
+        }
+        throw StateError(
+          'domestic lookup should not run when OFF finds product',
+        );
+      });
+      final dio = Dio()..httpClientAdapter = adapter;
+      final library = _FakeFoodLibrary(
+        db,
+        _stubAi(),
+        (name, config) async =>
+            _suggestion(name: name, calories: 460, fromLibrary: false),
+      );
+      final service = BarcodeFoodService(db, dio: dio, foodLibrary: library);
+
+      final result = await service.lookup('6925303713208');
+      expect(result.status, BarcodeLookupStatus.foundRemote);
+      expect(result.product!.caloriesPer100g, 460);
+      expect(result.product!.nutritionComplete, isTrue);
+      expect(result.product!.source, 'ai');
+      // 100克 must parse correctly (regression: trailing \b broke CJK units).
+      expect(result.product!.defaultPortionGrams, 100);
+      expect(result.product!.units.isNotEmpty, isTrue);
+    });
+
+    test(
+      'does not report notFound when domestic catalog quota is exhausted',
+      () async {
+        final adapter = _StubAdapter((options) {
+          if (options.uri.host == 'world.openfoodfacts.org') {
+            return _jsonResponse({'status': 0}, statusCode: 404);
+          }
+          return _jsonResponse({
+            'code': 4030,
+            'msg': '今日匿名访问次数已用完，请登录或使用 API Key 继续查询。',
+            'data': {'need_key': 1},
+          }, statusCode: 429);
+        });
+        final dio = Dio()..httpClientAdapter = adapter;
+        final service = BarcodeFoodService(db, dio: dio);
+
+        final result = await service.lookup('6901668930109');
+        expect(result.status, BarcodeLookupStatus.error);
+        expect(result.errorMessage, isNotNull);
+        expect(result.errorMessage, isNot(contains('未找到')));
+      },
+    );
+
+    test('finds UPC-A product stored with leading zeros in OFF', () async {
+      final requestedPaths = <String>[];
+      final adapter = _StubAdapter((options) {
+        requestedPaths.add(options.uri.path);
+        if (options.uri.path.contains('0049000042566')) {
+          return _jsonResponse({
+            'status': 1,
+            'product': {
+              'product_name': 'Coca-Cola Zero Sugar',
+              'brands': 'Coca-Cola',
+              'nutriments': {'energy-kcal_100g': 1.0},
+            },
+          });
+        }
+        return _jsonResponse({'status': 0}, statusCode: 404);
+      });
+      final dio = Dio()..httpClientAdapter = adapter;
+      final service = BarcodeFoodService(db, dio: dio);
+
+      final result = await service.lookup('049000042566');
+      expect(result.status, BarcodeLookupStatus.foundRemote);
+      expect(requestedPaths.first, contains('049000042566'));
+      expect(result.product!.caloriesPer100g, 1);
+    });
   });
 }
+
+AiService _stubAi() => AiService();
