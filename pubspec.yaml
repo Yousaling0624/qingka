@@ -86,6 +86,22 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  assets:
+    - assets/seed_foods.json
+    - assets/fonts/OFL.txt
+
+  fonts:
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/Manrope-400.ttf
+          weight: 400
+        - asset: assets/fonts/Manrope-500.ttf
+          weight: 500
+        - asset: assets/fonts/Manrope-600.ttf
+          weight: 600
+        - asset: assets/fonts/Manrope-700.ttf
+          weight: 700
+
 # Bundle only the CPU llama.cpp runtime; vision models run through it too and
 # dropping Vulkan/OpenCL/LiteRT keeps the APK noticeably smaller.
 hooks:
@@ -111,22 +127,6 @@ hooks:
             - cpu
           macos-x86_64:
             - cpu
-
-  assets:
-    - assets/seed_foods.json
-    - assets/fonts/OFL.txt
-
-  fonts:
-    - family: Manrope
-      fonts:
-        - asset: assets/fonts/Manrope-400.ttf
-          weight: 400
-        - asset: assets/fonts/Manrope-500.ttf
-          weight: 500
-        - asset: assets/fonts/Manrope-600.ttf
-          weight: 600
-        - asset: assets/fonts/Manrope-700.ttf
-          weight: 700
 
   # To add assets to your application, add an assets section, like this:
   # assets:

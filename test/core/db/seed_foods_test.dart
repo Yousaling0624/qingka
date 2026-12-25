@@ -2,9 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('bundled food seed', () {
     late List<Map<String, dynamic>> foods;
 
@@ -12,6 +15,19 @@ void main() {
       final raw = File('assets/seed_foods.json').readAsStringSync();
       foods = (jsonDecode(raw) as List<dynamic>).cast<Map<String, dynamic>>();
     });
+
+    test(
+      'is bundled in the Flutter asset manifest for runtime loading',
+      () async {
+        final raw = await rootBundle.loadString('assets/seed_foods.json');
+        expect((jsonDecode(raw) as List<dynamic>).length, foods.length);
+
+        final font = await rootBundle.load('assets/fonts/Manrope-400.ttf');
+        expect(font.lengthInBytes, greaterThan(0));
+        final license = await rootBundle.loadString('assets/fonts/OFL.txt');
+        expect(license, isNotEmpty);
+      },
+    );
 
     test('has a broad, duplicate-free library', () {
       expect(foods.length, greaterThanOrEqualTo(6000));
