@@ -321,6 +321,50 @@ void main() {
       service.dispose();
     });
 
+    test(
+      'custom tier runs text without projector and rejects vision',
+      () async {
+        final runtime = FakeLocalRuntime();
+        final store = FakeLocalStore(installed: {LocalModelTier.custom});
+        final service = makeLocalModelService(
+          db,
+          runtime: runtime,
+          store: store,
+        );
+
+        final reply = await service.complete(
+          tier: LocalModelTier.custom,
+          messages: const [LocalPromptMessage.user('红烧肉配米饭')],
+          maxTokens: 100,
+        );
+        expect(reply, isNotEmpty);
+        expect(runtime.loadedTier, LocalModelTier.custom);
+        expect(runtime.loadedPaths.single, contains('QingKa-Food'));
+        expect(runtime.projectorPaths.single, isEmpty);
+
+        await expectLater(
+          service.complete(
+            tier: LocalModelTier.custom,
+            messages: const [
+              LocalPromptMessage.user('看看这张图', imagePath: '/temp/a.jpg'),
+            ],
+            maxTokens: 10,
+          ),
+          throwsA(
+            isA<LocalModelException>().having(
+              (e) => e.message,
+              'message',
+              textOnlyVisionUnsupportedMessage,
+            ),
+          ),
+        );
+        expect(LocalModelTier.custom.supportsMultiItem, isTrue);
+        expect(LocalModelTier.custom.supportsVision, isFalse);
+        expect(LocalModelCatalog.custom.projectorFile, isNull);
+        service.dispose();
+      },
+    );
+
     test('complete serializes concurrent inference calls', () async {
       final runtime = FakeLocalRuntime();
       final store = FakeLocalStore(installed: {LocalModelTier.lite});
