@@ -90,7 +90,7 @@ class AppDatabase extends _$AppDatabase {
   /// Version of the bundled food library. Bump this whenever
   /// `assets/seed_foods.json` changes so existing installs merge new rows
   /// once, while still letting users keep deleted foods deleted afterwards.
-  static const currentFoodSeedVersion = 3;
+  static const currentFoodSeedVersion = 4;
 
   /// Version of the bundled whole-meal combos seeded into `foods`. Bump when
   /// `mealCombos` changes so existing installs merge new rows once.
@@ -236,7 +236,10 @@ class AppDatabase extends _$AppDatabase {
   }
 
   static bool _isBundledSource(String source) =>
-      source == 'curated' || source == 'cnf';
+      source == 'curated' ||
+      source == 'cnf' ||
+      source == 'chain' ||
+      source == 'estimate';
 
   static String _encodeSeedUnits(Object? raw) {
     if (raw is! List) return '[]';
@@ -444,6 +447,53 @@ class AppDatabase extends _$AppDatabase {
     final statement = select(foods)..where((f) => f.name.equals(query));
     statement.limit(1);
     return statement.getSingleOrNull();
+  }
+
+  /// Resolves [name] against the local library, allowing brand-prefixed
+  /// entries such as `麦当劳巨无霸` to match `巨无霸`.
+  ///
+  /// Exact names always win. Otherwise bundled rows (`curated`, `cnf`,
+  /// `chain`, `estimate`) whose base name ends with [name] match. A plain row
+  /// (no `（规格）` suffix) wins over a sized variant, then the shortest name,
+  /// so `巨无霸` picks `麦当劳巨无霸` rather than `麦当劳巨无霸（套餐）`.
+  Future<Food?> findFoodByNameLoose(String name) async {
+    final exact = await findFoodByName(name);
+    if (exact != null) return exact;
+    final rawQuery = name.trim().replaceAll(RegExp(r'\s+'), '');
+    if (rawQuery.length < 2) return Future.value(null);
+    final query = rawQuery.toLowerCase();
+    final matches = await (select(
+      foods,
+    )..where((f) => f.name.like('%$rawQuery%'))).get();
+    Food? bestPlain;
+    Food? bestSized;
+    for (final food in matches) {
+      if (!_isBundledSource(food.source)) continue;
+      final fullName = food.name;
+      if (fullName.toLowerCase() == query) return food;
+      final parenIndex = fullName.indexOf('（');
+      final base = parenIndex >= 0
+          ? fullName.substring(0, parenIndex)
+          : fullName;
+      if (base.length <= query.length || !base.toLowerCase().endsWith(query)) {
+        continue;
+      }
+      if (parenIndex < 0) {
+        if (bestPlain == null || _preferredMatch(food, bestPlain)) {
+          bestPlain = food;
+        }
+      } else if (bestSized == null || _preferredMatch(food, bestSized)) {
+        bestSized = food;
+      }
+    }
+    return bestPlain ?? bestSized;
+  }
+
+  static bool _preferredMatch(Food candidate, Food current) {
+    if (candidate.name.length != current.name.length) {
+      return candidate.name.length < current.name.length;
+    }
+    return candidate.name.compareTo(current.name) < 0;
   }
 
   Future<Food?> getFoodById(String id) =>

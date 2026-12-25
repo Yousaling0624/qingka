@@ -104,6 +104,9 @@ class LocalModelNotifier extends Notifier<LocalModelState> {
   Future<void> setDownloadSource(LocalModelDownloadSource source) =>
       _service.setDownloadSource(source);
 
+  Future<void> setAccelerator(LocalModelAccelerator accelerator) =>
+      _service.setAccelerator(accelerator);
+
   void cancelDownload() => _service.cancelDownload();
 
   Future<void> deleteTier(LocalModelTier tier) => _service.deleteTier(tier);
@@ -130,7 +133,13 @@ final foodLibraryServiceProvider = Provider<FoodLibraryService>((ref) {
 });
 
 final barcodeFoodServiceProvider = Provider<BarcodeFoodService>((ref) {
-  return BarcodeFoodService(ref.watch(databaseProvider));
+  final db = ref.watch(databaseProvider);
+  final ai = ref.watch(aiServiceProvider);
+  return BarcodeFoodService(
+    db,
+    foodLibrary: ref.watch(foodLibraryServiceProvider),
+    aiConfigLoader: () => ai.loadConfig(db),
+  );
 });
 
 final describeLogServiceProvider = Provider<DescribeLogService>((ref) {

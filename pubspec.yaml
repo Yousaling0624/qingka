@@ -86,32 +86,6 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
-# Bundle only the CPU llama.cpp runtime; vision models run through it too and
-# dropping Vulkan/OpenCL/LiteRT keeps the APK noticeably smaller.
-hooks:
-  user_defines:
-    llamadart:
-      llamadart_native_runtimes:
-        - llama_cpp
-      llamadart_native_backends:
-        platforms:
-          android-arm64:
-            - cpu
-          android-x64:
-            - cpu
-          linux-x64:
-            - cpu
-          linux-arm64:
-            - cpu
-          windows-x64:
-            - cpu
-          windows-arm64:
-            - cpu
-          macos-arm64:
-            - cpu
-          macos-x86_64:
-            - cpu
-
   assets:
     - assets/seed_foods.json
     - assets/fonts/OFL.txt
@@ -127,6 +101,56 @@ hooks:
           weight: 600
         - asset: assets/fonts/Manrope-700.ttf
           weight: 700
+
+# 本地推理运行时：llama.cpp 负责 .gguf（GPU 不可用或 Vulkan 被拒时回退 CPU），
+# LiteRT-LM 负责 .litertlm（GPU 优先，失败回退 CPU）。不打包 OpenCL 模块；
+# windows-arm64 / macos-x86_64 没有 LiteRT-LM 原生库，只选 llama.cpp。
+hooks:
+  user_defines:
+    llamadart:
+      llamadart_native_runtimes:
+        platforms:
+          android-arm64:
+            - llama_cpp
+            - litert_lm
+          android-x64:
+            - llama_cpp
+            - litert_lm
+          linux-x64:
+            - llama_cpp
+            - litert_lm
+          linux-arm64:
+            - llama_cpp
+            - litert_lm
+          windows-x64:
+            - llama_cpp
+            - litert_lm
+          windows-arm64:
+            - llama_cpp
+          macos-arm64:
+            - llama_cpp
+            - litert_lm
+          macos-x86_64:
+            - llama_cpp
+      llamadart_native_backends:
+        platforms:
+          android-arm64:
+            - cpu
+            - vulkan
+          android-x64:
+            - cpu
+          linux-x64:
+            - cpu
+          linux-arm64:
+            - cpu
+          windows-x64:
+            - cpu
+          windows-arm64:
+            - cpu
+          macos-arm64:
+            - cpu
+          macos-x86_64:
+            - cpu
 
   # To add assets to your application, add an assets section, like this:
   # assets:

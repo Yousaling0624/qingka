@@ -38,11 +38,30 @@ const _customCategories = [
 /// Route payload for opening [CustomFoodScreen] pre-bound to a scanned barcode
 /// and/or prefilled with catalog nutrition values.
 class CustomFoodDraft {
-  const CustomFoodDraft({this.existing, this.prefill, this.barcode});
+  const CustomFoodDraft({
+    this.existing,
+    this.prefill,
+    this.barcode,
+    this.autoEstimate = false,
+    this.autoLabel = false,
+    this.autoPhoto = false,
+  });
 
   final Food? existing;
   final Food? prefill;
   final String? barcode;
+
+  /// When true and no nutrition was prefilled, runs AI/library estimation once
+  /// after the first frame so scanned barcodes without catalog nutrition can
+  /// be filled in one step.
+  final bool autoEstimate;
+
+  /// When true, opens the "拍包装营养表" photo picker right after the first
+  /// frame (used when a scanned barcode is not in any catalog).
+  final bool autoLabel;
+
+  /// When true, opens the "拍照添加" photo picker right after the first frame.
+  final bool autoPhoto;
 }
 
 class CustomFoodScreen extends ConsumerStatefulWidget {
@@ -51,6 +70,9 @@ class CustomFoodScreen extends ConsumerStatefulWidget {
     this.existing,
     this.prefill,
     this.barcode,
+    this.autoEstimate = false,
+    this.autoLabel = false,
+    this.autoPhoto = false,
   });
 
   /// When set, the form edits this food in place instead of creating a new one.
@@ -61,6 +83,10 @@ class CustomFoodScreen extends ConsumerStatefulWidget {
 
   /// Optional normalized barcode to bind the saved food id (`barcode-<code>`).
   final String? barcode;
+
+  final bool autoEstimate;
+  final bool autoLabel;
+  final bool autoPhoto;
 
   @override
   ConsumerState<CustomFoodScreen> createState() => _CustomFoodScreenState();
@@ -97,7 +123,11 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
   void initState() {
     super.initState();
     final initial = widget.existing ?? widget.prefill;
-    if (initial == null) return;
+    if (initial != null) _fillInitial(initial);
+    _scheduleAutoAction(initial);
+  }
+
+  void _fillInitial(Food initial) {
     _name.text = initial.name;
     _category = initial.category;
     if (initial.caloriesPer100g > 0 || widget.existing != null) {
@@ -130,6 +160,27 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
     }
   }
 
+  /// Runs the photo/label/estimate helper once after the first frame when the
+  /// screen was opened from a scanned barcode that needs filling in.
+  void _scheduleAutoAction(Food? initial) {
+    final autoEstimate =
+        widget.autoEstimate &&
+        widget.existing == null &&
+        initial != null &&
+        initial.caloriesPer100g == 0;
+    if (!widget.autoLabel && !widget.autoPhoto && !autoEstimate) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.autoLabel) {
+        _addFromLabel();
+      } else if (widget.autoPhoto) {
+        _addFromPhoto();
+      } else {
+        _estimate(silent: true);
+      }
+    });
+  }
+
   @override
   void dispose() {
     _name.dispose();
@@ -149,6 +200,19 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
   double _value(TextEditingController controller) =>
       double.tryParse(controller.text.trim()) ?? 0;
 
+  /// Scanned barcode products are saved under `barcode-<code>` ids and can be
+  /// zero-calorie (plain water, zero-calorie drinks). Manual custom foods still
+  /// require a calorie figure.
+  bool get _allowsZeroCalories {
+    final barcode = widget.barcode;
+    if (barcode != null &&
+        BarcodeFoodService.normalizeBarcode(barcode).isNotEmpty) {
+      return true;
+    }
+    return widget.existing?.id.startsWith(BarcodeFoodService.foodIdPrefix) ??
+        false;
+  }
+
   static String _number(num value) {
     final rounded = (value * 10).roundToDouble() / 10;
     return rounded == rounded.roundToDouble()
@@ -158,11 +222,11 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
 
   /// Fills nutrition, default portion and units from the local library or
   /// the model. Users still see and can adjust every value afterwards.
-  Future<void> _estimate() async {
+  Future<void> _estimate({bool silent = false}) async {
     if (_estimating || _recognizing || _readingLabel) return;
     final name = _name.text.trim();
     if (name.isEmpty) {
-      showAppSnack(context, '先填写食物名称', error: true);
+      if (!silent) showAppSnack(context, '先填写食物名称', error: true);
       return;
     }
     setState(() => _estimating = true);
@@ -174,6 +238,7 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
       if (!mounted) return;
       if (suggestion == null) {
         setState(() => _estimating = false);
+        if (silent) return;
         final hint = config.engine == AiEngine.local
             ? '本地食物库没有这道菜，且本地模型尚未就绪；可到「我的 → AI 功能」切回云端 API 或到「本地模型」下载模型，也可手动填写营养'
             : !config.enabled
@@ -184,6 +249,7 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
       }
       _applySuggestion(suggestion);
       setState(() => _estimating = false);
+      if (silent) return;
       final sourceLabel = foodSourceInfo(suggestion.source).label;
       showAppSnack(
         context,
@@ -198,11 +264,11 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
     } on AiException catch (e) {
       if (!mounted) return;
       setState(() => _estimating = false);
-      showAppSnack(context, e.message, error: true);
+      if (!silent) showAppSnack(context, e.message, error: true);
     } catch (e) {
       if (!mounted) return;
       setState(() => _estimating = false);
-      showAppSnack(context, '估算失败：$e', error: true);
+      if (!silent) showAppSnack(context, '估算失败：$e', error: true);
     }
   }
 
@@ -433,7 +499,7 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
       showAppSnack(context, '营养值不能是负数', error: true);
       return;
     }
-    if (calories == 0) {
+    if (calories == 0 && !_allowsZeroCalories) {
       showAppSnack(context, '每 100g 热量不能为 0', error: true);
       return;
     }
@@ -456,7 +522,11 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
               ? BarcodeFoodService.foodIdFor(normalizedBarcode)
               : const Uuid().v4());
       final duplicate = await db.findFoodByName(name);
-      if (duplicate != null && duplicate.id != targetId) {
+      // Only block duplicates for pure manual creation. When binding a
+      // scanned barcode, saving under the deterministic barcode-<code> id is
+      // what makes future scans resolve locally, so a shared name is fine.
+      final isBarcodeBinding = normalizedBarcode.isNotEmpty && existing == null;
+      if (duplicate != null && duplicate.id != targetId && !isBarcodeBinding) {
         if (!mounted) return;
         setState(() => _saving = false);
         showAppSnack(context, '已有同名食物「$name」，换个名字或直接编辑已有食物', error: true);

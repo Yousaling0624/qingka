@@ -1119,7 +1119,7 @@ void main() {
       local.dispose();
     });
 
-    test('cloud failure with lite vision reports both limitations', () async {
+    test('cloud failure with lite vision explains tier limitation', () async {
       final adapter = _FakeHttpAdapter(
         (_) async => _errorBody(500, 'server exploded'),
       );
@@ -1134,11 +1134,7 @@ void main() {
           isA<AiException>().having(
             (e) => e.message,
             'message',
-            allOf(
-              contains('云端请求失败'),
-              contains('本地模型回退也失败'),
-              contains(liteVisionUnsupportedMessage),
-            ),
+            allOf(contains('云端请求失败'), contains('0.8B 极速档'), contains('2B 主力档')),
           ),
         ),
       );
@@ -1174,6 +1170,243 @@ void main() {
       expect(built.runtime.prompts, hasLength(1));
       built.local.dispose();
     });
+  });
+
+  group('cloud request robustness', () {
+    const cloud = AiConfig(
+      baseUrl: 'https://example.com/v1',
+      model: 'test-vision-model',
+      apiKey: 'sk-test',
+      enabled: true,
+    );
+
+    late Directory tempDir;
+    late String imagePath;
+
+    setUp(() {
+      tempDir = Directory.systemTemp.createTempSync('qingka_cloud_ai_');
+      imagePath = '${tempDir.path}${Platform.pathSeparator}food.jpg';
+      File(imagePath).writeAsBytesSync(const [1, 2, 3]);
+    });
+
+    tearDown(() {
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+    });
+
+    test(
+      'decodeJsonObject tolerates thinking tags, trailing prose and commas',
+      () {
+        expect(
+          AiService.decodeJsonObject(
+            '<think>先看图片 {盘子里有菜}</think>\n```json\n'
+            '{"dishes":[{"name":"米饭",}],}\n```\n备注：{以上}',
+          ),
+          isNotNull,
+        );
+        expect(
+          AiService.decodeJsonObject('{"dishes":[{"name":"米饭"}')?['dishes'],
+          isA<List>(),
+        );
+        expect(AiService.decodeJsonObject('<think>还没想完</think>'), isNull);
+        expect(AiService.decodeJsonObject('没有 JSON'), isNull);
+      },
+    );
+
+    test('analyzeImage retries independently when json_mode, temperature and max_tokens are rejected', () async {
+      final bodies = <Map<String, dynamic>>[];
+      final adapter = _FakeHttpAdapter((options) async {
+        final body = Map<String, dynamic>.from(options.data as Map);
+        bodies.add(body);
+        if (body['response_format'] != null) {
+          return _errorBody(400, 'response_format json_object is unsupported');
+        }
+        if (body.containsKey('temperature')) {
+          return _errorBody(
+            400,
+            'Unsupported value: temperature does not support 0.2 with this model',
+          );
+        }
+        if (body.containsKey('max_tokens')) {
+          return _errorBody(
+            400,
+            'Use max_completion_tokens instead of max_tokens',
+          );
+        }
+        return _chatBody(
+          '{"dishes":[{"name":"牛肉面","grams":450,"calories":560}]}',
+        );
+      });
+      final ai = AiService(dio: _fakeDio(adapter));
+
+      final result = await ai.analyzeImage(path: imagePath, config: cloud);
+
+      expect(result.items.single.name, '牛肉面');
+      expect(bodies, hasLength(4));
+      expect(bodies.last.containsKey('temperature'), isFalse);
+      expect(bodies.last.containsKey('response_format'), isFalse);
+      expect(bodies.last.containsKey('max_tokens'), isFalse);
+      expect(bodies.last['max_completion_tokens'], 4096);
+    });
+
+    test('analyzeImage retries with a larger budget when reasoning consumes tokens', () async {
+      final budgets = <int>[];
+      final adapter = _FakeHttpAdapter((options) async {
+        final body = Map<String, dynamic>.from(options.data as Map);
+        budgets.add(body['max_tokens'] as int);
+        if (budgets.length < 3) {
+          return _jsonBody({
+            'choices': [
+              {
+                'finish_reason': 'length',
+                'message': {'content': '', 'reasoning_content': '我在看…'},
+              },
+            ],
+          }, 200);
+        }
+        return _chatBody(
+          '{"dishes":[{"name":"煎饺","grams":180,"calories":390}]}',
+        );
+      });
+      final ai = AiService(dio: _fakeDio(adapter));
+
+      final result = await ai.analyzeImage(path: imagePath, config: cloud);
+
+      expect(result.items.single.name, '煎饺');
+      expect(budgets, [4096, 8192, 16384]);
+    });
+
+    test('analyzeImage retries on gateway 502 caused by reasoning budget exhaustion', () async {
+      final budgets = <int>[];
+      final adapter = _FakeHttpAdapter((options) async {
+        final body = Map<String, dynamic>.from(options.data as Map);
+        budgets.add(body['max_tokens'] as int);
+        if (budgets.length == 1) {
+          return _errorBody(
+            502,
+            'OpenCode Go: an empty reply (the model answered nothing; try again) '
+            '— cut at its length, the whole output spent on reasoning '
+            "(the request's limit was 4096 tokens: raise max_tokens in the agent, or ask for less reasoning)",
+          );
+        }
+        return _chatBody(
+          '{"dishes":[{"name":"牛肉面","grams":400,"calories":520}]}',
+        );
+      });
+      final ai = AiService(dio: _fakeDio(adapter));
+
+      final result = await ai.analyzeImage(path: imagePath, config: cloud);
+
+      expect(result.items.single.name, '牛肉面');
+      expect(budgets, [4096, 8192]);
+    });
+
+    test(
+      'analyzeImage gives up after max budget on repeated reasoning 502',
+      () async {
+        final adapter = _FakeHttpAdapter(
+          (_) async => _errorBody(
+            502,
+            'OpenCode Go: an empty reply — the whole output spent on reasoning',
+          ),
+        );
+        final ai = AiService(dio: _fakeDio(adapter));
+
+        await expectLater(
+          ai.analyzeImage(path: imagePath, config: cloud),
+          throwsA(
+            isA<AiException>().having(
+              (e) => e.message,
+              'message',
+              contains('请求失败（502）'),
+            ),
+          ),
+        );
+        expect(adapter.requests, hasLength(3));
+      },
+    );
+
+    test(
+      'testConnection leaves enough token budget for reasoning models',
+      () async {
+        final bodies = <Map<String, dynamic>>[];
+        final adapter = _FakeHttpAdapter((options) async {
+          if (options.path.endsWith('/models')) {
+            return _jsonBody({
+              'data': [
+                {'id': 'qwen4-35b-a3b'},
+              ],
+            }, 200);
+          }
+          bodies.add(Map<String, dynamic>.from(options.data as Map));
+          return _chatBody('OK');
+        });
+        final ai = AiService(dio: _fakeDio(adapter));
+
+        await ai.testConnection(cloud);
+
+        expect(bodies, hasLength(1));
+        expect(bodies.single['max_tokens'], 4096);
+      },
+    );
+
+    test(
+      'salvages a JSON object from reasoning_content when content is empty',
+      () async {
+        final adapter = _FakeHttpAdapter(
+          (_) async => _jsonBody({
+            'choices': [
+              {
+                'finish_reason': 'stop',
+                'message': {
+                  'content': '',
+                  'reasoning_content':
+                      '结论是 {"dishes":[{"name":"鸡蛋","grams":50,"calories":72}]}',
+                },
+              },
+            ],
+          }, 200),
+        );
+        final ai = AiService(dio: _fakeDio(adapter));
+
+        final result = await ai.analyzeImage(path: imagePath, config: cloud);
+        expect(result.items.single.name, '鸡蛋');
+        expect(adapter.requests, hasLength(1));
+      },
+    );
+
+    test(
+      'non-vision local fallback explains the tier limitation once',
+      () async {
+        final adapter = _FakeHttpAdapter(
+          (_) async => _chatBody('抱歉，我无法识别这张图片'),
+        );
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(db.close);
+        final runtime = FakeLocalRuntime();
+        final store = FakeLocalStore(installed: {LocalModelTier.lite});
+        final local = makeLocalModelService(db, runtime: runtime, store: store);
+        await db.setSetting(SettingsKeys.localModelTier, 'lite');
+        await local.initialize();
+        addTearDown(local.dispose);
+
+        final ai = AiService(localModel: local, dio: _fakeDio(adapter));
+        await expectLater(
+          ai.analyzeImage(path: imagePath, config: cloud),
+          throwsA(
+            isA<AiException>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('云端请求失败（模型没有返回可解析的 JSON）'),
+                contains('0.8B 极速档'),
+                contains('2B 主力档'),
+                isNot(contains('本地模型回退也失败：极速档')),
+              ),
+            ),
+          ),
+        );
+      },
+    );
   });
 
   group('parseBbox', () {

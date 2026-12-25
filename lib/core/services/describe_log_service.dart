@@ -59,7 +59,10 @@ class DescribeLogService {
   }
 
   /// Resolves [item] against the local food library, returning null when no
-  /// exact (or combo-alias) match exists.
+  /// exact, combo-alias or brand-prefixed chain match exists.
+  ///
+  /// Exact names and combo aliases win over brand-prefix matching so a generic
+  /// dish name keeps its generic row when one exists.
   ///
   /// A matching household unit wins over the model's gram estimate because
   /// the library row owns the unit weight; otherwise the model's grams are
@@ -68,7 +71,9 @@ class DescribeLogService {
     final query = item.name.trim();
     if (query.isEmpty || item.grams <= 0) return null;
     final food =
-        await _db.findFoodByName(query) ?? await _findByComboAlias(query);
+        await _db.findFoodByName(query) ??
+        await _findByComboAlias(query) ??
+        await _db.findFoodByNameLoose(query);
     if (food == null) return null;
 
     var grams = item.grams;
