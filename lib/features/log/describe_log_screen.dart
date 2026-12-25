@@ -57,6 +57,7 @@ class _DescribeLogScreenState extends ConsumerState<DescribeLogScreen> {
   bool _saving = false;
   bool _mock = false;
   bool _local = false;
+  bool _fallback = false;
 
   @override
   void initState() {
@@ -137,6 +138,7 @@ class _DescribeLogScreenState extends ConsumerState<DescribeLogScreen> {
         if (result.mealType != null) _meal = result.mealType!;
         _mock = result.mock;
         _local = result.local;
+        _fallback = result.fallbackFromCloud;
         turn.loading = false;
         turn.reply = result.reply ?? _defaultReply(result.items);
         turn.note = result.note;
@@ -170,6 +172,7 @@ class _DescribeLogScreenState extends ConsumerState<DescribeLogScreen> {
       _items = [];
       _mock = false;
       _local = false;
+      _fallback = false;
       _input.clear();
     });
   }

@@ -35,6 +35,7 @@ abstract class LocalModelStore {
     LocalModelSpec spec, {
     required LocalModelDownloadProgress onProgress,
     required ModelDownloadCancelToken cancelToken,
+    LocalModelDownloadSource source = LocalModelDownloadSource.domestic,
   });
 
   Future<void> remove(LocalModelSpec spec);
@@ -71,10 +72,10 @@ class LlamadartModelStore implements LocalModelStore {
     );
   }
 
-  static List<Uri> _urisFor(LocalModelFileSpec file) => [
-    Uri.parse(file.url),
-    Uri.parse(file.mirrorUrl),
-  ];
+  static List<Uri> _urisFor(
+    LocalModelFileSpec file,
+    LocalModelDownloadSource source,
+  ) => file.downloadUris(source);
 
   static ModelSource _sourceFor(LocalModelFileSpec file, Uri uri) =>
       ModelSource.url(uri);
@@ -83,7 +84,7 @@ class LlamadartModelStore implements LocalModelStore {
     DefaultModelDownloadManager manager,
     LocalModelFileSpec file,
   ) async {
-    for (final uri in _urisFor(file)) {
+    for (final uri in file.allDownloadUris) {
       try {
         final entry = await manager.get(_sourceFor(file, uri).cacheKey);
         if (entry == null) continue;
@@ -123,6 +124,7 @@ class LlamadartModelStore implements LocalModelStore {
     LocalModelSpec spec, {
     required LocalModelDownloadProgress onProgress,
     required ModelDownloadCancelToken cancelToken,
+    LocalModelDownloadSource source = LocalModelDownloadSource.domestic,
   }) async {
     final manager = await _manager();
     final total = spec.totalBytes;
@@ -137,7 +139,7 @@ class LlamadartModelStore implements LocalModelStore {
 
       ModelCacheEntry? entry;
       Object? lastError;
-      for (final uri in _urisFor(file)) {
+      for (final uri in _urisFor(file, source)) {
         if (cancelToken.isCancelled) {
           throw const LocalModelDownloadCancelled();
         }
@@ -187,7 +189,7 @@ class LlamadartModelStore implements LocalModelStore {
     final manager = await _manager();
     Object? lastError;
     for (final file in spec.files) {
-      for (final uri in _urisFor(file)) {
+      for (final uri in file.allDownloadUris) {
         try {
           await manager.remove(_sourceFor(file, uri).cacheKey);
         } catch (error) {

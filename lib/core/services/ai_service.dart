@@ -117,12 +117,17 @@ class AiService {
     final model =
         await db.getSetting(SettingsKeys.aiModel) ?? AiConfig.defaults.model;
     final enabled = (await db.getSetting(SettingsKeys.aiEnabled)) != 'false';
+    final engineRaw = await db.getSetting(SettingsKeys.aiEngine);
+    final engine = engineRaw == AiEngine.local.name
+        ? AiEngine.local
+        : AiEngine.cloud;
     final apiKey = await _storage.read(key: _keyStorageKey) ?? '';
     return AiConfig(
       baseUrl: baseUrl,
       model: model,
       apiKey: apiKey,
       enabled: enabled,
+      engine: engine,
     );
   }
 
@@ -133,6 +138,7 @@ class AiService {
     );
     await db.setSetting(SettingsKeys.aiModel, config.model.trim());
     await db.setSetting(SettingsKeys.aiEnabled, config.enabled.toString());
+    await db.setSetting(SettingsKeys.aiEngine, config.engine.name);
     if (config.apiKey.trim().isEmpty) {
       await _storage.delete(key: _keyStorageKey);
     } else {
@@ -140,30 +146,88 @@ class AiService {
     }
   }
 
+  /// Persists just the recognition engine preference. Kept separate from
+  /// [saveConfig] so toggling between cloud and local takes effect immediately
+  /// without saving half-edited connection fields.
+  Future<void> saveEngine(AiEngine engine, AppDatabase db) async {
+    await db.setSetting(SettingsKeys.aiEngine, engine.name);
+  }
+
   Future<void> clearApiKey() async {
     await _storage.delete(key: _keyStorageKey);
   }
 
-  /// Whether [config] can currently recognize food: cloud chat first, then a
-  /// downloaded local model when no API key is configured.
+  /// Whether [config] can currently recognize food.
+  ///
+  /// In [AiEngine.local] mode a downloaded local model is required. In cloud
+  /// mode either a usable cloud config or a downloaded local model works,
+  /// because cloud failures automatically fall back to the local model.
   Future<bool> canRecognize(AiConfig config) async {
     if (!config.enabled) return false;
-    if (config.isChatReady) return true;
-    if (config.hasKey) return false;
-    final local = _localModel;
-    if (local == null) return false;
-    await local.initialize();
-    return local.isReady;
+    if (config.engine == AiEngine.cloud && config.isChatReady) return true;
+    return await _readyLocalTier() != null;
   }
 
-  /// Returns the local tier to use for [config], or null when cloud is
-  /// configured or no local model is installed.
-  Future<LocalModelTier?> _localTierFor(AiConfig config) async {
-    if (!config.enabled || config.hasKey) return null;
+  /// Returns the selected local tier when the device supports it and the
+  /// model files are downloaded, otherwise null.
+  Future<LocalModelTier?> _readyLocalTier() async {
     final local = _localModel;
     if (local == null) return null;
     await local.initialize();
     return local.isReady ? local.selectedTier : null;
+  }
+
+  String _localNotReadyMessage() =>
+      '本地模型尚未就绪，请到「我的 → AI 功能 → 本地模型」下载模型，或切换到云端 API';
+
+  String _combineFallbackError(AiException cloud, AiException local) =>
+      '云端请求失败（${cloud.message}），本地模型回退也失败：${local.message}';
+
+  /// Runs a recognition request using the configured engine.
+  ///
+  /// - [AiEngine.local]: only [local] is called; cloud is never contacted.
+  /// - [AiEngine.cloud]: [cloud] is tried first. Any cloud failure (network,
+  ///   HTTP error, malformed response or an incomplete config) automatically
+  ///   retries on the downloaded local model when one is ready.
+  /// - Without a key and without a local model, [withoutCloud] keeps the
+  ///   existing demo/error behavior.
+  Future<T> _runRecognition<T>({
+    required AiConfig config,
+    required Future<T> Function() cloud,
+    required Future<T> Function(LocalModelTier tier, {required bool fallback})
+    local,
+    required Future<T> Function() withoutCloud,
+  }) async {
+    final localTier = await _readyLocalTier();
+
+    if (config.engine == AiEngine.local) {
+      if (localTier == null) throw AiException(_localNotReadyMessage());
+      return local(localTier, fallback: false);
+    }
+
+    if (!config.isChatReady) {
+      if (localTier != null) {
+        return local(localTier, fallback: true);
+      }
+      if (!config.hasKey) {
+        return withoutCloud();
+      }
+    }
+
+    try {
+      return await cloud();
+    } on AiException catch (cloudError) {
+      if (localTier == null) rethrow;
+      try {
+        return await local(localTier, fallback: true);
+      } on AiException catch (localError) {
+        throw AiException(_combineFallbackError(cloudError, localError));
+      } on LocalModelException catch (localError) {
+        throw AiException(
+          _combineFallbackError(cloudError, AiException(localError.message)),
+        );
+      }
+    }
   }
 
   Future<String> _localComplete({
@@ -302,21 +366,20 @@ class AiService {
     if (!config.enabled) {
       throw AiException('AI 功能已在设置中关闭');
     }
-    if (!config.hasKey) {
-      final localTier = await _localTierFor(config);
-      if (localTier == null) {
-        await Future<void>.delayed(const Duration(milliseconds: 650));
-        return mockResult();
-      }
-      if (!localTier.supportsVision) {
+    final file = File(path);
+    if (!await file.exists()) {
+      throw AiException('图片文件不存在');
+    }
+
+    Future<AiFoodResult> localOp(
+      LocalModelTier tier, {
+      required bool fallback,
+    }) async {
+      if (!tier.supportsVision) {
         throw AiException(liteVisionUnsupportedMessage);
       }
-      final file = File(path);
-      if (!await file.exists()) {
-        throw AiException('图片文件不存在');
-      }
       final content = await _localComplete(
-        tier: localTier,
+        tier: tier,
         messages: [
           const LocalPromptMessage.system(_systemPrompt),
           LocalPromptMessage.user(
@@ -333,42 +396,51 @@ class AiService {
         note: parsed.note,
         imageQuality: parsed.imageQuality,
         local: true,
+        fallbackFromCloud: fallback,
       );
     }
 
-    final file = File(path);
-    if (!await file.exists()) {
-      throw AiException('图片文件不存在');
+    Future<AiFoodResult> cloudOp() async {
+      final dataUrl = await _imageDataUrl(file);
+      final content = await chatCompletion(
+        config: config,
+        maxTokens: 700,
+        jsonMode: true,
+        visionRequest: true,
+        messages: <Map<String, dynamic>>[
+          {'role': 'system', 'content': _systemPrompt},
+          {
+            'role': 'user',
+            'content': <Map<String, dynamic>>[
+              {
+                'type': 'text',
+                'text': '请分析这张食物照片，优先按整餐识别；盖饭、便当、面食套餐请合并成一条记录，再估算份量与营养。',
+              },
+              {
+                'type': 'image_url',
+                'image_url': {'url': dataUrl},
+              },
+            ],
+          },
+        ],
+      );
+      return _parseContent(content);
     }
-    final bytes = await file.readAsBytes();
-    final dataUrl = 'data:image/jpeg;base64,${base64Encode(bytes)}';
-    final content = await chatCompletion(
+
+    return _runRecognition(
       config: config,
-      maxTokens: 700,
-      jsonMode: true,
-      visionRequest: true,
-      messages: <Map<String, dynamic>>[
-        {'role': 'system', 'content': _systemPrompt},
-        {
-          'role': 'user',
-          'content': <Map<String, dynamic>>[
-            {
-              'type': 'text',
-              'text': '请分析这张食物照片，优先按整餐识别；盖饭、便当、面食套餐请合并成一条记录，再估算份量与营养。',
-            },
-            {
-              'type': 'image_url',
-              'image_url': {'url': dataUrl},
-            },
-          ],
-        },
-      ],
+      cloud: cloudOp,
+      local: localOp,
+      withoutCloud: () async {
+        await Future<void>.delayed(const Duration(milliseconds: 650));
+        return mockResult();
+      },
     );
-    return _parseContent(content);
   }
 
   /// Reads a packaged nutrition label and returns per-100g nutrition plus a
-  /// sensible serving. Uses the 2B local vision tier when no API key is set.
+  /// sensible serving. Uses the 2B local vision tier when selected or when the
+  /// cloud request fails.
   Future<FoodEstimate> analyzeNutritionLabel({
     required String path,
     required AiConfig config,
@@ -381,18 +453,15 @@ class AiService {
       throw AiException('图片文件不存在');
     }
 
-    String content;
-    var local = false;
-    if (!config.hasKey) {
-      final localTier = await _localTierFor(config);
-      if (localTier == null) {
-        throw AiException('拍营养表需要配置 API Key，或下载 2B 主力档本地模型');
-      }
-      if (!localTier.supportsVision) {
+    Future<FoodEstimate> localOp(
+      LocalModelTier tier, {
+      required bool fallback,
+    }) async {
+      if (!tier.supportsVision) {
         throw AiException(liteVisionUnsupportedMessage);
       }
-      content = await _localComplete(
-        tier: localTier,
+      final content = await _localComplete(
+        tier: tier,
         messages: [
           const LocalPromptMessage.system(_labelPrompt),
           LocalPromptMessage.user(
@@ -403,11 +472,16 @@ class AiService {
         maxTokens: 420,
         temperature: 0.05,
       );
-      local = true;
-    } else {
-      final bytes = await file.readAsBytes();
-      final dataUrl = 'data:image/jpeg;base64,${base64Encode(bytes)}';
-      content = await chatCompletion(
+      return parseNutritionLabel(
+        content,
+        local: true,
+        fallbackFromCloud: fallback,
+      );
+    }
+
+    Future<FoodEstimate> cloudOp() async {
+      final dataUrl = await _imageDataUrl(file);
+      final content = await chatCompletion(
         config: config,
         maxTokens: 420,
         jsonMode: true,
@@ -427,8 +501,16 @@ class AiService {
           },
         ],
       );
+      return parseNutritionLabel(content);
     }
-    return parseNutritionLabel(content, local: local);
+
+    return _runRecognition(
+      config: config,
+      cloud: cloudOp,
+      local: localOp,
+      withoutCloud: () async =>
+          throw AiException('拍营养表需要配置 API Key，或下载 2B 主力档本地模型'),
+    );
   }
 
   /// Parses a nutrition-label OCR response. Values are normalized so
@@ -436,6 +518,7 @@ class AiService {
   static FoodEstimate parseNutritionLabel(
     String content, {
     bool local = false,
+    bool fallbackFromCloud = false,
   }) {
     final json = decodeJsonObject(content);
     if (json == null) {
@@ -503,6 +586,7 @@ class AiService {
           ? (json['assumptions'] as List).map((e) => e.toString()).toList()
           : const [],
       local: local,
+      fallbackFromCloud: fallbackFromCloud,
     );
   }
 
@@ -521,13 +605,13 @@ class AiService {
     if (!config.enabled) throw AiException('AI 功能已在设置中关闭');
     final safeGrams = grams.clamp(1.0, 3000.0).toDouble();
     final userPrompt = '菜名：$query\n份量：${safeGrams.round()}g';
-    if (!config.hasKey) {
-      final localTier = await _localTierFor(config);
-      if (localTier == null) {
-        throw AiException('请先配置 API Key 或下载本地模型');
-      }
+
+    Future<AiFoodItem> localOp(
+      LocalModelTier tier, {
+      required bool fallback,
+    }) async {
       final content = await _localComplete(
-        tier: localTier,
+        tier: tier,
         messages: [
           const LocalPromptMessage.system(_estimatePrompt),
           LocalPromptMessage.user(userPrompt),
@@ -540,23 +624,37 @@ class AiService {
         fallbackName: query,
         fallbackGrams: safeGrams,
       );
-      return item.copyWith(assumptions: [...item.assumptions, '本地模型估算']);
+      return item.copyWith(
+        assumptions: [...item.assumptions, '本地模型估算'],
+        local: true,
+        fallbackFromCloud: fallback,
+      );
     }
-    final content = await chatCompletion(
+
+    Future<AiFoodItem> cloudOp() async {
+      final content = await chatCompletion(
+        config: config,
+        maxTokens: 500,
+        jsonMode: true,
+        temperature: 0.1,
+        timeout: const Duration(seconds: 30),
+        messages: <Map<String, dynamic>>[
+          {'role': 'system', 'content': _estimatePrompt},
+          {'role': 'user', 'content': userPrompt},
+        ],
+      );
+      return parseFoodEstimate(
+        content,
+        fallbackName: query,
+        fallbackGrams: safeGrams,
+      );
+    }
+
+    return _runRecognition(
       config: config,
-      maxTokens: 500,
-      jsonMode: true,
-      temperature: 0.1,
-      timeout: const Duration(seconds: 30),
-      messages: <Map<String, dynamic>>[
-        {'role': 'system', 'content': _estimatePrompt},
-        {'role': 'user', 'content': userPrompt},
-      ],
-    );
-    return parseFoodEstimate(
-      content,
-      fallbackName: query,
-      fallbackGrams: safeGrams,
+      cloud: cloudOp,
+      local: localOp,
+      withoutCloud: () async => throw AiException('请先配置 API Key 或下载本地模型'),
     );
   }
 
@@ -570,13 +668,13 @@ class AiService {
     final query = name.trim();
     if (query.isEmpty) throw AiException('请填写菜名');
     if (!config.enabled) throw AiException('AI 功能已在设置中关闭');
-    if (!config.hasKey) {
-      final localTier = await _localTierFor(config);
-      if (localTier == null) {
-        throw AiException('请先配置 API Key 或下载本地模型');
-      }
+
+    Future<FoodEstimate> localOp(
+      LocalModelTier tier, {
+      required bool fallback,
+    }) async {
       final content = await _localComplete(
-        tier: localTier,
+        tier: tier,
         messages: [
           const LocalPromptMessage.system(_profilePrompt),
           LocalPromptMessage.user('菜名：$query'),
@@ -588,20 +686,31 @@ class AiService {
       return estimate.copyWith(
         assumptions: [...estimate.assumptions, '本地模型估算'],
         local: true,
+        fallbackFromCloud: fallback,
       );
     }
-    final content = await chatCompletion(
+
+    Future<FoodEstimate> cloudOp() async {
+      final content = await chatCompletion(
+        config: config,
+        maxTokens: 600,
+        jsonMode: true,
+        temperature: 0.1,
+        timeout: const Duration(seconds: 30),
+        messages: <Map<String, dynamic>>[
+          {'role': 'system', 'content': _profilePrompt},
+          {'role': 'user', 'content': '菜名：$query'},
+        ],
+      );
+      return parseFoodProfile(content, fallbackName: query);
+    }
+
+    return _runRecognition(
       config: config,
-      maxTokens: 600,
-      jsonMode: true,
-      temperature: 0.1,
-      timeout: const Duration(seconds: 30),
-      messages: <Map<String, dynamic>>[
-        {'role': 'system', 'content': _profilePrompt},
-        {'role': 'user', 'content': '菜名：$query'},
-      ],
+      cloud: cloudOp,
+      local: localOp,
+      withoutCloud: () async => throw AiException('请先配置 API Key 或下载本地模型'),
     );
-    return parseFoodProfile(content, fallbackName: query);
   }
 
   /// Parses the serving-profile estimate response. Kept static for tests.
@@ -725,7 +834,8 @@ class AiService {
   ///
   /// [draft] is the current pending list; follow-up messages can add, change
   /// or remove entries, and the model returns the complete updated list.
-  /// Without an API key a fixed demo result is returned like [analyzeImage].
+  /// Without a cloud config or local model a fixed demo result is returned
+  /// like [analyzeImage].
   Future<AiDescribeResult> describeMeal({
     required String message,
     required List<AiFoodItem> draft,
@@ -745,17 +855,16 @@ class AiService {
           'grams': item.grams,
         },
     ]);
-    if (!config.hasKey) {
-      final localTier = await _localTierFor(config);
-      if (localTier == null) {
-        await Future<void>.delayed(const Duration(milliseconds: 650));
-        return mockDescribe();
-      }
-      if (localTier == LocalModelTier.lite) {
+
+    Future<AiDescribeResult> localOp(
+      LocalModelTier tier, {
+      required bool fallback,
+    }) async {
+      if (tier == LocalModelTier.lite) {
         final issue = liteDescribeIssue(text, draft);
         if (issue != null) throw AiException(issue);
         final content = await _localComplete(
-          tier: localTier,
+          tier: tier,
           messages: [
             const LocalPromptMessage.system(_liteDescribePrompt),
             LocalPromptMessage.user('最新一句话：$text'),
@@ -773,10 +882,11 @@ class AiService {
           reply: parsed.reply,
           note: parsed.note,
           local: true,
+          fallbackFromCloud: fallback,
         );
       }
       final content = await _localComplete(
-        tier: localTier,
+        tier: tier,
         messages: [
           const LocalPromptMessage.system(_describePrompt),
           LocalPromptMessage.user('当前待记录清单：$draftJson\n最新一句话：$text'),
@@ -791,20 +901,34 @@ class AiService {
         reply: parsed.reply,
         note: parsed.note,
         local: true,
+        fallbackFromCloud: fallback,
       );
     }
-    final content = await chatCompletion(
+
+    Future<AiDescribeResult> cloudOp() async {
+      final content = await chatCompletion(
+        config: config,
+        maxTokens: 1200,
+        temperature: 0.1,
+        jsonMode: true,
+        timeout: const Duration(seconds: 45),
+        messages: <Map<String, dynamic>>[
+          {'role': 'system', 'content': _describePrompt},
+          {'role': 'user', 'content': '当前待记录清单：$draftJson\n最新一句话：$text'},
+        ],
+      );
+      return parseDescribeResult(content);
+    }
+
+    return _runRecognition(
       config: config,
-      maxTokens: 1200,
-      temperature: 0.1,
-      jsonMode: true,
-      timeout: const Duration(seconds: 45),
-      messages: <Map<String, dynamic>>[
-        {'role': 'system', 'content': _describePrompt},
-        {'role': 'user', 'content': '当前待记录清单：$draftJson\n最新一句话：$text'},
-      ],
+      cloud: cloudOp,
+      local: localOp,
+      withoutCloud: () async {
+        await Future<void>.delayed(const Duration(milliseconds: 650));
+        return mockDescribe();
+      },
     );
-    return parseDescribeResult(content);
   }
 
   /// Parses the JSON returned by [describeMeal]. Kept static for unit tests.
@@ -1074,13 +1198,24 @@ class AiService {
     return '请求失败：${e.message ?? e.type.name}';
   }
 
+  Future<String> _imageDataUrl(File file) async {
+    try {
+      final bytes = await file.readAsBytes();
+      return 'data:image/jpeg;base64,${base64Encode(bytes)}';
+    } on FileSystemException catch (error) {
+      throw AiException('读取图片失败：${error.message}');
+    }
+  }
+
   String _extractContent(dynamic data) {
     if (data is! Map) throw AiException('返回格式不是 JSON 对象');
     final choices = data['choices'];
     if (choices is! List || choices.isEmpty) {
       throw AiException('模型没有返回结果');
     }
-    final message = choices.first['message'];
+    final first = choices.first;
+    if (first is! Map) throw AiException('模型返回格式不正确');
+    final message = first['message'];
     final content = message is Map ? message['content'] : null;
     if (content is String) return content;
     if (content is List) {

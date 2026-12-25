@@ -14,6 +14,27 @@ library;
 
 enum LocalModelTier { standard, lite }
 
+/// Preferred endpoint for downloading model files. The other endpoint is
+/// always kept as an automatic fallback.
+enum LocalModelDownloadSource { domestic, huggingFace }
+
+extension LocalModelDownloadSourceInfo on LocalModelDownloadSource {
+  String get label => switch (this) {
+    LocalModelDownloadSource.domestic => '国内镜像',
+    LocalModelDownloadSource.huggingFace => 'Hugging Face',
+  };
+
+  String get host => switch (this) {
+    LocalModelDownloadSource.domestic => 'hf-mirror.com',
+    LocalModelDownloadSource.huggingFace => 'huggingface.co',
+  };
+
+  String get fallbackHost => switch (this) {
+    LocalModelDownloadSource.domestic => 'huggingface.co',
+    LocalModelDownloadSource.huggingFace => 'hf-mirror.com',
+  };
+}
+
 extension LocalModelTierInfo on LocalModelTier {
   String get label => switch (this) {
     LocalModelTier.standard => '2B 主力档',
@@ -79,6 +100,29 @@ class LocalModelFileSpec {
   final String mirrorUrl;
   final int sizeBytes;
   final String sha256;
+
+  /// Download URLs ordered by the selected [source]; the other endpoint is
+  /// appended as an automatic fallback.
+  List<Uri> downloadUris(LocalModelDownloadSource source) {
+    final primary = source == LocalModelDownloadSource.domestic
+        ? mirrorUrl
+        : url;
+    final fallback = source == LocalModelDownloadSource.domestic
+        ? url
+        : mirrorUrl;
+    return [Uri.parse(primary), Uri.parse(fallback)];
+  }
+
+  /// Every known URL for this file, primary sources first, without duplicates.
+  List<Uri> get allDownloadUris {
+    final result = <Uri>[];
+    for (final source in LocalModelDownloadSource.values) {
+      for (final uri in downloadUris(source)) {
+        if (!result.contains(uri)) result.add(uri);
+      }
+    }
+    return result;
+  }
 }
 
 class LocalModelSpec {
@@ -187,6 +231,7 @@ class LocalModelState {
     this.loadedTier,
     this.downloadError,
     this.loadError,
+    this.downloadSource = LocalModelDownloadSource.domestic,
   });
 
   static const _sentinel = Object();
@@ -204,6 +249,9 @@ class LocalModelState {
   final LocalModelTier? loadedTier;
   final String? downloadError;
   final String? loadError;
+
+  /// Preferred download endpoint; defaults to the domestic mirror.
+  final LocalModelDownloadSource downloadSource;
 
   bool get isDownloading => downloadingTier != null;
 
@@ -239,6 +287,7 @@ class LocalModelState {
     Object? loadedTier = _sentinel,
     Object? downloadError = _sentinel,
     Object? loadError = _sentinel,
+    LocalModelDownloadSource? downloadSource,
   }) {
     return LocalModelState(
       initialized: initialized ?? this.initialized,
@@ -267,6 +316,7 @@ class LocalModelState {
       loadError: identical(loadError, _sentinel)
           ? this.loadError
           : loadError as String?,
+      downloadSource: downloadSource ?? this.downloadSource,
     );
   }
 }

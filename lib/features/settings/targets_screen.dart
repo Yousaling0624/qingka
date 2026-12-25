@@ -217,10 +217,24 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
     }
   }
 
+  String _aiUnavailableHint(AiConfig? config) {
+    if (config != null && !config.enabled) {
+      return 'AI 功能已关闭，当前用本地公式生成计划；在「我的 → AI 功能」重新启用并配置云端 API 后可让 AI 自动计划。';
+    }
+    if (config?.engine == AiEngine.local) {
+      return '当前识别方式为本地模型，AI 自动计划仅在云端 API 模式可用；在「我的 → AI 功能」切回云端 API 后可让 AI 自动计划。';
+    }
+    if (config?.hasKey == true) {
+      return '云端 API 配置不完整，当前用本地公式生成计划；在「我的 → AI 功能」完善 Base URL 和模型后可让 AI 自动计划。';
+    }
+    return '未配置 AI，当前用本地公式生成计划；在「我的 → AI 功能」填写 Key 后可让 AI 自动计划。';
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final aiReady = ref.watch(aiConfigProvider).value?.isChatReady ?? false;
+    final config = ref.watch(aiConfigProvider).value;
+    final aiReady = config?.isChatReady ?? false;
     return AppDetailScaffold(
       title: '每日目标',
       onBack: () => context.pop(),
@@ -368,7 +382,7 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
         if (!aiReady && !_calculating) ...[
           SizedBox(height: t.space.xs),
           Text(
-            '未配置 AI，当前用本地公式生成计划；在「我的 → AI 功能」填写 Key 后可让 AI 自动计划。',
+            _aiUnavailableHint(config),
             style: t.text.caption.copyWith(color: t.textSecondary),
           ),
         ],

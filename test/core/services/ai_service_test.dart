@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qingka/core/db/app_database.dart';
@@ -12,6 +15,49 @@ import 'package:qingka/core/services/local_model_runtime.dart';
 import 'package:qingka/core/services/local_model_service.dart';
 
 import '../../support/local_model_fakes.dart';
+
+class _FakeHttpAdapter implements HttpClientAdapter {
+  _FakeHttpAdapter(this.onRequest);
+
+  final Future<ResponseBody> Function(RequestOptions options) onRequest;
+  final List<RequestOptions> requests = [];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) {
+    requests.add(options);
+    return onRequest(options);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+Dio _fakeDio(_FakeHttpAdapter adapter) => Dio()..httpClientAdapter = adapter;
+
+ResponseBody _jsonBody(Map<String, dynamic> body, int status) =>
+    ResponseBody.fromString(
+      jsonEncode(body),
+      status,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+
+ResponseBody _chatBody(String content) => _jsonBody({
+  'choices': [
+    {
+      'message': {'content': content},
+    },
+  ],
+}, 200);
+
+ResponseBody _errorBody(int status, String message) => _jsonBody({
+  'error': {'message': message},
+}, status);
 
 void main() {
   group('normalizeAiBaseUrl', () {
@@ -504,6 +550,12 @@ void main() {
       apiKey: '',
       enabled: true,
     );
+    const cloud = AiConfig(
+      baseUrl: 'https://example.com/v1',
+      model: 'test-model',
+      apiKey: 'sk-test',
+      enabled: true,
+    );
 
     late AppDatabase db;
     late Directory tempDir;
@@ -525,6 +577,7 @@ void main() {
     setup({
       LocalModelTier tier = LocalModelTier.standard,
       String? Function(LocalModelTier, List<LocalPromptMessage>)? response,
+      Dio? dio,
     }) async {
       final runtime = FakeLocalRuntime();
       if (response != null) {
@@ -536,7 +589,11 @@ void main() {
       await db.setSetting(SettingsKeys.localModelTier, tier.name);
       await local.initialize();
       // Selecting a tier is persisted above; initialize already read it.
-      return (ai: AiService(localModel: local), local: local, runtime: runtime);
+      return (
+        ai: AiService(localModel: local, dio: dio),
+        local: local,
+        runtime: runtime,
+      );
     }
 
     test(
@@ -551,11 +608,21 @@ void main() {
           await built.ai.canRecognize(noKey.copyWith(enabled: false)),
           isFalse,
         );
+        // A misconfigured cloud config still counts when local fallback is
+        // ready, because cloud failures fall back to the local model.
         expect(
           await built.ai.canRecognize(
             noKey.copyWith(apiKey: 'sk-test', baseUrl: ''),
           ),
+          isTrue,
+        );
+        expect(
+          await noLocal.canRecognize(noKey.copyWith(engine: AiEngine.local)),
           isFalse,
+        );
+        expect(
+          await built.ai.canRecognize(noKey.copyWith(engine: AiEngine.local)),
+          isTrue,
         );
         expect(built.runtime.prompts, isEmpty);
         built.local.dispose();
@@ -579,6 +646,7 @@ void main() {
       );
 
       expect(result.local, isTrue);
+      expect(result.fallbackFromCloud, isTrue);
       expect(result.mock, isFalse);
       expect(result.items, hasLength(1));
       expect(result.items.single.name, '米饭');
@@ -802,6 +870,270 @@ void main() {
           ),
         ),
       );
+    });
+
+    test('cloud failure automatically falls back to the local model', () async {
+      final adapter = _FakeHttpAdapter(
+        (_) async => _errorBody(500, 'server exploded'),
+      );
+      final built = await setup(
+        dio: _fakeDio(adapter),
+        response: (tier, messages) => '{"items":[{"name":"米饭","quantity":1,"unit":"碗","grams":150,"calories":174,"protein_g":3.9,"fat_g":0.45,"carbs_g":38.85,"sodium_mg":3,"category":"主食"}],"reply":"已记下 1 碗米饭。"}',
+      );
+
+      final result = await built.ai.describeMeal(
+        message: '一碗米饭',
+        draft: const [],
+        config: cloud,
+      );
+
+      expect(result.local, isTrue);
+      expect(result.fallbackFromCloud, isTrue);
+      expect(result.mock, isFalse);
+      expect(result.items.single.name, '米饭');
+      expect(adapter.requests, hasLength(1));
+      expect(
+        adapter.requests.single.path,
+        'https://example.com/v1/chat/completions',
+      );
+      expect(built.runtime.loadedTier, LocalModelTier.standard);
+      built.local.dispose();
+    });
+
+    test(
+      'cloud success keeps the cloud result without running local',
+      () async {
+        final adapter = _FakeHttpAdapter(
+          (_) async => _chatBody(
+            '{"items":[{"name":"燕麦粥","quantity":1,"unit":"碗","grams":250,"calories":160,"protein_g":6,"fat_g":3,"carbs_g":28,"sodium_mg":40,"category":"主食"}],"reply":"已记下 1 碗燕麦粥。"}',
+          ),
+        );
+        final built = await setup(
+          dio: _fakeDio(adapter),
+          response: (tier, messages) =>
+              throw StateError('local should not run'),
+        );
+
+        final result = await built.ai.describeMeal(
+          message: '一碗燕麦粥',
+          draft: const [],
+          config: cloud,
+        );
+
+        expect(result.local, isFalse);
+        expect(result.fallbackFromCloud, isFalse);
+        expect(result.items.single.name, '燕麦粥');
+        expect(adapter.requests, hasLength(1));
+        expect(built.runtime.prompts, isEmpty);
+        built.local.dispose();
+      },
+    );
+
+    test('malformed cloud response falls back to local parsing', () async {
+      final adapter = _FakeHttpAdapter((_) async => _chatBody('这不是 JSON'));
+      final built = await setup(
+        dio: _fakeDio(adapter),
+        response: (tier, messages) => '{"items":[{"name":"苹果","quantity":1,"unit":"个","grams":200,"calories":104,"protein_g":0.5,"fat_g":0.3,"carbs_g":27,"sodium_mg":2,"category":"水果"}],"reply":"已记下 1 个苹果。"}',
+      );
+
+      final result = await built.ai.describeMeal(
+        message: '一个苹果',
+        draft: const [],
+        config: cloud,
+      );
+
+      expect(result.local, isTrue);
+      expect(result.fallbackFromCloud, isTrue);
+      expect(result.items.single.name, '苹果');
+      expect(adapter.requests, hasLength(1));
+      expect(built.runtime.prompts, hasLength(1));
+      built.local.dispose();
+    });
+
+    test('malformed cloud envelope also falls back to local parsing', () async {
+      final adapter = _FakeHttpAdapter(
+        (_) async => _jsonBody({
+          'choices': [null],
+        }, 200),
+      );
+      final built = await setup(
+        dio: _fakeDio(adapter),
+        response: (tier, messages) => '{"items":[{"name":"苹果","quantity":1,"unit":"个","grams":200,"calories":104,"protein_g":0.5,"fat_g":0.3,"carbs_g":27,"sodium_mg":2,"category":"水果"}],"reply":"已记下 1 个苹果。"}',
+      );
+
+      final result = await built.ai.describeMeal(
+        message: '一个苹果',
+        draft: const [],
+        config: cloud,
+      );
+
+      expect(result.local, isTrue);
+      expect(result.fallbackFromCloud, isTrue);
+      expect(result.items.single.name, '苹果');
+      expect(adapter.requests, hasLength(1));
+      expect(built.runtime.prompts, hasLength(1));
+      built.local.dispose();
+    });
+
+    test('cloud fallback applies to photo, label and dish estimates', () async {
+      final adapter = _FakeHttpAdapter(
+        (_) async => _errorBody(503, 'upstream unavailable'),
+      );
+      final built = await setup(
+        dio: _fakeDio(adapter),
+        response: (tier, messages) {
+          final system = messages.first.text;
+          if (system.contains('营养成分表')) {
+            return '{"name":"苏打饼干","category":"零食","serving_grams":30,"serving_label":"1小包","units":[{"label":"包","grams":30}],"energy_kj":2000,"protein_g":8,"fat_g":20,"carbs_g":60,"sodium_mg":400,"confidence":0.8}';
+          }
+          if (system.contains('份量估算助手')) {
+            return '{"name":"小笼汤包","category":"主食","grams":25,"portion_label":"1个","units":[{"label":"个","grams":25}],"calories":55,"protein_g":3,"fat_g":2.5,"carbs_g":5,"sodium_mg":120,"confidence":0.7}';
+          }
+          if (messages.last.imagePath != null) {
+            return '{"dishes":[{"name":"宫保鸡丁","category":"菜品","grams":220,"calories":440,"protein_g":33,"fat_g":26.4,"carbs_g":17.6,"sodium_mg":1540,"confidence":0.72}],"note":"ok","image_quality":"good"}';
+          }
+          return '{"name":"番茄炒蛋","category":"菜品","grams":200,"calories":270,"protein_g":12.4,"fat_g":19.6,"carbs_g":11.2,"sodium_mg":680,"confidence":0.7}';
+        },
+      );
+
+      final image = await built.ai.analyzeImage(path: imagePath, config: cloud);
+      expect(image.local, isTrue);
+      expect(image.fallbackFromCloud, isTrue);
+      expect(image.items.single.name, '宫保鸡丁');
+
+      final label = await built.ai.analyzeNutritionLabel(
+        path: imagePath,
+        config: cloud,
+      );
+      expect(label.local, isTrue);
+      expect(label.fallbackFromCloud, isTrue);
+      expect(label.name, '苏打饼干');
+
+      final dish = await built.ai.estimateDish(
+        name: '番茄炒蛋',
+        grams: 200,
+        config: cloud,
+      );
+      expect(dish.local, isTrue);
+      expect(dish.fallbackFromCloud, isTrue);
+      expect(dish.assumptions, contains('本地模型估算'));
+
+      final profile = await built.ai.estimateDishProfile(
+        name: '小笼汤包',
+        config: cloud,
+      );
+      expect(profile.local, isTrue);
+      expect(profile.fallbackFromCloud, isTrue);
+      expect(profile.assumptions, contains('本地模型估算'));
+      expect(profile.grams, 25);
+
+      expect(adapter.requests, hasLength(4));
+      expect(built.runtime.prompts, hasLength(4));
+      built.local.dispose();
+    });
+
+    test('local engine skips cloud even with a valid API key', () async {
+      final adapter = _FakeHttpAdapter(
+        (_) async => throw StateError('cloud must not be called'),
+      );
+      final built = await setup(
+        dio: _fakeDio(adapter),
+        response: (tier, messages) => '{"items":[{"name":"米饭","quantity":1,"unit":"碗","grams":150,"calories":174,"protein_g":3.9,"fat_g":0.45,"carbs_g":38.85,"sodium_mg":3,"category":"主食"}],"reply":"已记下 1 碗米饭。"}',
+      );
+      final config = cloud.copyWith(engine: AiEngine.local);
+
+      expect(config.isChatReady, isFalse);
+      final result = await built.ai.describeMeal(
+        message: '一碗米饭',
+        draft: const [],
+        config: config,
+      );
+
+      expect(result.local, isTrue);
+      expect(result.fallbackFromCloud, isFalse);
+      expect(result.items.single.name, '米饭');
+      expect(adapter.requests, isEmpty);
+      expect(built.runtime.prompts, hasLength(1));
+      built.local.dispose();
+    });
+
+    test('local engine without a model reports not ready', () async {
+      final adapter = _FakeHttpAdapter(
+        (_) async => _chatBody('{"items":[],"reply":"不应调用"}'),
+      );
+      final local = makeLocalModelService(db);
+      final ai = AiService(localModel: local, dio: _fakeDio(adapter));
+      final config = cloud.copyWith(engine: AiEngine.local);
+
+      expect(await ai.canRecognize(config), isFalse);
+      await expectLater(
+        ai.describeMeal(message: '一碗米饭', draft: const [], config: config),
+        throwsA(
+          isA<AiException>().having(
+            (e) => e.message,
+            'message',
+            contains('本地模型尚未就绪'),
+          ),
+        ),
+      );
+      expect(adapter.requests, isEmpty);
+      local.dispose();
+    });
+
+    test('cloud failure with lite vision reports both limitations', () async {
+      final adapter = _FakeHttpAdapter(
+        (_) async => _errorBody(500, 'server exploded'),
+      );
+      final built = await setup(
+        tier: LocalModelTier.lite,
+        dio: _fakeDio(adapter),
+      );
+
+      await expectLater(
+        built.ai.analyzeImage(path: imagePath, config: cloud),
+        throwsA(
+          isA<AiException>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('云端请求失败'),
+              contains('本地模型回退也失败'),
+              contains(liteVisionUnsupportedMessage),
+            ),
+          ),
+        ),
+      );
+      expect(adapter.requests, hasLength(1));
+      expect(built.runtime.prompts, isEmpty);
+      built.local.dispose();
+    });
+
+    test('cloud and local failures combine both error messages', () async {
+      final adapter = _FakeHttpAdapter(
+        (_) async => _errorBody(500, 'server exploded'),
+      );
+      final built = await setup(
+        dio: _fakeDio(adapter),
+        response: (tier, messages) => throw FakeRuntimeFailure('local blew up'),
+      );
+
+      await expectLater(
+        built.ai.describeMeal(message: '一碗米饭', draft: const [], config: cloud),
+        throwsA(
+          isA<AiException>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('云端请求失败'),
+              contains('本地模型回退也失败'),
+              contains('local blew up'),
+            ),
+          ),
+        ),
+      );
+      expect(adapter.requests, hasLength(1));
+      expect(built.runtime.prompts, hasLength(1));
+      built.local.dispose();
     });
   });
 

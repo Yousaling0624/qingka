@@ -245,6 +245,36 @@ void main() {
     await tester.pump();
   });
 
+  testWidgets('local engine target hint points back to cloud API', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await seed();
+    final container = await makeContainer(
+      config: _readyConfig.copyWith(engine: AiEngine.local),
+    );
+    await openTargets(tester, container);
+
+    await tester.scrollUntilVisible(
+      find.textContaining('当前识别方式为本地模型'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        '当前识别方式为本地模型，AI 自动计划仅在云端 API 模式可用；在「我的 → AI 功能」切回云端 API 后可让 AI 自动计划。',
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+
   testWidgets('targets screen fits 360x640 dark at 1.5x', (tester) async {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1;

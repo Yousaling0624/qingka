@@ -54,6 +54,7 @@ class DescribeLogService {
       note: result.note,
       mock: result.mock,
       local: result.local,
+      fallbackFromCloud: result.fallbackFromCloud,
     );
   }
 

@@ -1,19 +1,43 @@
 part of '../photo_flow_screen.dart';
 
 extension on _PhotoFlowScreenState {
-  /// True when photo recognition will run on the downloaded local model.
+  /// True when photo recognition will initially run on the local model: either
+  /// the user selected local mode, or cloud mode cannot reach a cloud config
+  /// and a local model is ready.
   bool get _useLocalVision {
     final config = ref.watch(aiConfigProvider).value;
     final local = ref.watch(localModelProvider);
-    return (config == null || !config.hasKey) && local.isReady;
+    if (config != null && !config.enabled) return false;
+    if (!local.isReady) return false;
+    if (config == null) return true;
+    if (config.engine == AiEngine.local) return true;
+    return !config.isChatReady;
+  }
+
+  /// True when cloud mode may fall back to a vision-capable local model after
+  /// a cloud failure. Used to keep the loading hint honest while cloud runs.
+  bool get _mayFallbackLocal {
+    final config = ref.watch(aiConfigProvider).value;
+    final local = ref.watch(localModelProvider);
+    if (config == null || !config.enabled) return false;
+    if (config.engine != AiEngine.cloud || !config.isChatReady) return false;
+    return local.isReady && local.selectedTier.supportsVision;
   }
 
   bool get _liteSelected {
+    final local = ref.watch(localModelProvider);
+    if (!local.isReady || local.selectedTier != LocalModelTier.lite) {
+      return false;
+    }
+    return _useLocalVision;
+  }
+
+  /// True when local mode is selected but no downloaded tier is ready.
+  bool get _localSelectedNotReady {
     final config = ref.watch(aiConfigProvider).value;
     final local = ref.watch(localModelProvider);
-    return (config == null || !config.hasKey) &&
-        local.isReady &&
-        local.selectedTier == LocalModelTier.lite;
+    if (config == null || !config.enabled) return false;
+    return config.engine == AiEngine.local && !local.isReady;
   }
 
   List<Widget> _buildBody() {
@@ -26,6 +50,7 @@ extension on _PhotoFlowScreenState {
   List<Widget> _buildLoading() {
     final t = context.tokens;
     final local = _useLocalVision;
+    final mayFallback = _mayFallbackLocal;
     return [
       SizedBox(height: t.space.xxl),
       BentoCard(
@@ -46,6 +71,8 @@ extension on _PhotoFlowScreenState {
             Text(
               local
                   ? '首次识别需要载入模型，可能要 10–30 秒；全程离线，不会上传照片。'
+                  : mayFallback
+                  ? '通常需要 3–8 秒；若云端请求失败，会自动切换到本地模型，可能需要更久，请保持网络畅通。'
                   : '通常需要 3–8 秒，请保持网络畅通。',
               textAlign: TextAlign.center,
               style: t.text.caption,
@@ -115,6 +142,15 @@ extension on _PhotoFlowScreenState {
     final t = context.tokens;
     final local = _useLocalVision;
     final lite = _liteSelected;
+    final localSelectedNotReady = _localSelectedNotReady;
+    final config = ref.watch(aiConfigProvider).value;
+    final aiDisabled = config != null && !config.enabled;
+    final configReady = config?.isChatReady ?? false;
+    final localState = ref.watch(localModelProvider);
+    final liteLocal =
+        localState.isReady && localState.selectedTier == LocalModelTier.lite;
+    final visionFallback =
+        localState.isReady && localState.selectedTier.supportsVision;
     return [
       BentoCard(
         padding: EdgeInsets.fromLTRB(
@@ -194,11 +230,25 @@ extension on _PhotoFlowScreenState {
             SizedBox(width: t.space.sm),
             Expanded(
               child: Text(
-                lite
-                    ? '当前使用 0.8B 极速档，只支持文字单品记录，不支持拍照识别；请到「我的 → AI 功能 → 本地模型」切换到 2B 主力档，或配置 API Key。'
+                aiDisabled
+                    ? 'AI 功能已在「我的 → AI 功能」关闭；拍照识别暂不可用，可先手动添加，或到设置中重新启用 AI 功能。'
+                    : lite
+                    ? (config?.engine == AiEngine.local
+                          ? '当前使用 0.8B 极速档，只支持文字单品记录，不支持拍照识别；请到「我的 → AI 功能 → 本地模型」切换到 2B 主力档，或到「AI 功能」切换为云端 API。'
+                          : '本地已下载 0.8B 极速档，仅支持文字单品记录，不支持拍照识别；请在「我的 → AI 功能」完善云端配置，或到「本地模型」切换到 2B 主力档。')
+                    : localSelectedNotReady
+                    ? (!localState.supported
+                          ? '已选择本地模型，但当前设备不支持本地模型推理；请到「我的 → AI 功能」切回云端 API。'
+                          : '已选择本地模型，但模型尚未下载或未就绪；请到「我的 → AI 功能 → 本地模型」下载 2B 主力档，或到「AI 功能」切回云端 API。')
                     : local
                     ? '当前使用本地模型离线识别，照片不会上传；首次识别需要几秒载入模型。'
-                    : '没有配置 API Key 时，识别会返回固定的演示结果。到「我的 → AI 功能」配置 API Key，或下载本地模型后即可离线识别真实照片。',
+                    : configReady
+                    ? visionFallback
+                          ? '当前使用云端 API 识别；请求失败时会自动切换到已下载的 2B 主力档。'
+                          : liteLocal
+                          ? '当前使用云端 API 识别；本地 0.8B 极速档不支持拍照，云端请求失败时无法回退。'
+                          : '当前使用云端 API 识别。'
+                    : '没有配置 API Key 时，识别会返回固定的演示结果。到「我的 → AI 功能」配置 API Key 或切换为本地模型后即可识别真实照片。',
                 style: t.text.body.copyWith(color: t.textSecondary),
               ),
             ),
@@ -272,7 +322,9 @@ extension on _PhotoFlowScreenState {
               SizedBox(width: t.space.sm),
               Expanded(
                 child: Text(
-                  '本地模型离线识别：照片没有上传，营养为估算值，保存前可以调整。',
+                  result.fallbackFromCloud
+                      ? '云端 API 不可用或未配置，已自动切换到本地模型离线识别；营养为估算值，保存前可以调整。'
+                      : '本地模型离线识别：照片没有上传，营养为估算值，保存前可以调整。',
                   style: t.text.caption.copyWith(
                     color: t.accentStrong,
                     height: 1.45,

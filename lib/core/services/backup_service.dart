@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../db/app_database.dart';
+import '../models/models.dart';
 import 'backup_codec.dart';
 import 'milestone_service.dart';
 import 'weight_plan_service.dart';
@@ -19,7 +20,9 @@ class BackupService {
   /// Settings whose value only makes sense on this device and must survive
   /// backup replacement without being exported.
   static bool _isDeviceLocalSetting(String key) =>
-      key.startsWith('webdav.') || key.startsWith('ai.local.');
+      key.startsWith('webdav.') ||
+      key.startsWith('ai.local.') ||
+      key == SettingsKeys.aiEngine;
 
   /// Reads every table into a typed payload. Settings are returned unfiltered
   /// so sync can split device-local keys out before uploading.
