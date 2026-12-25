@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/models/local_model.dart';
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
 import '../../core/services/ai_service.dart';
@@ -33,9 +34,12 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
   final _apiKey = TextEditingController();
   bool _loaded = false;
   bool _enabled = true;
+  AiEngine _engine = AiEngine.cloud;
   AiPreset _preset = AiPreset.custom;
   bool _saving = false;
+  bool _switchingEngine = false;
   bool _testing = false;
+  int _testEpoch = 0;
   _TestStatus _testStatus = _TestStatus.idle;
   String _testError = '';
 
@@ -53,6 +57,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     _model.text = config.model;
     _apiKey.text = config.apiKey;
     _enabled = config.enabled;
+    _engine = config.engine;
     _preset = aiPresetForBaseUrl(config.baseUrl);
     _loaded = true;
   }
@@ -62,6 +67,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     model: _model.text.trim(),
     apiKey: _apiKey.text.trim(),
     enabled: _enabled,
+    engine: _engine,
   );
 
   String get _statusLabel => switch (_testStatus) {
@@ -77,18 +83,21 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     _ => t.textSecondary,
   };
 
+  void _resetTestState() {
+    _testEpoch++;
+    _testing = false;
+    _testStatus = _TestStatus.idle;
+    _testError = '';
+  }
+
   void _markConfigChanged() {
-    setState(() {
-      _testStatus = _TestStatus.idle;
-      _testError = '';
-    });
+    setState(_resetTestState);
   }
 
   void _handleBaseUrlChanged(String value) {
     setState(() {
       _preset = aiPresetForBaseUrl(value);
-      _testStatus = _TestStatus.idle;
-      _testError = '';
+      _resetTestState();
     });
   }
 
@@ -101,7 +110,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
   }
 
   Future<void> _test() async {
-    if (_testing) return;
+    if (_testing || _engine != AiEngine.cloud) return;
     final baseUrl = normalizeAiBaseUrl(_baseUrl.text);
     final model = _model.text.trim();
     if (baseUrl.isEmpty || model.isEmpty) {
@@ -117,6 +126,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
       return;
     }
 
+    final epoch = _testEpoch;
     setState(() {
       _testing = true;
       _testStatus = _TestStatus.testing;
@@ -126,25 +136,53 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
       await ref
           .read(aiServiceProvider)
           .testConnection(_currentConfig().copyWith(baseUrl: baseUrl));
-      if (!mounted) return;
+      if (!mounted || epoch != _testEpoch) return;
       setState(() => _testStatus = _TestStatus.success);
       showAppSnack(context, '连接成功，配置可用');
     } on AiException catch (e) {
-      if (!mounted) return;
+      if (!mounted || epoch != _testEpoch) return;
       setState(() {
         _testStatus = _TestStatus.failure;
         _testError = e.message;
       });
       showAppSnack(context, e.message, error: true);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || epoch != _testEpoch) return;
       setState(() {
         _testStatus = _TestStatus.failure;
         _testError = '$e';
       });
       showAppSnack(context, '连接失败：$e', error: true);
     } finally {
-      if (mounted) setState(() => _testing = false);
+      if (mounted && epoch == _testEpoch) {
+        setState(() => _testing = false);
+      }
+    }
+  }
+
+  Future<void> _setEngine(AiEngine engine) async {
+    if (_engine == engine || _saving || _switchingEngine) return;
+    final previous = _engine;
+    setState(() {
+      _engine = engine;
+      _switchingEngine = true;
+      _resetTestState();
+    });
+    try {
+      await ref
+          .read(aiServiceProvider)
+          .saveEngine(engine, ref.read(databaseProvider));
+      ref.invalidate(aiConfigProvider);
+      ref.invalidate(settingsProvider);
+      ref.invalidate(dailyCopyProvider);
+      ref.invalidate(recommendationsProvider);
+      if (!mounted) return;
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _engine = previous);
+      showAppSnack(context, '切换识别方式失败：$e', error: true);
+    } finally {
+      if (mounted) setState(() => _switchingEngine = false);
     }
   }
 
@@ -152,7 +190,9 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     if (_saving) return;
     final baseUrl = normalizeAiBaseUrl(_baseUrl.text);
     final config = _currentConfig().copyWith(baseUrl: baseUrl);
-    if (config.enabled && (baseUrl.isEmpty || config.model.isEmpty)) {
+    if (_engine == AiEngine.cloud &&
+        config.enabled &&
+        (baseUrl.isEmpty || config.model.isEmpty)) {
       showAppSnack(context, '请填写 Base URL 和模型名', error: true);
       return;
     }
@@ -194,8 +234,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
       if (preset != AiPreset.custom) {
         _baseUrl.text = preset.baseUrl!;
       }
-      _testStatus = _TestStatus.idle;
-      _testError = '';
+      _resetTestState();
     });
   }
 
@@ -227,6 +266,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final configAsync = ref.watch(aiConfigProvider);
+    final local = ref.watch(localModelProvider);
     if (configAsync.hasValue) {
       _load(configAsync.value!);
     }
@@ -282,40 +322,42 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
       bottomBar: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (_testStatus == _TestStatus.failure) ...[
-            InlineNotice(
-              message: _testError,
-              icon: Icons.error_outline_rounded,
-              color: t.warningStrong,
+          if (_engine == AiEngine.cloud) ...[
+            if (_testStatus == _TestStatus.failure) ...[
+              InlineNotice(
+                message: _testError,
+                icon: Icons.error_outline_rounded,
+                color: t.warningStrong,
+              ),
+              SizedBox(height: t.space.sm),
+            ],
+            Row(
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: PillButton(
+                    label: '测试连接',
+                    style: PillButtonStyle.secondary,
+                    height: AppMetrics.primaryButtonHeight,
+                    loading: _testing,
+                    onPressed: _testing || _saving ? null : _test,
+                  ),
+                ),
+                SizedBox(width: t.space.md),
+                Expanded(
+                  flex: 2,
+                  child: Text(
+                    _statusLabel,
+                    textAlign: TextAlign.right,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.text.caption.copyWith(color: _statusColor(t)),
+                  ),
+                ),
+              ],
             ),
             SizedBox(height: t.space.sm),
           ],
-          Row(
-            children: [
-              Expanded(
-                flex: 3,
-                child: PillButton(
-                  label: '测试连接',
-                  style: PillButtonStyle.secondary,
-                  height: AppMetrics.primaryButtonHeight,
-                  loading: _testing,
-                  onPressed: _testing || _saving ? null : _test,
-                ),
-              ),
-              SizedBox(width: t.space.md),
-              Expanded(
-                flex: 2,
-                child: Text(
-                  _statusLabel,
-                  textAlign: TextAlign.right,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.text.caption.copyWith(color: _statusColor(t)),
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: t.space.sm),
           PillButton(
             label: '保存',
             style: PillButtonStyle.primary,
@@ -339,12 +381,29 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
                 color: t.featureAi,
                 onChanged: (value) => setState(() {
                   _enabled = value;
-                  _testStatus = _TestStatus.idle;
-                  _testError = '';
+                  _resetTestState();
                 }),
               ),
             ),
           ],
+        ),
+        SizedBox(height: t.space.lg),
+        const AppSectionTitle(
+          title: '识别方式',
+          subtitle: '拍照、一句话记录、菜名估算与营养表 OCR 使用的引擎',
+        ),
+        AppSegmentedControl<AiEngine>(
+          values: AiEngine.values,
+          selected: _engine,
+          labelOf: (engine) => engine.label,
+          onChanged: _setEngine,
+        ),
+        SizedBox(height: t.space.sm),
+        InlineNotice(
+          message: _engineNotice(local),
+          icon: _engine == AiEngine.local
+              ? Icons.offline_bolt_rounded
+              : Icons.cloud_queue_rounded,
         ),
         SizedBox(height: t.space.lg),
         const AppSectionTitle(title: '服务商', subtitle: '兼容 OpenAI 协议的对话模型'),
@@ -396,8 +455,80 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
             icon: Icons.warning_amber_rounded,
           ),
         ],
+        SizedBox(height: t.space.xl),
+        const AppSectionTitle(
+          title: '本地离线识别',
+          subtitle: '本地模型离线识别；0.8B 极速档仅支持文字单品，云端失败时按档位能力回退',
+        ),
+        SettingsGroup(
+          children: [
+            SettingsTile(
+              icon: Icons.offline_bolt_rounded,
+              iconColor: t.featureAi,
+              title: '本地模型',
+              subtitle: _localSubtitle(local),
+              onTap: () => context.push('/settings/ai/local'),
+            ),
+          ],
+        ),
       ],
     );
+  }
+
+  String _engineNotice(LocalModelState local) {
+    if (!_enabled) {
+      return 'AI 功能已关闭，当前不会使用云端 API 或本地模型；开启「启用 AI 功能」后生效。';
+    }
+    if (_engine == AiEngine.local) {
+      if (!local.supported) {
+        return '已选择本地模型，但当前设备不支持本地模型推理；请到「本地模型」查看原因或切回云端 API。';
+      }
+      if (!local.isReady) {
+        return '已选择本地模型，但模型尚未就绪；请在下方「本地模型」下载或切换档位。';
+      }
+      final tier = local.selectedTier;
+      return tier.supportsVision
+          ? '当前固定使用 ${tier.label} 离线识别，不会发送云端请求。'
+          : '当前固定使用 ${tier.label} 离线识别，不会发送云端请求；极速档仅支持文字单品，不支持拍照或营养表 OCR。';
+    }
+    if (!local.supported) {
+      return '优先使用云端 API；当前设备不支持本地模型推理，云端不可用时无法回退。';
+    }
+    if (local.isReady) {
+      final tier = local.selectedTier;
+      return tier.supportsVision
+          ? '优先使用云端 API；未配置 Key 或请求失败时自动切换到 ${tier.label}。'
+          : '优先使用云端 API；未配置 Key 或请求失败时自动切换到 ${tier.label}（仅文字单品，拍照与营养表 OCR 不支持回退）。';
+    }
+    return '优先使用云端 API；下载本地模型后，未配置 Key 或请求失败时可自动回退。';
+  }
+
+  String _localSubtitle(LocalModelState local) {
+    if (!local.supported) {
+      return local.unsupportedReason ?? '当前设备不支持本地模型';
+    }
+    if (local.isDownloading) {
+      final tier = local.downloadingTier!;
+      return '正在下载 ${tier.label} ${(local.downloadFraction * 100).floor()}%';
+    }
+    if (local.isReady) {
+      final tier = local.selectedTier;
+      if (_engine == AiEngine.local) {
+        return tier.supportsVision
+            ? '${tier.label} 已就绪 · 当前使用本地模型识别'
+            : '${tier.label} 已就绪 · 当前仅文字离线识别';
+      }
+      return tier.supportsVision
+          ? '${tier.label} 已就绪 · 云端不可用时自动回退'
+          : '${tier.label} 已就绪 · 仅文字可自动回退';
+    }
+    if (local.installedTiers.isNotEmpty) {
+      final tier = local.installedTiers.first;
+      return tier.supportsVision
+          ? '${tier.label} 已下载 · 设为当前后可用于离线识别'
+          : '${tier.label} 已下载 · 设为当前后可用于文字离线识别';
+    }
+    return '下载 2B 主力档或 0.8B 极速档，离线也能识别';
   }
 }
 

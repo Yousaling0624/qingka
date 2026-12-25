@@ -334,10 +334,10 @@ extension on _OnboardingScreenState {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('拍照识别先用演示结果', style: t.text.bodyStrong),
+                      Text('拍照识别可云端或离线', style: t.text.bodyStrong),
                       SizedBox(height: t.space.xxs),
                       Text(
-                        '在「我的 → AI 功能」里填入 Base URL、模型和 API Key 后，可用支持图片输入的视觉模型识别真实照片。识别结果可以逐项修正。',
+                        '在「我的 → AI 功能」填入 Base URL、模型和 API Key 后可用视觉模型识别真实照片；也可以下载 2B 本地模型，不连 API 离线识别。识别结果可以逐项修正。',
                         style: t.text.caption,
                       ),
                     ],

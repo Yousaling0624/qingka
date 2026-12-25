@@ -8,16 +8,85 @@ const _describeExamples = [
   '下午加餐一个苹果，晚饭鸡胸肉沙拉',
 ];
 
+const _liteExamples = ['一碗米饭', '两个鸡蛋', '一个苹果'];
+
 extension on _DescribeLogScreenState {
+  /// Whether the next request will initially run on the 0.8B lite tier.
+  /// After a local result this also reflects the tier that actually served it,
+  /// including a cloud-failure fallback.
+  bool get _useLiteLocal {
+    final config = ref.watch(aiConfigProvider).value;
+    final local = ref.watch(localModelProvider);
+    if (config != null && !config.enabled) return false;
+    if (!local.isReady || local.selectedTier != LocalModelTier.lite) {
+      return false;
+    }
+    if (_local) return true;
+    return config == null ||
+        config.engine == AiEngine.local ||
+        !config.isChatReady;
+  }
+
   List<Widget> _buildBody() {
     final t = context.tokens;
+    final lite = _useLiteLocal;
+    final config = ref.watch(aiConfigProvider).value;
+    final localState = ref.watch(localModelProvider);
+    final aiDisabled = config != null && !config.enabled;
+    final localNotReady =
+        !aiDisabled && config?.engine == AiEngine.local && !localState.isReady;
     return [
+      if (aiDisabled) ...[
+        InlineNotice(
+          message: 'AI 功能已在「我的 → AI 功能」关闭；一句话记录暂不可用，可先手动添加，或到设置中重新启用 AI 功能。',
+          action: TextButton(
+            onPressed: () => context.push('/settings/ai'),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 32),
+              padding: EdgeInsets.symmetric(horizontal: t.space.xs),
+            ),
+            child: const Text('去设置'),
+          ),
+        ),
+        SizedBox(height: t.space.md),
+      ],
+      if (localNotReady) ...[
+        InlineNotice(
+          message: !localState.supported
+              ? '已选择本地模型，但当前设备不支持本地模型推理；请切换到云端 API。'
+              : '已选择本地模型，但模型尚未就绪；请下载本地模型，或切换到云端 API。',
+          icon: Icons.warning_amber_rounded,
+          color: t.warningStrong,
+          action: TextButton(
+            onPressed: () => context.push('/settings/ai'),
+            style: TextButton.styleFrom(
+              foregroundColor: t.warningStrong,
+              minimumSize: const Size(0, 32),
+              padding: EdgeInsets.symmetric(horizontal: t.space.xs),
+            ),
+            child: const Text('去设置'),
+          ),
+        ),
+        SizedBox(height: t.space.md),
+      ],
       if (_mock) ...[
         _MockNotice(onConfigure: () => context.push('/settings/ai')),
         SizedBox(height: t.space.md),
       ],
+      if (_local) ...[
+        _LocalNotice(
+          lite: lite,
+          fallback: _fallback,
+          onConfigure: () => context.push('/settings/ai/local'),
+        ),
+        SizedBox(height: t.space.md),
+      ],
       if (_turns.isEmpty) ...[
-        _IntroCard(examples: _describeExamples, onPick: _fillExample),
+        _IntroCard(
+          examples: lite ? _liteExamples : _describeExamples,
+          lite: lite,
+          onPick: _fillExample,
+        ),
         SizedBox(height: t.space.lg),
       ],
       for (final turn in _turns) ...[
@@ -88,7 +157,9 @@ extension on _DescribeLogScreenState {
           enabled: !_saving,
           loading: _loading,
           canSend: _canSend,
-          hintText: _items.isEmpty ? '比如：中午吃了两碗米饭和番茄炒蛋' : '继续补充或修改，比如：米饭改成半碗',
+          hintText: _items.isEmpty
+              ? (_useLiteLocal ? '输入一个食物，比如：一碗米饭' : '比如：中午吃了两碗米饭和番茄炒蛋')
+              : (_useLiteLocal ? '极速档不支持多轮修改，可点「重来」再记一个' : '继续补充或修改，比如：米饭改成半碗'),
           onChanged: (_) => rebuild(() {}),
           onSend: _send,
         ),
@@ -137,11 +208,69 @@ class _MockNotice extends StatelessWidget {
   }
 }
 
+class _LocalNotice extends StatelessWidget {
+  const _LocalNotice({
+    required this.lite,
+    required this.fallback,
+    required this.onConfigure,
+  });
+
+  final bool lite;
+  final bool fallback;
+  final VoidCallback onConfigure;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final message = fallback
+        ? lite
+              ? '云端 API 不可用或未配置，已自动切换到本地 0.8B 极速档：一次只识别一个食物，不支持多轮修改。'
+              : '云端 API 不可用或未配置，已自动切换到本地模型离线识别；本次结果由本机计算。'
+        : lite
+        ? '正在使用本地 0.8B 极速档离线识别：一次只识别一个食物，不支持多轮修改。'
+        : '正在使用本地模型离线识别，图片和文字不会上传。';
+    return BentoCard(
+      color: t.accentSoft,
+      padding: EdgeInsets.all(t.space.md),
+      child: Row(
+        children: [
+          Icon(Icons.offline_bolt_rounded, size: 18, color: t.accentStrong),
+          SizedBox(width: t.space.sm),
+          Expanded(
+            child: Text(
+              message,
+              style: t.text.caption.copyWith(
+                color: t.accentStrong,
+                height: 1.45,
+              ),
+            ),
+          ),
+          SizedBox(width: t.space.xs),
+          TextButton(
+            onPressed: onConfigure,
+            style: TextButton.styleFrom(
+              foregroundColor: t.accentStrong,
+              minimumSize: const Size(0, 32),
+              padding: EdgeInsets.symmetric(horizontal: t.space.xs),
+            ),
+            child: const Text('模型'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _IntroCard extends StatelessWidget {
-  const _IntroCard({required this.examples, required this.onPick});
+  const _IntroCard({
+    required this.examples,
+    required this.onPick,
+    this.lite = false,
+  });
 
   final List<String> examples;
   final ValueChanged<String> onPick;
+  final bool lite;
 
   @override
   Widget build(BuildContext context) {
@@ -174,7 +303,9 @@ class _IntroCard extends StatelessWidget {
                     Text('像聊天一样记录', style: t.text.cardTitle),
                     SizedBox(height: t.space.xxxs),
                     Text(
-                      '说说吃了什么，AI 拆成食物、份量和营养；本地食物库能查到的优先用食物库，确认后记入。还可以接着说「再加一个苹果」或「米饭改成半碗」。',
+                      lite
+                          ? '当前是 0.8B 极速档，只识别简短的单个食物描述；本地食物库能查到的优先用食物库，确认后记入。需要一次记录多项或修改，可到 AI 功能里切换到 2B 主力档。'
+                          : '说说吃了什么，AI 拆成食物、份量和营养；本地食物库能查到的优先用食物库，确认后记入。还可以接着说「再加一个苹果」或「米饭改成半碗」。',
                       style: t.text.body.copyWith(
                         color: t.textSecondary,
                         height: 1.45,

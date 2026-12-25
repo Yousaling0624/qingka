@@ -255,6 +255,8 @@ void main() {
         makeSetting(key: SettingsKeys.webdavUrl, value: 'https://a.example'),
         makeSetting(key: SettingsKeys.aiCopyDate, value: '2026-01-15'),
         makeSetting(key: SettingsKeys.remindersEnabled, value: 'true'),
+        makeSetting(key: SettingsKeys.aiEngine, value: 'local'),
+        makeSetting(key: SettingsKeys.localModelSource, value: 'huggingFace'),
       ],
     );
     final remote = payload(
@@ -277,6 +279,8 @@ void main() {
     expect(values.keys, isNot(contains(SettingsKeys.webdavUrl)));
     expect(values.keys, isNot(contains(SettingsKeys.aiCopyDate)));
     expect(values.keys, isNot(contains(SettingsKeys.remindersEnabled)));
+    expect(values.keys, isNot(contains(SettingsKeys.aiEngine)));
+    expect(values.keys, isNot(contains(SettingsKeys.localModelSource)));
     expect(values[SettingsKeys.preferencesAvoid], isNotNull);
     expect(values[SettingsKeys.aiModel], isNotNull);
   });
@@ -295,6 +299,15 @@ void main() {
       expect(SyncSettingsPolicy.isSyncable(SettingsKeys.demoHealth), isFalse);
       expect(SyncSettingsPolicy.isSyncable('reminders.lunch.enabled'), isFalse);
       expect(SyncSettingsPolicy.isSyncable('ai.trendAdvice.cache.7'), isFalse);
+      expect(
+        SyncSettingsPolicy.isSyncable(SettingsKeys.localModelTier),
+        isFalse,
+      );
+      expect(SyncSettingsPolicy.isSyncable(SettingsKeys.aiEngine), isFalse);
+      expect(
+        SyncSettingsPolicy.isSyncable(SettingsKeys.localModelSource),
+        isFalse,
+      );
     },
   );
 }

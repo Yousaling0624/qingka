@@ -406,9 +406,13 @@ class _AddItemSheetState extends ConsumerState<_AddItemSheet> {
       if (result == null) {
         setState(() {
           _loading = false;
-          _error = config.isChatReady
+          _error = !config.enabled
+              ? '本地食物库没有这道菜，且 AI 功能已关闭。可到「我的 → AI 功能」重新启用后重试。'
+              : config.isChatReady
               ? '暂时无法估算这道菜，请稍后再试。'
-              : '本地食物库没有这道菜，且 AI 未启用或未配置。可到「我的 → AI 功能」检查后重试。';
+              : config.engine == AiEngine.local
+              ? '本地食物库没有这道菜，且本地模型尚未就绪。可到「我的 → AI 功能 → 本地模型」下载模型，或切换到云端 API 后重试。'
+              : '本地食物库没有这道菜，且 AI 未配置完整。可到「我的 → AI 功能」配置 API Key、下载本地模型或切换识别方式后重试。';
         });
         return;
       }
@@ -417,6 +421,10 @@ class _AddItemSheetState extends ConsumerState<_AddItemSheet> {
         _item = result.item;
         _source = result.fromLibrary
             ? '本地食物库 · ${foodSourceInfo(result.source).shortLabel}'
+            : result.item.local
+            ? result.item.fallbackFromCloud
+                  ? '本地模型估算（云端回退）'
+                  : '本地模型估算'
             : 'AI 估算';
         _error = null;
         if (_manual) _fillManual(result.item);

@@ -189,9 +189,14 @@ class _AiItemEditSheetState extends ConsumerState<AiItemEditSheet> {
           .lookupByName(name: name, grams: grams, config: config);
       if (!mounted) return;
       if (result == null) {
+        final hint = config.engine == AiEngine.local
+            ? '没有找到这道菜，且本地模型尚未就绪；请到「我的 → AI 功能」切回云端 API 或下载本地模型。'
+            : !config.enabled
+            ? '没有找到这道菜，AI 功能已关闭；请到「我的 → AI 功能」重新启用。'
+            : '没有找到这道菜，请检查菜名，或在「我的 → AI 功能」配置 API Key / 下载本地模型。';
         setState(() {
           _loading = false;
-          _error = '没有找到这道菜，请检查菜名或配置 AI。';
+          _error = hint;
         });
         return;
       }

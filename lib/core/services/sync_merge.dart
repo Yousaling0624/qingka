@@ -15,12 +15,14 @@ class SyncSettingsPolicy {
 
   static const _excludedPrefixes = <String>[
     'ai.copy.',
+    'ai.local.',
     'ai.targets.',
     'ai.trendAdvice.',
     'webdav.',
   ];
 
   static const _excludedKeys = <String>{
+    SettingsKeys.aiEngine,
     SettingsKeys.demoHealth,
     SettingsKeys.notificationHealthEnabled,
     SettingsKeys.notificationsEnabled,

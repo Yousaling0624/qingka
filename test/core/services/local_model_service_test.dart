@@ -1,0 +1,561 @@
+import 'dart:async';
+
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:qingka/core/db/app_database.dart';
+import 'package:qingka/core/models/local_model.dart';
+import 'package:qingka/core/models/models.dart';
+import 'package:qingka/core/services/local_model_runtime.dart';
+import 'package:qingka/core/services/local_model_service.dart';
+
+import '../../support/local_model_fakes.dart';
+
+void main() {
+  late AppDatabase db;
+
+  setUp(() {
+    db = AppDatabase.forTesting(NativeDatabase.memory());
+  });
+
+  tearDown(() async {
+    await db.close();
+  });
+
+  group('liteDescribeIssue', () {
+    test('accepts a short single-food phrase', () {
+      expect(liteDescribeIssue('一碗米饭', const []), isNull);
+      expect(liteDescribeIssue('两个鸡蛋', const []), isNull);
+      expect(liteDescribeIssue('和牛汉堡', const []), isNull);
+    });
+
+    test('rejects follow-up edits and long text', () {
+      expect(
+        liteDescribeIssue('米饭', const [
+          AiFoodItem(
+            name: '米饭',
+            grams: 150,
+            calories: 174,
+            proteinG: 0,
+            fatG: 0,
+            carbsG: 0,
+            sodiumMg: 0,
+          ),
+        ]),
+        contains('多轮'),
+      );
+      expect(liteDescribeIssue('一碗米饭再加一个苹果', const []), isNotNull);
+      expect(liteDescribeIssue('中午吃了两碗米饭、番茄炒蛋和半杯可乐', const []), isNotNull);
+      expect(liteDescribeIssue('a' * 25, const []), contains('简短'));
+    });
+
+    test('rejects multiple quantities', () {
+      expect(liteDescribeIssue('一碗米饭两个鸡蛋', const []), liteMultiItemMessage);
+    });
+  });
+
+  group('LocalModelService', () {
+    test('initialize reads selection and detects downloaded tiers', () async {
+      final store = FakeLocalStore(installed: {LocalModelTier.standard});
+      final service = makeLocalModelService(db, store: store);
+      await db.setSetting(
+        SettingsKeys.localModelTier,
+        LocalModelTier.lite.name,
+      );
+
+      await service.initialize();
+
+      expect(service.state.initialized, isTrue);
+      expect(service.state.selectedTier, LocalModelTier.lite);
+      expect(service.state.installedTiers, {LocalModelTier.standard});
+      expect(service.state.isReady, isFalse);
+      expect(service.state.loadedTier, isNull);
+      service.dispose();
+    });
+
+    test('initialize defaults to the 2B tier and checks each tier', () async {
+      final store = FakeLocalStore();
+      final service = makeLocalModelService(db, store: store);
+
+      await service.initialize();
+
+      expect(service.state.selectedTier, LocalModelTier.standard);
+      expect(store.locateCalls, LocalModelTier.values);
+      expect(service.state.isReady, isFalse);
+      service.dispose();
+    });
+
+    test('unsupported device reports a reason and blocks actions', () async {
+      final store = FakeLocalStore();
+      final service = makeLocalModelService(
+        db,
+        store: store,
+        platform: const LocalModelPlatformSupport(
+          supported: false,
+          reason: '暂不支持 32 位设备',
+        ),
+      );
+
+      await service.initialize();
+      expect(service.state.supported, isFalse);
+      expect(service.state.unsupportedReason, '暂不支持 32 位设备');
+      expect(store.locateCalls, isEmpty);
+      await expectLater(
+        service.download(LocalModelTier.standard),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            '暂不支持 32 位设备',
+          ),
+        ),
+      );
+      await expectLater(
+        service.selectTier(LocalModelTier.lite),
+        throwsA(isA<LocalModelException>()),
+      );
+      await expectLater(
+        service.complete(
+          tier: LocalModelTier.standard,
+          messages: const [LocalPromptMessage.user('米饭')],
+          maxTokens: 10,
+        ),
+        throwsA(isA<LocalModelException>()),
+      );
+      service.dispose();
+    });
+
+    test('download reports progress, selects tier and loads lazily', () async {
+      final runtime = FakeLocalRuntime();
+      final store = FakeLocalStore();
+      final service = makeLocalModelService(db, runtime: runtime, store: store);
+      final progress = <double>[];
+      service.addListener(() => progress.add(service.state.downloadProgress));
+
+      await service.download(LocalModelTier.standard);
+
+      expect(store.downloadCalls, [LocalModelTier.standard]);
+      expect(service.state.isInstalled(LocalModelTier.standard), isTrue);
+      expect(service.state.selectedTier, LocalModelTier.standard);
+      expect(service.state.isReady, isTrue);
+      expect(service.state.downloadProgress, 1);
+      expect(service.state.downloadingTier, isNull);
+      expect(runtime.loadCount, 0);
+      expect(progress, contains(0.25));
+      expect(
+        await db.getSetting(SettingsKeys.localModelTier),
+        LocalModelTier.standard.name,
+      );
+
+      await service.complete(
+        tier: LocalModelTier.standard,
+        messages: const [LocalPromptMessage.user('米饭')],
+        maxTokens: 50,
+      );
+      expect(runtime.loadCount, 1);
+      expect(runtime.loadedTiers, [LocalModelTier.standard]);
+      expect(runtime.loadedPaths, ['/models/Qwen3.5-2B-UD-Q4_K_XL.gguf']);
+      expect(runtime.projectorPaths, ['/models/mmproj-F16.gguf']);
+      expect(service.state.loadedTier, LocalModelTier.standard);
+      service.dispose();
+    });
+
+    test('download already installed tier just selects it', () async {
+      final store = FakeLocalStore(installed: {LocalModelTier.lite});
+      final service = makeLocalModelService(db, store: store);
+      await service.initialize();
+
+      await service.download(LocalModelTier.lite);
+
+      expect(store.downloadCalls, isEmpty);
+      expect(service.state.selectedTier, LocalModelTier.lite);
+      service.dispose();
+    });
+
+    test('cancel during download resets state without installing', () async {
+      final store = FakeLocalStore()..downloadGate = Completer<void>();
+      final service = makeLocalModelService(db, store: store);
+      await service.initialize();
+
+      final future = service.download(LocalModelTier.standard);
+      await Future<void>.delayed(Duration.zero);
+      expect(service.state.isDownloading, isTrue);
+      expect(service.state.downloadingTier, LocalModelTier.standard);
+      expect(service.state.downloadProgress, closeTo(0.25, 0.0001));
+
+      service.cancelDownload();
+      store.downloadGate!.complete();
+      await future;
+
+      expect(service.state.isDownloading, isFalse);
+      expect(service.state.isInstalled(LocalModelTier.standard), isFalse);
+      expect(service.state.downloadError, isNull);
+      service.dispose();
+    });
+
+    test('download failure maps storage errors and clears progress', () async {
+      final store = FakeLocalStore()
+        ..downloadFailure = Exception('No space left on device');
+      final service = makeLocalModelService(db, store: store);
+
+      await expectLater(
+        service.download(LocalModelTier.lite),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('存储空间不足'),
+          ),
+        ),
+      );
+
+      expect(service.state.isDownloading, isFalse);
+      expect(service.state.downloadError, contains('存储空间不足'));
+      expect(service.state.isInstalled(LocalModelTier.lite), isFalse);
+      service.dispose();
+    });
+
+    test('rejects a second download while one is running', () async {
+      final store = FakeLocalStore()..downloadGate = Completer<void>();
+      final service = makeLocalModelService(db, store: store);
+
+      final first = service.download(LocalModelTier.standard);
+      await Future<void>.delayed(Duration.zero);
+      await expectLater(
+        service.download(LocalModelTier.lite),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('已有模型正在下载'),
+          ),
+        ),
+      );
+
+      store.downloadGate!.complete();
+      await first;
+      service.dispose();
+    });
+
+    test('selectTier persists and unloads a different loaded tier', () async {
+      final runtime = FakeLocalRuntime();
+      final store = FakeLocalStore(
+        installed: {LocalModelTier.standard, LocalModelTier.lite},
+      );
+      final service = makeLocalModelService(db, runtime: runtime, store: store);
+      await service.complete(
+        tier: LocalModelTier.standard,
+        messages: const [LocalPromptMessage.user('米饭')],
+        maxTokens: 10,
+      );
+      expect(service.state.loadedTier, LocalModelTier.standard);
+
+      await service.selectTier(LocalModelTier.lite);
+
+      expect(service.state.selectedTier, LocalModelTier.lite);
+      expect(
+        await db.getSetting(SettingsKeys.localModelTier),
+        LocalModelTier.lite.name,
+      );
+      expect(runtime.unloadCount, 1);
+      expect(service.state.loadedTier, isNull);
+      service.dispose();
+    });
+
+    test('deleteTier unloads before removing files', () async {
+      final runtime = FakeLocalRuntime();
+      final store = FakeLocalStore(installed: {LocalModelTier.lite});
+      final service = makeLocalModelService(db, runtime: runtime, store: store);
+      await service.complete(
+        tier: LocalModelTier.lite,
+        messages: const [LocalPromptMessage.user('米饭')],
+        maxTokens: 10,
+      );
+
+      await service.deleteTier(LocalModelTier.lite);
+
+      expect(runtime.unloadCount, 1);
+      expect(store.removed, [LocalModelTier.lite]);
+      expect(service.state.isInstalled(LocalModelTier.lite), isFalse);
+      expect(service.state.loadedTier, isNull);
+      service.dispose();
+    });
+
+    test('complete rejects missing models and lite vision requests', () async {
+      final runtime = FakeLocalRuntime();
+      final store = FakeLocalStore(installed: {LocalModelTier.lite});
+      final service = makeLocalModelService(db, runtime: runtime, store: store);
+      await service.initialize();
+
+      await expectLater(
+        service.complete(
+          tier: LocalModelTier.standard,
+          messages: const [LocalPromptMessage.user('米饭')],
+          maxTokens: 10,
+        ),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('尚未下载'),
+          ),
+        ),
+      );
+      await expectLater(
+        service.complete(
+          tier: LocalModelTier.lite,
+          messages: const [
+            LocalPromptMessage.user('看看这张图', imagePath: '/temp/a.jpg'),
+          ],
+          maxTokens: 10,
+        ),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            liteVisionUnsupportedMessage,
+          ),
+        ),
+      );
+      expect(runtime.loadCount, 0);
+      expect(runtime.prompts, isEmpty);
+      service.dispose();
+    });
+
+    test('complete serializes concurrent inference calls', () async {
+      final runtime = FakeLocalRuntime();
+      final store = FakeLocalStore(installed: {LocalModelTier.lite});
+      final service = makeLocalModelService(db, runtime: runtime, store: store);
+      final gate = Completer<void>();
+      var active = 0;
+      var maxActive = 0;
+      runtime.onComplete = (tier, messages) async {
+        active++;
+        if (active > maxActive) maxActive = active;
+        try {
+          if (messages.first.text == 'first') await gate.future;
+          return '{"items":[{"name":"苹果","grams":100,"calories":52}],"reply":"ok"}';
+        } finally {
+          active--;
+        }
+      };
+
+      final first = service.complete(
+        tier: LocalModelTier.lite,
+        messages: const [LocalPromptMessage.system('first')],
+        maxTokens: 20,
+      );
+      final second = service.complete(
+        tier: LocalModelTier.lite,
+        messages: const [LocalPromptMessage.system('second')],
+        maxTokens: 30,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(runtime.prompts, hasLength(1));
+      gate.complete();
+      await Future.wait([first, second]);
+
+      expect(maxActive, 1);
+      expect(runtime.prompts, hasLength(2));
+      expect(runtime.loadCount, 1);
+      service.dispose();
+    });
+
+    test('load failure maps memory errors into state and exception', () async {
+      final runtime = FakeLocalRuntime()
+        ..loadFailure = FakeRuntimeFailure('failed to allocate memory');
+      final store = FakeLocalStore(installed: {LocalModelTier.standard});
+      final service = makeLocalModelService(db, runtime: runtime, store: store);
+
+      await expectLater(
+        service.complete(
+          tier: LocalModelTier.standard,
+          messages: const [LocalPromptMessage.user('米饭')],
+          maxTokens: 10,
+        ),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('内存不足'),
+          ),
+        ),
+      );
+
+      expect(service.state.loadedTier, isNull);
+      expect(service.state.loadingTier, isNull);
+      expect(service.state.loadError, contains('内存不足'));
+      service.dispose();
+    });
+
+    test('inference failure is wrapped and keeps the model loaded', () async {
+      final runtime = FakeLocalRuntime()
+        ..completeFailure = FakeRuntimeFailure('decode exploded');
+      final store = FakeLocalStore(installed: {LocalModelTier.lite});
+      final service = makeLocalModelService(db, runtime: runtime, store: store);
+
+      await expectLater(
+        service.complete(
+          tier: LocalModelTier.lite,
+          messages: const [LocalPromptMessage.user('米饭')],
+          maxTokens: 10,
+        ),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('decode exploded'),
+          ),
+        ),
+      );
+      expect(service.state.loadedTier, LocalModelTier.lite);
+      service.dispose();
+    });
+
+    test('download source defaults to domestic and can be switched', () async {
+      final store = FakeLocalStore();
+      final service = makeLocalModelService(db, store: store);
+
+      await service.initialize();
+      expect(service.state.downloadSource, LocalModelDownloadSource.domestic);
+
+      await service.download(LocalModelTier.standard);
+      expect(store.downloadSources, [LocalModelDownloadSource.domestic]);
+
+      await service.setDownloadSource(LocalModelDownloadSource.huggingFace);
+      expect(
+        service.state.downloadSource,
+        LocalModelDownloadSource.huggingFace,
+      );
+      expect(
+        await db.getSetting(SettingsKeys.localModelSource),
+        LocalModelDownloadSource.huggingFace.name,
+      );
+
+      await service.download(LocalModelTier.lite);
+      expect(store.downloadSources, [
+        LocalModelDownloadSource.domestic,
+        LocalModelDownloadSource.huggingFace,
+      ]);
+
+      final restarted = makeLocalModelService(db, store: store);
+      await restarted.initialize();
+      expect(
+        restarted.state.downloadSource,
+        LocalModelDownloadSource.huggingFace,
+      );
+      restarted.dispose();
+      service.dispose();
+    });
+
+    test('download source cannot change during an active download', () async {
+      final store = FakeLocalStore()..downloadGate = Completer<void>();
+      final service = makeLocalModelService(db, store: store);
+      await service.initialize();
+
+      final future = service.download(LocalModelTier.standard);
+      await Future<void>.delayed(Duration.zero);
+      await expectLater(
+        service.setDownloadSource(LocalModelDownloadSource.huggingFace),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('下载中'),
+          ),
+        ),
+      );
+      expect(service.state.downloadSource, LocalModelDownloadSource.domestic);
+
+      store.downloadGate!.complete();
+      await future;
+      service.dispose();
+    });
+
+    test('model files list the selected source first with fallback', () {
+      final file = LocalModelCatalog.standard.modelFile;
+
+      final domestic = file.downloadUris(LocalModelDownloadSource.domestic);
+      expect(domestic.map((uri) => uri.host), [
+        'hf-mirror.com',
+        'huggingface.co',
+      ]);
+
+      final huggingFace = file.downloadUris(
+        LocalModelDownloadSource.huggingFace,
+      );
+      expect(huggingFace.map((uri) => uri.host), [
+        'huggingface.co',
+        'hf-mirror.com',
+      ]);
+
+      expect(file.allDownloadUris.map((uri) => uri.host).toSet(), {
+        'hf-mirror.com',
+        'huggingface.co',
+      });
+    });
+
+    test(
+      'resetAll cancels downloads, unloads and removes every tier',
+      () async {
+        final runtime = FakeLocalRuntime();
+        final store = FakeLocalStore(
+          installed: {LocalModelTier.standard, LocalModelTier.lite},
+        );
+        final service = makeLocalModelService(
+          db,
+          runtime: runtime,
+          store: store,
+        );
+        await service.complete(
+          tier: LocalModelTier.standard,
+          messages: const [LocalPromptMessage.user('米饭')],
+          maxTokens: 10,
+        );
+        await db.setSetting(
+          SettingsKeys.localModelTier,
+          LocalModelTier.lite.name,
+        );
+        await service.setDownloadSource(LocalModelDownloadSource.huggingFace);
+
+        await service.resetAll();
+
+        expect(runtime.unloadCount, 1);
+        expect(store.removed, containsAll(LocalModelTier.values));
+        expect(service.state.installedTiers, isEmpty);
+        expect(service.state.loadedTier, isNull);
+        expect(service.state.selectedTier, LocalModelTier.standard);
+        expect(service.state.downloadSource, LocalModelDownloadSource.domestic);
+        expect(await db.getSetting(SettingsKeys.localModelTier), '');
+        expect(await db.getSetting(SettingsKeys.localModelSource), '');
+        service.dispose();
+      },
+    );
+
+    test('resetAll wins over an initialize that finishes later', () async {
+      final store = FakeLocalStore(installed: {LocalModelTier.standard})
+        ..locateGate = Completer<void>();
+      final service = makeLocalModelService(db, store: store);
+      await db.setSetting(
+        SettingsKeys.localModelTier,
+        LocalModelTier.lite.name,
+      );
+      await db.setSetting(
+        SettingsKeys.localModelSource,
+        LocalModelDownloadSource.huggingFace.name,
+      );
+
+      final init = service.initialize();
+      await Future<void>.delayed(Duration.zero);
+      final reset = service.resetAll();
+      await Future<void>.delayed(Duration.zero);
+      store.locateGate!.complete();
+      await Future.wait([init, reset]);
+
+      expect(service.state.initialized, isTrue);
+      expect(service.state.selectedTier, LocalModelTier.standard);
+      expect(service.state.downloadSource, LocalModelDownloadSource.domestic);
+      expect(service.state.installedTiers, isEmpty);
+      service.dispose();
+    });
+  });
+}

@@ -8,6 +8,7 @@
 | `train_remote.py` | 无笔记本的 CLI 训练脚本（参数同笔记本，仅 warmup 用固定 5 步而非比例 3%；在 VM 内打印 `[QK]` 进度并保存评测报告，已在 T4 实测跑通） |
 | `build_dataset.py` | 从 `assets/seed_foods.json` 生成文本训练集（复用 `ai_service.dart` 的原始系统提示词） |
 | `build_vision_dataset.py` | 把「照片 + 菜品营养 CSV」转成视觉训练集（照片识别 JSON 契约） |
+| `auto_label.py` | 用强 VLM（OpenAI 兼容接口）预标注照片，输出 `vision_labels.auto.csv` + `review_queue.csv` + `raw/` |
 | `eval_utils.py` | 评测打分（JSON 合法率、schema、热量误差、菜名/单位/`meal_type` 等） |
 | `vision_labels.example.csv` | 视觉数据 CSV 模板 |
 | `test_*.py` | 上述脚本的单元测试（仅标准库） |
@@ -284,6 +285,71 @@ python tools/food_lora/build_vision_dataset.py \
 - 起步：20–50 道菜 × 30–100 张 ≈ 1,000–3,000 张；先看基座模型零样本表现（`RUN_BASE_EVAL=True`），再决定是否训视觉 LoRA。
 - 标注重点：菜名（用户会怎么叫）、这一份的克数、热量/三大营养素/钠；`bbox` 只在菜品明显分开时标；`confidence` 用 0.6–0.8 表达估算不确定性。
 - 切分：按图片随机 90/10；如果要看「新菜泛化」，另留几道完全没进训练的菜做 `val_unseen`（需要改脚本或手工拆分）。
+
+### 自动预标注：用强 VLM 生成草稿（可选）
+
+`auto_label.py` 把 OpenAI 兼容接口的强 VLM 当「教师」，批量生成**银标**草稿，再由你复核。它不把教师输出当金标：菜名先做别名归一与多数票，克数/热量取多次采样的中位数并保留区间，bbox 按 IoU 聚类，**命中 `assets/seed_foods.json` 的菜直接按每 100g × 克数回填营养**；每行都用 `build_vision_dataset.build_dish()` 校验。
+
+```text
+图片目录 → 每张图调用教师 --samples 次（默认 3）
+        → 名称投票 / 数值中位数 + P25–P75 与教师区间 / bbox 聚类
+        → 本地食物库回填营养
+        → build_dish 校验 → vision_labels.auto.csv + review_queue.csv
+```
+
+输出在 `--out-dir`：
+
+| 文件 | 内容 |
+|---|---|
+| `vision_labels.auto.csv` | 与模板同列，外加 `grams_min/max`、`calories_min/max`；可直接传给 `build_vision_dataset.py` |
+| `review_queue.csv` | 所有带标记的图片：`flags`、`details`、成功/总调用次数、菜名 |
+| `raw/<hash>_<run>.json` | 每次教师调用的原文与解析结果（审计用；`--resume` 复用成功调用） |
+| `auto_label_report.json` | 统计：图片/菜品数、本地库回填数、flag 直方图、调用成功/失败数 |
+
+先小批试跑，看复核队列与 `raw/` 抽样，再全量：
+
+```bash
+# 国内：阿里云百炼 Qwen4-Max（密钥只从环境变量读，不写入文件）
+export FOOD_LABEL_API_KEY="sk-..."
+python tools/food_lora/auto_label.py \
+  --images-dir data/vision_images \
+  --out-dir build/food_lora_auto \
+  --base-url https://dashscope.aliyuncs.com/compatible-mode/v1 \
+  --model qwen4-max --samples 3 --limit 20 --resume
+```
+
+```bash
+# 本机 vLLM（无需密钥）
+python tools/food_lora/auto_label.py \
+  --images-dir data/vision_images \
+  --out-dir build/food_lora_auto \
+  --base-url http://127.0.0.1:8000/v1 \
+  --model qwen --samples 1 --limit 20
+```
+
+Windows PowerShell 用 `$env:FOOD_LABEL_API_KEY = "sk-..."` 设置环境变量。模型名、Base URL 与价格以服务商官网为准；`--extra-body '{"enable_thinking": false}'` 可传供应商自定义参数，`--response-format none` 可关掉 `response_format=json_object`。全量时保持 `--resume`：中断后重跑只补尚未完成或失败的调用（`raw/` 里成功且模型/Base URL 一致的记录直接复用）。
+
+复核队列的 `flags`（`;` 分隔）：
+
+| flag | 含义 |
+|---|---|
+| `image_unreadable` / `all_runs_failed` / `runs_failed` | 图片读不到 / 全部调用失败 / 部分失败（其余仍聚合） |
+| `non_food` / `food_detection_disagrees` | 所有成功调用返回 `dishes: []` / 有的识别到、有的返回空 |
+| `dish_count_varies` / `name_no_majority` / `low_vote_dishes` | 各次菜品数不一致 / 菜名无多数票（暂用最高票）/ 有低票菜名被丢弃 |
+| `low_confidence` / `numeric_disagreement` | 置信度低于 `--min-confidence` / 克数或热量 IQR/中位超过 35% / 30% |
+| `seed_kcal_mismatch` | 教师热量中位数与本地库按克数换算相差 > 30% |
+| `nutrition_from_teacher` / `incomplete_nutrition` / `atwater_mismatch` | 菜名不在本地库（营养取教师中位数）/ 有字段缺失按 0 填 / kcal 与 4P+9F+4C 偏差 > 15% |
+| `round_numbers` | 各次克数与热量几乎都是 50 的倍数，疑似凑整 |
+| `bbox_unreliable` | bbox 无法解析或各次不一致，已省略 |
+| `category_fallback` / `dish_dropped` / `all_dishes_dropped` | category 非法回退为「菜品」/ 某道菜未通过校验被丢弃 / 整张图没有可用行 |
+
+常用参数：`--aliases alias.json` 追加别名（`{"西红柿炒蛋": "番茄炒蛋"}`，内置少量常见别名）；`--no-name-hints` 不把 544 个规范菜名放进提示词（省 token，但命中规范名会变少）；`--no-nutrition-backfill` 不回填本地库营养；`--bbox-format xywh|xyxy` 强制教师坐标格式（默认 `auto` 会识别 0–1000 的 `xyxy`）；`--temperature`、`--concurrency`、`--min-confidence`、`--max-tokens`、`--timeout`、`--retries`。
+
+注意：
+
+- 教师输出是银标：先 100% 人工看 200–300 张校准提示词，之后抽审 10–20% + 全部带 flags 的图；盲标金标集不要用教师输出代替。
+- 非食物负样本目前不被 `build_vision_dataset.py` 支持（它要求 `dishes` 非空），先留在复核队列里。
+- 密钥只从环境变量读取，`raw/` 与 CSV 不写 Key；`raw/` 会保存教师原文，事后如需清理可单独删除。
 
 ---
 

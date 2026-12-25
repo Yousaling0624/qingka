@@ -53,6 +53,8 @@ class DescribeLogService {
       mealType: result.mealType,
       note: result.note,
       mock: result.mock,
+      local: result.local,
+      fallbackFromCloud: result.fallbackFromCloud,
     );
   }
 

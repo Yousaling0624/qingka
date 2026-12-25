@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/db/app_database.dart';
 import '../../core/models/food_units.dart';
+import '../../core/models/models.dart';
 import '../../core/providers.dart';
 import '../../core/services/ai_service.dart';
 import '../../core/services/barcode_food_service.dart';
@@ -90,6 +91,7 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
   bool _saving = false;
   bool _estimating = false;
   bool _recognizing = false;
+  bool _readingLabel = false;
 
   @override
   void initState() {
@@ -157,7 +159,7 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
   /// Fills nutrition, default portion and units from the local library or
   /// the model. Users still see and can adjust every value afterwards.
   Future<void> _estimate() async {
-    if (_estimating || _recognizing) return;
+    if (_estimating || _recognizing || _readingLabel) return;
     final name = _name.text.trim();
     if (name.isEmpty) {
       showAppSnack(context, '先填写食物名称', error: true);
@@ -172,11 +174,12 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
       if (!mounted) return;
       if (suggestion == null) {
         setState(() => _estimating = false);
-        showAppSnack(
-          context,
-          '本地食物库没有这道菜，可先到「我的 → AI 功能」配置，或手动填写营养',
-          error: true,
-        );
+        final hint = config.engine == AiEngine.local
+            ? '本地食物库没有这道菜，且本地模型尚未就绪；可到「我的 → AI 功能」切回云端 API 或到「本地模型」下载模型，也可手动填写营养'
+            : !config.enabled
+            ? '本地食物库没有这道菜；AI 功能已关闭，可到「我的 → AI 功能」重新启用，也可手动填写营养'
+            : '本地食物库没有这道菜，可到「我的 → AI 功能」配置 API Key、切换本地模型或下载本地模型，也可手动填写营养';
+        showAppSnack(context, hint, error: true);
         return;
       }
       _applySuggestion(suggestion);
@@ -186,6 +189,10 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
         context,
         suggestion.fromLibrary
             ? '已从本地食物库填入营养、默认份量和单位（$sourceLabel），可继续微调'
+            : suggestion.fallbackFromCloud
+            ? '云端 API 不可用或未配置，已用本地模型估算并填入营养、默认份量和单位，可继续微调'
+            : suggestion.local
+            ? '已用本地模型估算填入营养、默认份量和单位，可继续微调'
             : '已按 AI 估算填入营养、默认份量和单位，可继续微调',
       );
     } on AiException catch (e) {
@@ -202,7 +209,7 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
   /// Recognizes a food photo and fills the whole form without recording a
   /// meal, so a dish can be saved to the library even when not eaten now.
   Future<void> _addFromPhoto() async {
-    if (_recognizing || _estimating) return;
+    if (_recognizing || _estimating || _readingLabel) return;
     final source = await showAppSheet<ImageSource>(
       context,
       const _PhotoSourceSheet(),
@@ -252,6 +259,8 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
           units: units,
           fromLibrary: false,
           source: 'ai',
+          local: result.local,
+          fallbackFromCloud: result.fallbackFromCloud,
         ),
       );
       setState(() => _recognizing = false);
@@ -261,7 +270,11 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
       showAppSnack(
         context,
         result.mock
-            ? '这是演示识别结果，配置 API Key 后可识别真实照片；已填入可先修改'
+            ? '这是演示识别结果，配置 API Key 或下载本地模型后可识别真实照片；已填入可先修改'
+            : result.fallbackFromCloud
+            ? '云端 API 不可用或未配置，已自动用本地模型根据照片填入$extra，可继续修改'
+            : result.local
+            ? '已用本地模型根据照片填入$extra，可继续修改'
             : '已根据照片填入$extra，可继续修改',
       );
     } on AiException catch (e) {
@@ -272,6 +285,76 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
       if (!mounted) return;
       setState(() => _recognizing = false);
       showAppSnack(context, '识别失败：$e', error: true);
+    }
+  }
+
+  /// Reads a packaged nutrition label photo and fills per-100g nutrition plus
+  /// the serving/units without creating a meal entry.
+  Future<void> _addFromLabel() async {
+    if (_readingLabel || _recognizing || _estimating) return;
+    final source = await showAppSheet<ImageSource>(
+      context,
+      const _PhotoSourceSheet(
+        title: '拍包装营养表',
+        description: '拍下包装上的「营养成分表」，会换算成每 100g 热量、蛋白质、脂肪、碳水和钠，并填入默认份量；保存前请核对。',
+      ),
+    );
+    if (source == null || !mounted) return;
+    setState(() => _readingLabel = true);
+    try {
+      final file = await ImagePicker().pickImage(
+        source: source,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 90,
+      );
+      if (file == null) {
+        if (mounted) setState(() => _readingLabel = false);
+        return;
+      }
+      final config = await ref.read(aiConfigProvider.future);
+      final estimate = await ref
+          .read(aiServiceProvider)
+          .analyzeNutritionLabel(path: file.path, config: config);
+      if (!mounted) return;
+      final category = estimate.category;
+      _applySuggestion(
+        FoodSuggestion(
+          name: estimate.name,
+          category: category != null && _customCategories.contains(category)
+              ? category
+              : '零食',
+          caloriesPer100g: estimate.caloriesPer100g,
+          proteinPer100g: estimate.proteinPer100g,
+          fatPer100g: estimate.fatPer100g,
+          carbsPer100g: estimate.carbsPer100g,
+          sodiumPer100g: estimate.sodiumPer100g,
+          defaultPortionGrams: estimate.grams,
+          portionLabel: estimate.portionLabel ?? '1 份',
+          units: estimate.units,
+          fromLibrary: false,
+          source: 'ai',
+          local: estimate.local,
+          fallbackFromCloud: estimate.fallbackFromCloud,
+        ),
+      );
+      setState(() => _readingLabel = false);
+      showAppSnack(
+        context,
+        estimate.fallbackFromCloud
+            ? '云端 API 不可用或未配置，已自动用本地模型识别营养表并换算为每 100g，请核对后保存'
+            : estimate.local
+            ? '已用本地模型识别营养表并换算为每 100g，请核对后保存'
+            : '已识别营养表并换算为每 100g，请核对后保存',
+      );
+    } on AiException catch (e) {
+      if (!mounted) return;
+      setState(() => _readingLabel = false);
+      showAppSnack(context, e.message, error: true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _readingLabel = false);
+      showAppSnack(context, '识别营养表失败：$e', error: true);
     }
   }
 
@@ -494,7 +577,9 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
                       style: PillButtonStyle.secondary,
                       expand: true,
                       loading: _estimating,
-                      onPressed: _estimating || _recognizing ? null : _estimate,
+                      onPressed: _estimating || _recognizing || _readingLabel
+                          ? null
+                          : _estimate,
                     ),
                   ),
                   SizedBox(width: t.space.sm),
@@ -505,16 +590,27 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
                       style: PillButtonStyle.secondary,
                       expand: true,
                       loading: _recognizing,
-                      onPressed: _estimating || _recognizing
+                      onPressed: _estimating || _recognizing || _readingLabel
                           ? null
                           : _addFromPhoto,
                     ),
                   ),
                 ],
               ),
+              SizedBox(height: t.space.sm),
+              PillButton(
+                label: '拍包装营养表',
+                icon: Icons.receipt_long_rounded,
+                style: PillButtonStyle.secondary,
+                expand: true,
+                loading: _readingLabel,
+                onPressed: _estimating || _recognizing || _readingLabel
+                    ? null
+                    : _addFromLabel,
+              ),
               SizedBox(height: t.space.xs),
               Text(
-                '输入菜名点「AI 一键填写」，会先查本地食物库，找不到再让 AI 估算营养、默认份量和份量单位；也可以拍照识别。填入后都能手动修改。',
+                '输入菜名点「AI 一键填写」，会先查本地食物库，找不到再让 AI 或已下载的本地模型估算营养、默认份量和份量单位；也可以拍照识别，或拍包装营养表自动换算每 100g。填入后都能手动修改。',
                 style: t.text.caption,
               ),
             ],
@@ -695,7 +791,13 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
 }
 
 class _PhotoSourceSheet extends StatelessWidget {
-  const _PhotoSourceSheet();
+  const _PhotoSourceSheet({
+    this.title = '拍照添加食物',
+    this.description = '拍下食物或包装，AI 会填入名称、营养、默认份量和单位，保存后加入食物库，不会记入某一餐。',
+  });
+
+  final String title;
+  final String description;
 
   @override
   Widget build(BuildContext context) {
@@ -704,12 +806,9 @@ class _PhotoSourceSheet extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('拍照添加食物', style: t.text.section),
+        Text(title, style: t.text.section),
         SizedBox(height: t.space.xxs),
-        Text(
-          '拍下食物或包装，AI 会填入名称、营养、默认份量和单位，保存后加入食物库，不会记入某一餐。',
-          style: t.text.caption,
-        ),
+        Text(description, style: t.text.caption),
         SizedBox(height: t.space.lg),
         Row(
           children: [
