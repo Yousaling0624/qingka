@@ -67,6 +67,12 @@ class AiService {
   static const _keyStorageKey = 'ai.apiKey';
   static const _modelsTimeout = Duration(seconds: 15);
 
+  // Reasoning models count chain-of-thought tokens against max_tokens. Small
+  // budgets (e.g. 8 for a ping or 1200 for vision JSON) get spent entirely on
+  // reasoning, leaving content empty or truncated.
+  static const _minCloudMaxTokens = 4096;
+  static const _maxCloudMaxTokens = 16384;
+
   static const _nonChatKeywords = <String>[
     'embedding',
     'whisper',
@@ -330,7 +336,7 @@ class AiService {
           {'role': 'user', 'content': '只回复 OK'},
         ],
         temperature: 0,
-        maxTokens: 8,
+        maxTokens: _minCloudMaxTokens,
         jsonMode: false,
         visionRequest: false,
         timeout: const Duration(seconds: 30),
@@ -1109,7 +1115,9 @@ class AiService {
     required bool visionRequest,
     required Duration timeout,
   }) async {
-    var effectiveMaxTokens = maxTokens;
+    var effectiveMaxTokens = maxTokens
+        .clamp(_minCloudMaxTokens, _maxCloudMaxTokens)
+        .toInt();
     var effectiveTemperature = temperature;
     var withJsonMode = jsonMode;
     var useCompletionTokens = false;
@@ -1143,12 +1151,11 @@ class AiService {
 
     // Retry independently for each rejected parameter (OpenAI reasoning models
     // reject `temperature` and `max_tokens`, many third-party gateways reject
-    // `response_format`), plus one larger budget when reasoning tokens consume
-    // the cap and leave `content` empty or truncated.
+    // `response_format`), and double the budget (up to [_maxCloudMaxTokens])
+    // when reasoning tokens consume the cap.
     var retriedJsonMode = false;
     var retriedTemperature = false;
     var retriedTokenParam = false;
-    var retriedBudget = false;
 
     while (true) {
       final Response<dynamic> candidate;
@@ -1189,6 +1196,17 @@ class AiService {
             continue;
           }
         }
+        // Some gateways surface reasoning budget exhaustion as HTTP 502 with
+        // an "empty reply ... spent on reasoning" message instead of a 200 with
+        // finish_reason=length. Treat those like a truncated reply and retry
+        // with a larger token budget.
+        if (effectiveMaxTokens < _maxCloudMaxTokens &&
+            _isReasoningBudgetError(text)) {
+          effectiveMaxTokens = (effectiveMaxTokens * 2)
+              .clamp(0, _maxCloudMaxTokens)
+              .toInt();
+          continue;
+        }
         throw AiException(_describeError(e));
       } on TimeoutException {
         throw AiException('请求超时，请检查网络或代理');
@@ -1198,17 +1216,24 @@ class AiService {
       if (status != null && (status < 200 || status >= 300)) {
         throw AiException('请求失败（$status）');
       }
-      if (!retriedBudget &&
-          effectiveMaxTokens < 4096 &&
+      if (effectiveMaxTokens < _maxCloudMaxTokens &&
           _isTruncatedOrEmptyCompletion(candidate.data)) {
-        retriedBudget = true;
-        effectiveMaxTokens = effectiveMaxTokens * 2 > 4096
-            ? 4096
-            : effectiveMaxTokens * 2;
+        effectiveMaxTokens = (effectiveMaxTokens * 2)
+            .clamp(0, _maxCloudMaxTokens)
+            .toInt();
         continue;
       }
       return _extractContent(candidate.data, jsonMode: jsonMode);
     }
+  }
+
+  static bool _isReasoningBudgetError(String lowerText) {
+    if (!lowerText.contains('reasoning')) return false;
+    return lowerText.contains('empty reply') ||
+        lowerText.contains('cut at its length') ||
+        lowerText.contains('spent on reasoning') ||
+        lowerText.contains('reasoning tokens') ||
+        lowerText.contains('reasoning budget');
   }
 
   bool _isTruncatedOrEmptyCompletion(dynamic data) {

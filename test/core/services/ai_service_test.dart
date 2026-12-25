@@ -1245,7 +1245,7 @@ void main() {
       expect(bodies.last.containsKey('temperature'), isFalse);
       expect(bodies.last.containsKey('response_format'), isFalse);
       expect(bodies.last.containsKey('max_tokens'), isFalse);
-      expect(bodies.last['max_completion_tokens'], 1200);
+      expect(bodies.last['max_completion_tokens'], 4096);
     });
 
     test('analyzeImage retries with a larger budget when reasoning consumes tokens', () async {
@@ -1253,7 +1253,7 @@ void main() {
       final adapter = _FakeHttpAdapter((options) async {
         final body = Map<String, dynamic>.from(options.data as Map);
         budgets.add(body['max_tokens'] as int);
-        if (budgets.length == 1) {
+        if (budgets.length < 3) {
           return _jsonBody({
             'choices': [
               {
@@ -1272,8 +1272,82 @@ void main() {
       final result = await ai.analyzeImage(path: imagePath, config: cloud);
 
       expect(result.items.single.name, '煎饺');
-      expect(budgets, [1200, 2400]);
+      expect(budgets, [4096, 8192, 16384]);
     });
+
+    test('analyzeImage retries on gateway 502 caused by reasoning budget exhaustion', () async {
+      final budgets = <int>[];
+      final adapter = _FakeHttpAdapter((options) async {
+        final body = Map<String, dynamic>.from(options.data as Map);
+        budgets.add(body['max_tokens'] as int);
+        if (budgets.length == 1) {
+          return _errorBody(
+            502,
+            'OpenCode Go: an empty reply (the model answered nothing; try again) '
+            '— cut at its length, the whole output spent on reasoning '
+            "(the request's limit was 4096 tokens: raise max_tokens in the agent, or ask for less reasoning)",
+          );
+        }
+        return _chatBody(
+          '{"dishes":[{"name":"牛肉面","grams":400,"calories":520}]}',
+        );
+      });
+      final ai = AiService(dio: _fakeDio(adapter));
+
+      final result = await ai.analyzeImage(path: imagePath, config: cloud);
+
+      expect(result.items.single.name, '牛肉面');
+      expect(budgets, [4096, 8192]);
+    });
+
+    test(
+      'analyzeImage gives up after max budget on repeated reasoning 502',
+      () async {
+        final adapter = _FakeHttpAdapter(
+          (_) async => _errorBody(
+            502,
+            'OpenCode Go: an empty reply — the whole output spent on reasoning',
+          ),
+        );
+        final ai = AiService(dio: _fakeDio(adapter));
+
+        await expectLater(
+          ai.analyzeImage(path: imagePath, config: cloud),
+          throwsA(
+            isA<AiException>().having(
+              (e) => e.message,
+              'message',
+              contains('请求失败（502）'),
+            ),
+          ),
+        );
+        expect(adapter.requests, hasLength(3));
+      },
+    );
+
+    test(
+      'testConnection leaves enough token budget for reasoning models',
+      () async {
+        final bodies = <Map<String, dynamic>>[];
+        final adapter = _FakeHttpAdapter((options) async {
+          if (options.path.endsWith('/models')) {
+            return _jsonBody({
+              'data': [
+                {'id': 'qwen4-35b-a3b'},
+              ],
+            }, 200);
+          }
+          bodies.add(Map<String, dynamic>.from(options.data as Map));
+          return _chatBody('OK');
+        });
+        final ai = AiService(dio: _fakeDio(adapter));
+
+        await ai.testConnection(cloud);
+
+        expect(bodies, hasLength(1));
+        expect(bodies.single['max_tokens'], 4096);
+      },
+    );
 
     test(
       'salvages a JSON object from reasoning_content when content is empty',
