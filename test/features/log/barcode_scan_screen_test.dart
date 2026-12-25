@@ -2,12 +2,14 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:qingka/core/db/app_database.dart';
 import 'package:qingka/core/models/food_units.dart';
 import 'package:qingka/core/providers.dart';
 import 'package:qingka/core/services/barcode_food_service.dart';
 import 'package:qingka/core/theme/app_theme.dart';
 import 'package:qingka/features/log/barcode_scan_screen.dart';
+import 'package:qingka/features/log/custom_food_screen.dart';
 
 class _FakeBarcodeFoodService extends BarcodeFoodService {
   _FakeBarcodeFoodService(super.db, this.onLookup);
@@ -160,7 +162,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('暂未查到该条码商品'), findsOneWidget);
-    expect(find.text('AI 估算 / 手动新建'), findsOneWidget);
+    expect(find.text('拍包装营养表'), findsOneWidget);
+    expect(find.text('拍照识别'), findsOneWidget);
+    expect(find.text('手动新建'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.enterText(find.byType(TextField).first, '6900000000001');
@@ -169,6 +173,78 @@ void main() {
 
     expect(find.text('无法连接条码库，请检查网络或手动新建该商品'), findsOneWidget);
     expect(find.text('重试'), findsOneWidget);
+    expect(find.text('拍包装营养表'), findsOneWidget);
+    expect(find.text('手动新建'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('not-found card opens label photo flow bound to the barcode', (
+    tester,
+  ) async {
+    _useViewport(tester, const Size(390, 844));
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+
+    final service = _FakeBarcodeFoodService(
+      db,
+      (code) async => BarcodeLookupResult.notFound(code),
+    );
+    final router = GoRouter(
+      initialLocation: '/',
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, state) => BarcodeScanScreen(
+            mealType: 'lunch',
+            day: day,
+            scannerBuilder: (context, onDetected) => const SizedBox.shrink(),
+          ),
+        ),
+        GoRoute(
+          path: '/food/new',
+          builder: (context, state) {
+            final extra = state.extra;
+            if (extra is CustomFoodDraft) {
+              return CustomFoodScreen(
+                existing: extra.existing,
+                prefill: extra.prefill,
+                barcode: extra.barcode,
+                autoEstimate: extra.autoEstimate,
+                autoLabel: extra.autoLabel,
+                autoPhoto: extra.autoPhoto,
+              );
+            }
+            return const CustomFoodScreen();
+          },
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          barcodeFoodServiceProvider.overrideWithValue(service),
+        ],
+        child: MaterialApp.router(
+          theme: AppTheme.light(),
+          routerConfig: router,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).first, '6978193750023');
+    await tester.tap(find.text('查询'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('暂未查到该条码商品'), findsOneWidget);
+    await tester.tap(find.text('拍包装营养表'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('自定义食物'), findsOneWidget);
+    expect(find.textContaining('拍下包装上的「营养成分表」'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

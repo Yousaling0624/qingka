@@ -43,6 +43,8 @@ class CustomFoodDraft {
     this.prefill,
     this.barcode,
     this.autoEstimate = false,
+    this.autoLabel = false,
+    this.autoPhoto = false,
   });
 
   final Food? existing;
@@ -53,6 +55,13 @@ class CustomFoodDraft {
   /// after the first frame so scanned barcodes without catalog nutrition can
   /// be filled in one step.
   final bool autoEstimate;
+
+  /// When true, opens the "拍包装营养表" photo picker right after the first
+  /// frame (used when a scanned barcode is not in any catalog).
+  final bool autoLabel;
+
+  /// When true, opens the "拍照添加" photo picker right after the first frame.
+  final bool autoPhoto;
 }
 
 class CustomFoodScreen extends ConsumerStatefulWidget {
@@ -62,6 +71,8 @@ class CustomFoodScreen extends ConsumerStatefulWidget {
     this.prefill,
     this.barcode,
     this.autoEstimate = false,
+    this.autoLabel = false,
+    this.autoPhoto = false,
   });
 
   /// When set, the form edits this food in place instead of creating a new one.
@@ -74,6 +85,8 @@ class CustomFoodScreen extends ConsumerStatefulWidget {
   final String? barcode;
 
   final bool autoEstimate;
+  final bool autoLabel;
+  final bool autoPhoto;
 
   @override
   ConsumerState<CustomFoodScreen> createState() => _CustomFoodScreenState();
@@ -110,7 +123,11 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
   void initState() {
     super.initState();
     final initial = widget.existing ?? widget.prefill;
-    if (initial == null) return;
+    if (initial != null) _fillInitial(initial);
+    _scheduleAutoAction(initial);
+  }
+
+  void _fillInitial(Food initial) {
     _name.text = initial.name;
     _category = initial.category;
     if (initial.caloriesPer100g > 0 || widget.existing != null) {
@@ -141,13 +158,27 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
       draft.grams.text = formatEditableNumber(unit.grams);
       _units.add(draft);
     }
-    if (widget.autoEstimate &&
+  }
+
+  /// Runs the photo/label/estimate helper once after the first frame when the
+  /// screen was opened from a scanned barcode that needs filling in.
+  void _scheduleAutoAction(Food? initial) {
+    final autoEstimate =
+        widget.autoEstimate &&
         widget.existing == null &&
-        initial.caloriesPer100g == 0) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _estimate(silent: true);
-      });
-    }
+        initial != null &&
+        initial.caloriesPer100g == 0;
+    if (!widget.autoLabel && !widget.autoPhoto && !autoEstimate) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.autoLabel) {
+        _addFromLabel();
+      } else if (widget.autoPhoto) {
+        _addFromPhoto();
+      } else {
+        _estimate(silent: true);
+      }
+    });
   }
 
   @override
@@ -168,6 +199,19 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
 
   double _value(TextEditingController controller) =>
       double.tryParse(controller.text.trim()) ?? 0;
+
+  /// Scanned barcode products are saved under `barcode-<code>` ids and can be
+  /// zero-calorie (plain water, zero-calorie drinks). Manual custom foods still
+  /// require a calorie figure.
+  bool get _allowsZeroCalories {
+    final barcode = widget.barcode;
+    if (barcode != null &&
+        BarcodeFoodService.normalizeBarcode(barcode).isNotEmpty) {
+      return true;
+    }
+    return widget.existing?.id.startsWith(BarcodeFoodService.foodIdPrefix) ??
+        false;
+  }
 
   static String _number(num value) {
     final rounded = (value * 10).roundToDouble() / 10;
@@ -455,7 +499,7 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
       showAppSnack(context, '营养值不能是负数', error: true);
       return;
     }
-    if (calories == 0) {
+    if (calories == 0 && !_allowsZeroCalories) {
       showAppSnack(context, '每 100g 热量不能为 0', error: true);
       return;
     }

@@ -323,12 +323,16 @@ class _BarcodeScanScreenState extends ConsumerState<BarcodeScanScreen> {
     required String barcode,
     BarcodeProduct? product,
     bool autoEstimate = false,
+    bool autoLabel = false,
+    bool autoPhoto = false,
   }) async {
     final draft = CustomFoodDraft(
       existing: product?.existingFood,
       prefill: product?.existingFood == null ? product?.toFood() : null,
       barcode: barcode,
       autoEstimate: autoEstimate,
+      autoLabel: autoLabel,
+      autoPhoto: autoPhoto,
     );
     final saved = await context.push<Food>('/food/new', extra: draft);
     if (!mounted || saved == null) return;
@@ -342,11 +346,6 @@ class _BarcodeScanScreenState extends ConsumerState<BarcodeScanScreen> {
         _initPortion(refreshed.product!);
       }
     });
-  }
-
-  void _openPhotoFallback() {
-    final day = Uri.encodeComponent(widget.day.toIso8601String());
-    context.push('/photo?meal=$_meal&day=$day');
   }
 
   @override
@@ -615,7 +614,7 @@ class _BarcodeScanScreenState extends ConsumerState<BarcodeScanScreen> {
                 Text('支持常见预包装食品条形码', style: t.text.bodyStrong),
                 SizedBox(height: t.space.xxxs),
                 Text(
-                  '先匹配本机已保存的条码，再查国内条码库与 Open Food Facts；缺营养时会尝试按品名从本地食物库或 AI 补全，扫不到的商品新建一次即可离线记住。',
+                  '先匹配本机已保存的条码，再查 Open Food Facts、国家营养标签库与追溯平台；缺营养时会尝试用本地食物库或 AI 补全，仍查不到可拍包装营养表或新建一次，之后扫同一条码会自动识别。',
                   style: t.text.caption,
                 ),
               ],
@@ -853,17 +852,17 @@ class _BarcodeScanScreenState extends ConsumerState<BarcodeScanScreen> {
           ),
           SizedBox(height: t.space.xs),
           Text(
-            '条码：$barcode。国内条码库与在线营养库暂未收录，可让 AI 估算、拍包装营养表或手动新建一次；保存后再扫同一条码会自动识别。',
+            '条码：$barcode。免费条码库暂未收录该商品，可以直接拍包装上的营养成分表、拍照识别商品，或手动填写一次；保存后再扫同一条码会自动识别。',
             style: t.text.caption,
           ),
           SizedBox(height: t.space.md),
           PillButton(
-            label: 'AI 估算 / 手动新建',
-            icon: Icons.auto_awesome_rounded,
+            label: '拍包装营养表',
+            icon: Icons.receipt_long_rounded,
             style: PillButtonStyle.primary,
             expand: true,
             onPressed: () =>
-                _openCreateOrEdit(barcode: barcode, autoEstimate: false),
+                _openCreateOrEdit(barcode: barcode, autoLabel: true),
           ),
           SizedBox(height: t.space.sm),
           Row(
@@ -871,20 +870,21 @@ class _BarcodeScanScreenState extends ConsumerState<BarcodeScanScreen> {
               Expanded(
                 child: PillButton(
                   label: '拍照识别',
-                  icon: Icons.camera_alt_rounded,
+                  icon: Icons.photo_camera_rounded,
                   style: PillButtonStyle.secondary,
                   expand: true,
-                  onPressed: _openPhotoFallback,
+                  onPressed: () =>
+                      _openCreateOrEdit(barcode: barcode, autoPhoto: true),
                 ),
               ),
               SizedBox(width: t.space.sm),
               Expanded(
                 child: PillButton(
-                  label: '重新扫码',
-                  icon: Icons.refresh_rounded,
+                  label: '手动新建',
+                  icon: Icons.edit_outlined,
                   style: PillButtonStyle.secondary,
                   expand: true,
-                  onPressed: _resetScan,
+                  onPressed: () => _openCreateOrEdit(barcode: barcode),
                 ),
               ),
             ],
@@ -901,6 +901,7 @@ class _BarcodeScanScreenState extends ConsumerState<BarcodeScanScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(Icons.error_outline_rounded, color: t.warningStrong),
               SizedBox(width: t.space.sm),
@@ -913,9 +914,9 @@ class _BarcodeScanScreenState extends ConsumerState<BarcodeScanScreen> {
             ],
           ),
           SizedBox(height: t.space.md),
-          Row(
-            children: [
-              if (normalized.isNotEmpty) ...[
+          if (normalized.isNotEmpty) ...[
+            Row(
+              children: [
                 Expanded(
                   child: PillButton(
                     label: '重试',
@@ -935,18 +936,25 @@ class _BarcodeScanScreenState extends ConsumerState<BarcodeScanScreen> {
                     onPressed: () => _openCreateOrEdit(barcode: normalized),
                   ),
                 ),
-              ] else
-                Expanded(
-                  child: PillButton(
-                    label: '重新扫码',
-                    icon: Icons.refresh_rounded,
-                    style: PillButtonStyle.primary,
-                    expand: true,
-                    onPressed: _resetScan,
-                  ),
-                ),
-            ],
-          ),
+              ],
+            ),
+            SizedBox(height: t.space.sm),
+            PillButton(
+              label: '拍包装营养表',
+              icon: Icons.receipt_long_rounded,
+              style: PillButtonStyle.secondary,
+              expand: true,
+              onPressed: () =>
+                  _openCreateOrEdit(barcode: normalized, autoLabel: true),
+            ),
+          ] else
+            PillButton(
+              label: '重新扫码',
+              icon: Icons.refresh_rounded,
+              style: PillButtonStyle.primary,
+              expand: true,
+              onPressed: _resetScan,
+            ),
         ],
       ),
     );

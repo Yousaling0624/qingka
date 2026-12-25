@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
 
@@ -137,7 +139,9 @@ class BarcodeLookupResult {
   final String? errorMessage;
 }
 
-/// Resolves packaged food barcodes locally first, then via Open Food Facts.
+/// Resolves packaged food barcodes locally first, then via key-free public
+/// catalogs: Open Food Facts, the China CDC prepackaged food nutrition label
+/// database, and the China traceability platform.
 ///
 /// Scanned products use deterministic ids (`barcode-<code>`) so repeat scans
 /// work offline without adding a separate table or schema migration.
@@ -149,8 +153,8 @@ class BarcodeFoodService {
   final Dio _dio;
 
   /// Session cache of remote barcode results (keyed by the scanned code) so
-  /// rescanning the same barcode doesn't burn domestic catalog's tiny
-  /// anonymous daily quota. Local `Foods` rows are always checked first.
+  /// rescanning the same barcode doesn't repeat network lookups. Local `Foods`
+  /// rows are always checked first.
   final Map<String, BarcodeLookupResult> _remoteCache = {};
 
   /// Optional local-library + AI nutrition resolver used when a domestic
@@ -162,7 +166,20 @@ class BarcodeFoodService {
       'code,product_name,product_name_zh,product_name_zh_hans,'
       'brands,quantity,serving_size,serving_quantity,nutriments,categories_tags';
 
-  static const _cnBarcodeUrl = 'https://v1.apizero.cn/api/barcode-lookup';
+  /// China CDC National Institute for Nutrition and Health's prepackaged food
+  /// nutrition label database. Barcode search returns a JSON list (served as
+  /// `text/html`); detail pages hold the official label table (some products
+  /// have no detail page yet, in which case only the product name is used).
+  static const _chinaLabelSearchUrl =
+      'https://nlc.chinanutri.cn/FoodQueryAction!queryFoodList.do';
+  static const _chinaLabelDetailBase = 'https://nlc.chinanutri.cn/food/';
+  static const _chinaLabelOrigin = 'https://nlc.chinanutri.cn/';
+
+  /// China traceability platform public product lookup: covers newer GS1-69
+  /// registrations the label database has not indexed, and returns product
+  /// name / brand / spec / manufacturer but no nutrition numbers.
+  static const _chinaTraceUrl =
+      'https://webapp.chinatrace.org/api/getProductDataPage';
 
   static Dio _defaultDio() => Dio(
     BaseOptions(
@@ -212,8 +229,11 @@ class BarcodeFoodService {
     return candidates;
   }
 
+  /// Prefix of deterministic `Foods.id` values bound to a scanned barcode.
+  static const foodIdPrefix = 'barcode-';
+
   /// Deterministic `Foods.id` for a normalized barcode.
-  static String foodIdFor(String barcode) => 'barcode-$barcode';
+  static String foodIdFor(String barcode) => '$foodIdPrefix$barcode';
 
   Future<BarcodeLookupResult> lookup(String rawCode) async {
     final code = normalizeBarcode(rawCode);
@@ -228,7 +248,7 @@ class BarcodeFoodService {
       final local = await db.getFoodById(foodIdFor(candidate));
       if (local != null) {
         return BarcodeLookupResult.foundLocal(
-          _productFromFood(local.id.replaceFirst('barcode-', ''), local),
+          _productFromFood(local.id.replaceFirst(foodIdPrefix, ''), local),
         );
       }
     }
@@ -238,8 +258,12 @@ class BarcodeFoodService {
       return cached;
     }
 
-    var offReachable = true;
-    var offRateLimited = false;
+    // Tracks whether at least one catalog answered (even with "not found" or
+    // a rate limit). Only when every source is unreachable do we surface a
+    // network error instead of "not found".
+    var anySourceReachable = false;
+
+    // 1. Open Food Facts: strongest coverage for imported products.
     try {
       for (final candidate in lookupCandidates(code)) {
         final response = await _dio.get<Map<String, dynamic>>(
@@ -249,10 +273,7 @@ class BarcodeFoodService {
             validateStatus: (status) => status != null && status < 500,
           ),
         );
-        if (response.statusCode == 429) {
-          offRateLimited = true;
-          continue;
-        }
+        anySourceReachable = true;
         if (response.statusCode != 200) continue;
         final data = response.data;
         if (data == null || data['status'] == 0) continue;
@@ -268,38 +289,41 @@ class BarcodeFoodService {
         }
       }
     } on DioException {
-      offReachable = false;
+      // Unreachable; the domestic sources below may still answer.
     }
 
-    // Domestic GS1-69 catalog: Open Food Facts has sparse Chinese coverage.
+    // 2. China CDC nutrition label database: the only key-free source that
+    // returns per-100g nutrition straight from the official label table.
+    BarcodeProduct? labelProduct;
     try {
-      final cnResult = await _lookupCnCatalog(code);
-      if (cnResult != null) {
-        final enriched = await _enrichNutrition(cnResult);
-        return _cacheResult(BarcodeLookupResult.foundRemote(enriched));
-      }
-    } on DioException catch (e) {
-      // Quota/rate-limit errors must not masquerade as "product not found".
-      final body = e.response?.data;
-      final msg = body is Map ? body['msg']?.toString() : null;
-      if (e.response?.statusCode == 429 || (msg?.isNotEmpty ?? false)) {
-        return BarcodeLookupResult.error(
-          code,
-          msg != null && msg.isNotEmpty
-              ? '国内条码库查询受限：$msg。可手动新建或用 AI/营养表填入'
-              : '国内条码库查询受限（免费额度已用完或请求过频），可手动新建或用 AI 填入',
-        );
-      }
-      if (offRateLimited) {
-        return BarcodeLookupResult.error(code, '条码查询服务暂时限流，请稍后再试或手动新建该商品');
-      }
+      labelProduct = await _lookupChinaLabelDb(code);
+      anySourceReachable = true;
+    } on DioException {
+      // Unreachable; fall through to the next source.
+    }
+    if (labelProduct != null && labelProduct.nutritionComplete) {
+      final enriched = await _enrichNutrition(labelProduct);
+      return _cacheResult(BarcodeLookupResult.foundRemote(enriched));
     }
 
-    if (!offReachable) {
-      return BarcodeLookupResult.error(code, '网络异常，未能连上条码查询服务，请检查网络后重试或手动新建');
+    // 3. China traceability platform: newer GS1-69 registrations, name/brand/
+    // spec only (no nutrition), preferred over a bare name from step 2.
+    BarcodeProduct? traceProduct;
+    try {
+      traceProduct = await _lookupChinaTrace(code);
+      anySourceReachable = true;
+    } on DioException {
+      // Unreachable; keep whatever step 2 returned.
     }
-    if (offRateLimited) {
-      return BarcodeLookupResult.error(code, '条码查询服务暂时限流，请稍后再试或手动新建该商品');
+
+    final matched = traceProduct ?? labelProduct;
+    if (matched != null) {
+      final enriched = await _enrichNutrition(matched);
+      return _cacheResult(BarcodeLookupResult.foundRemote(enriched));
+    }
+
+    if (!anySourceReachable) {
+      return BarcodeLookupResult.error(code, '网络异常，未能连上条码查询服务，请检查网络后重试');
     }
     return _cacheResult(BarcodeLookupResult.notFound(code));
   }
@@ -341,45 +365,405 @@ class BarcodeFoodService {
   static bool _looksNonFood(String name) =>
       _nonFoodKeywords.any((kw) => name.contains(kw));
 
-  /// Queries a key-free Chinese retail barcode catalog (apizero) that covers
-  /// GS1-69 products missing from Open Food Facts. Returns null when not found.
-  Future<BarcodeProduct?> _lookupCnCatalog(String code) async {
-    Response<dynamic> response;
-    try {
-      response = await _dio.get<dynamic>(
-        _cnBarcodeUrl,
-        queryParameters: {'barcode': code},
-        options: Options(validateStatus: (status) => status != null),
-      );
-    } on DioException {
-      return null;
-    }
-    final data = response.data;
-    if (data is! Map) return null;
-    final businessCode = _num(data['code'])?.toInt();
-    if (businessCode != 0) {
-      final msg = data['msg']?.toString() ?? '';
-      // 4030 = anonymous daily quota exhausted, 4029 = QPS rate limit.
-      if (businessCode == 4030 ||
-          businessCode == 4029 ||
-          response.statusCode == 429) {
-        throw DioException(
-          requestOptions: response.requestOptions,
-          response: response,
-          type: DioExceptionType.badResponse,
-          message: msg,
+  static const _plainWaterKeywords = ['天然水', '纯净水', '矿泉水', '饮用水', '山泉水'];
+
+  static const _flavoredDrinkKeywords = [
+    '饮料',
+    '饮品',
+    '风味',
+    '果汁',
+    '果味',
+    '茶',
+    '咖啡',
+    '汽水',
+    '苏打',
+    '可乐',
+    '乳',
+    '糖',
+    '电解质',
+    '维生素',
+    '能量',
+    '气泡',
+  ];
+
+  /// True for unflavoured bottled water, whose nutrition label is all zeros.
+  static bool _isPlainWater(String name) =>
+      _plainWaterKeywords.any(name.contains) &&
+      !_flavoredDrinkKeywords.any(name.contains);
+
+  /// Queries the China CDC prepackaged food nutrition label database.
+  ///
+  /// The search endpoint returns a JSON list (sometimes labelled
+  /// `text/html`) with `unid`, `productName` and `barCode`. A matching
+  /// product's detail page carries the official label table; most products do
+  /// not have one yet, in which case only the name is returned and nutrition
+  /// is filled in later by [_enrichNutrition] or the user.
+  Future<BarcodeProduct?> _lookupChinaLabelDb(String code) async {
+    final search = await _dio.post<dynamic>(
+      _chinaLabelSearchUrl,
+      data: {'keyword': code},
+      options: Options(
+        contentType: Headers.formUrlEncodedContentType,
+        headers: const {
+          'X-Requested-With': 'XMLHttpRequest',
+          'Referer': _chinaLabelOrigin,
+        },
+        responseType: ResponseType.plain,
+        validateStatus: (status) => status != null && status < 500,
+      ),
+    );
+    if (search.statusCode != 200) return null;
+    final hit = pickChinaLabelHit(code, _decodeJson(search.data));
+    if (hit == null) return null;
+    final name = _cleanString(hit['productName']);
+    if (name.isEmpty) return null;
+    final unid = _cleanString(hit['unid']);
+
+    if (unid.isNotEmpty) {
+      try {
+        final detail = await _dio.get<dynamic>(
+          '$_chinaLabelDetailBase${Uri.encodeComponent(unid)}.html',
+          options: Options(
+            headers: const {'Referer': _chinaLabelOrigin},
+            responseType: ResponseType.plain,
+            validateStatus: (status) => status != null && status < 500,
+          ),
         );
+        final html = detail.data;
+        if (detail.statusCode == 200 && html is String) {
+          return parseChinaLabelDetail(
+            barcode: code,
+            fallbackName: name,
+            html: html,
+          );
+        }
+      } on DioException {
+        // The detail page is optional; keep the name from the search list.
+      }
+    }
+    return _productWithoutNutrition(
+      barcode: code,
+      baseName: name,
+      brand: '',
+      quantity: '',
+    );
+  }
+
+  /// Picks the exact barcode match from the label database search JSON.
+  ///
+  /// The endpoint also does fuzzy name matching, so results whose `barCode`
+  /// differs from the scanned code are ignored.
+  static Map<String, dynamic>? pickChinaLabelHit(String barcode, Object? json) {
+    if (json is! List) return null;
+    for (final item in json) {
+      if (item is! Map) continue;
+      if (_cleanString(item['barCode']) == barcode) {
+        return Map<String, dynamic>.from(item);
+      }
+    }
+    return null;
+  }
+
+  /// Parses a product detail page from the China CDC nutrition label database.
+  ///
+  /// The page carries `生产厂家 / 品牌 / 食物类别 / 配料 / 净含量 / 条形码` as
+  /// `<br>`-separated lines plus a `<table>` nutrition label. Label tables are
+  /// often given per serving (e.g. `每份（30克）`) instead of per 100g, so
+  /// values are scaled to per 100g/100ml.
+  static BarcodeProduct parseChinaLabelDetail({
+    required String barcode,
+    required String fallbackName,
+    required String html,
+  }) {
+    final intro = _firstGroup(
+      html,
+      RegExp(
+        r'''<div[^>]*class=["']?product_introduce["']?[^>]*>([\s\S]*?)</div>''',
+        caseSensitive: false,
+      ),
+    );
+    final scope = intro ?? html;
+    final title = _cleanText(
+      _firstGroup(
+            scope,
+            RegExp(r'<h1[^>]*>([\s\S]*?)</h1>', caseSensitive: false),
+          ) ??
+          '',
+    );
+    final name = title.isNotEmpty ? title : fallbackName.trim();
+    final paragraph =
+        _firstGroup(
+          scope,
+          RegExp(r'<p[^>]*>([\s\S]*?)</p>', caseSensitive: false),
+        ) ??
+        '';
+    final fields = <String, String>{};
+    for (final rawLine in paragraph.split(
+      RegExp(r'<br\s*/?>', caseSensitive: false),
+    )) {
+      final line = _cleanText(rawLine);
+      final match = RegExp(r'^([^:：]{1,12})[:：]\s*(.*)$').firstMatch(line);
+      if (match == null) continue;
+      final key = match.group(1)!.trim();
+      final value = match.group(2)!.trim();
+      if (key.isNotEmpty && value.isNotEmpty) {
+        fields.putIfAbsent(key, () => value);
+      }
+    }
+
+    final brand = fields['品牌'] ?? '';
+    final categoryHint = fields['食物类别'] ?? '';
+    final netContent = fields['净含量'] ?? '';
+    final displayName = _composeDisplayName(name, brand);
+    final category = _inferCategory(name: displayName, tags: [categoryHint]);
+    final portion = _parsePortion(
+      servingQuantity: null,
+      servingSize: '',
+      quantity: netContent,
+      category: category,
+    );
+
+    final nutrition = _parseChinaLabelNutrition(html);
+    final calories = nutrition?.calories ?? 0;
+    final protein = nutrition?.protein ?? 0;
+    final fat = nutrition?.fat ?? 0;
+    final carbs = nutrition?.carbs ?? 0;
+    final sodium = nutrition?.sodium ?? 0;
+    final complete = calories > 0 || protein > 0 || fat > 0 || carbs > 0;
+
+    return BarcodeProduct(
+      barcode: barcode,
+      name: displayName,
+      brand: brand,
+      category: category,
+      caloriesPer100g: calories,
+      proteinPer100g: protein,
+      fatPer100g: fat,
+      carbsPer100g: carbs,
+      sodiumPer100g: sodium,
+      defaultPortionGrams: portion.grams,
+      portionLabel: portion.label,
+      units: portion.units,
+      source: 'barcode',
+      nutritionComplete: complete,
+    );
+  }
+
+  /// Parses the nutrition table on a label database detail page and scales
+  /// every value to per 100g/100ml. Returns null when the table or its serving
+  /// basis (`每100克` / `每100毫升` / `每份（30克）`) cannot be understood.
+  static ({
+    double calories,
+    double protein,
+    double fat,
+    double carbs,
+    double sodium,
+  })?
+  _parseChinaLabelNutrition(String html) {
+    final table = _firstGroup(
+      html,
+      RegExp(r'<table[\s\S]*?</table>', caseSensitive: false),
+    );
+    if (table == null) return null;
+    final rows = <List<String>>[];
+    for (final row in RegExp(
+      r'<tr[^>]*>([\s\S]*?)</tr>',
+      caseSensitive: false,
+    ).allMatches(table)) {
+      final cells = <String>[];
+      for (final cell in RegExp(
+        r'<t[dh][^>]*>([\s\S]*?)</t[dh]>',
+        caseSensitive: false,
+      ).allMatches(row.group(1)!)) {
+        cells.add(_cleanText(cell.group(1)!));
+      }
+      if (cells.isNotEmpty) rows.add(cells);
+    }
+    if (rows.length < 2) return null;
+    final basisGrams = _parseLabelBasisGrams(rows.first);
+    if (basisGrams == null || basisGrams <= 0) return null;
+
+    ({String label, String value})? cellOf(List<String> labels) {
+      for (final row in rows.skip(1)) {
+        if (row.length < 2) continue;
+        final key = row.first.replaceAll(RegExp(r'\s+'), '');
+        if (labels.any(key.startsWith)) return (label: key, value: row[1]);
       }
       return null;
     }
-    final payload = data['data'];
-    if (payload is! Map || payload['found'] == false) return null;
-    final name = _cleanString(payload['name']);
-    final brand = _cleanString(payload['brand']);
-    final spec = _cleanString(payload['spec']);
-    if (name.isEmpty && brand.isEmpty) return null;
-    final fullName = _composeDisplayName(name, brand);
-    final quantity = spec.isNotEmpty ? spec : name;
+
+    final energyCell = cellOf(const ['能量', '热量']);
+    final energyRaw = energyCell?.value;
+    final proteinRaw = cellOf(const ['蛋白质'])?.value;
+    final fatRaw = cellOf(const ['脂肪'])?.value;
+    final carbsRaw = cellOf(const ['碳水化合物'])?.value;
+    final sodiumRaw = cellOf(const ['钠'])?.value;
+
+    final energyKcal = _parseLabelNumber(
+      energyRaw,
+      energy: true,
+      rowLabel: energyCell?.label,
+    );
+    final protein = _parseLabelNumber(proteinRaw);
+    final fat = _parseLabelNumber(fatRaw);
+    final carbs = _parseLabelNumber(carbsRaw);
+    final sodium = _parseLabelNumber(sodiumRaw, sodium: true);
+    if (energyKcal == null &&
+        protein == null &&
+        fat == null &&
+        carbs == null &&
+        sodium == null) {
+      return null;
+    }
+
+    final scale = 100 / basisGrams;
+    return (
+      calories: _round1(_clampNonNegative(energyKcal ?? 0) * scale),
+      protein: _round1(_clampNonNegative(protein ?? 0) * scale),
+      fat: _round1(_clampNonNegative(fat ?? 0) * scale),
+      carbs: _round1(_clampNonNegative(carbs ?? 0) * scale),
+      sodium: _round1(_clampNonNegative(sodium ?? 0) * scale),
+    );
+  }
+
+  /// Reads the serving basis from a label table header, e.g. `每100毫升` → 100,
+  /// `每份（30克）` → 30, `每1份（30克）` / `每2片（20克）` → the gram figure
+  /// in parentheses, or `每份（约30克）` → 30.
+  static double? _parseLabelBasisGrams(List<String> header) {
+    final pattern = RegExp(
+      r'每\s*(?:约\s*)?'
+      r'(?:(?:\d+(?:\.\d+)?\s*)?(?:份|袋|包|瓶|盒|罐|支|块|片|杯|条|根|枚))?\s*'
+      r'[（(]?\s*(?:约\s*)?'
+      r'(\d+(?:\.\d+)?)\s*(千克|克|毫升|升|kg|g|ml|l)',
+      caseSensitive: false,
+    );
+    for (final cell in header) {
+      final match = pattern.firstMatch(cell);
+      if (match == null) continue;
+      final value = double.tryParse(match.group(1)!);
+      if (value == null || value <= 0) continue;
+      final unit = match.group(2)!.toLowerCase();
+      return switch (unit) {
+        '千克' || 'kg' || '升' || 'l' => value * 1000,
+        _ => value,
+      };
+    }
+    return null;
+  }
+
+  /// Parses one nutrient cell. Energy cells are kJ unless labelled kcal;
+  /// sodium may be given in g. Returns null for blank/dash cells.
+  static double? _parseLabelNumber(
+    String? raw, {
+    bool energy = false,
+    bool sodium = false,
+    String? rowLabel,
+  }) {
+    if (raw == null) return null;
+    final text = raw.replaceAll(',', '').trim();
+    if (text.isEmpty) return null;
+    if (energy) return _parseLabelEnergyKcal(text, rowLabel: rowLabel);
+    final match = RegExp(r'(\d+(?:\.\d+)?)').firstMatch(text);
+    if (match == null) return null;
+    final value = double.tryParse(match.group(1)!);
+    if (value == null) return null;
+    if (sodium &&
+        RegExp(
+          r'^\d+(?:\.\d+)?\s*(g|克)$',
+          caseSensitive: false,
+        ).hasMatch(text)) {
+      return value * 1000;
+    }
+    return value;
+  }
+
+  /// Converts a Chinese label energy cell to kcal. Labels commonly print kJ
+  /// first and kcal in parentheses (`678kJ（162kcal）`), so an explicit kcal
+  /// figure always wins over the first number; a bare number takes its unit
+  /// from the cell or row label and otherwise defaults to kJ.
+  static double? _parseLabelEnergyKcal(String text, {String? rowLabel}) {
+    final kcal = RegExp(
+      r'(\d+(?:\.\d+)?)\s*(?:kcal|千卡|大卡)',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (kcal != null) return double.tryParse(kcal.group(1)!);
+    final kj = RegExp(
+      r'(\d+(?:\.\d+)?)\s*(?:kj|千焦)',
+      caseSensitive: false,
+    ).firstMatch(text);
+    final number = kj ?? RegExp(r'(\d+(?:\.\d+)?)').firstMatch(text);
+    if (number == null) return null;
+    final value = double.tryParse(number.group(1)!);
+    if (value == null) return null;
+    if (kj != null) return value / 4.184;
+    final lowerText = text.toLowerCase();
+    final label = rowLabel ?? '';
+    final lowerLabel = label.toLowerCase();
+    final mentionsKcal =
+        lowerText.contains('kcal') ||
+        text.contains('千卡') ||
+        text.contains('大卡') ||
+        lowerLabel.contains('kcal') ||
+        label.contains('千卡') ||
+        label.contains('大卡');
+    final mentionsKj =
+        lowerText.contains('kj') ||
+        text.contains('千焦') ||
+        lowerLabel.contains('kj') ||
+        label.contains('千焦');
+    if (mentionsKcal && !mentionsKj) return value;
+    return value / 4.184;
+  }
+
+  /// Queries the China traceability platform for a GS1-69 product. Returns
+  /// null when the code is not registered, not activated, or has no product
+  /// name (some entries only expose the manufacturer).
+  Future<BarcodeProduct?> _lookupChinaTrace(String code) async {
+    final response = await _dio.get<dynamic>(
+      _chinaTraceUrl,
+      queryParameters: {'productCode': code},
+      options: Options(
+        responseType: ResponseType.plain,
+        validateStatus: (status) => status != null && status < 500,
+      ),
+    );
+    if (response.statusCode != 200) return null;
+    return parseChinaTraceProduct(code, _decodeJson(response.data));
+  }
+
+  /// Parses the traceability platform JSON into a name/brand/spec product
+  /// without nutrition numbers. A hit requires a non-empty `itemName`.
+  static BarcodeProduct? parseChinaTraceProduct(String barcode, Object? json) {
+    if (json is! Map) return null;
+    final data = json['data'];
+    if (data is! Map) return null;
+    final product = data['productBo'];
+    if (product is! Map) return null;
+    final itemName = _cleanString(product['itemName']);
+    if (itemName.isEmpty) return null;
+    final brand = _cleanString(product['brandName']);
+    var quantity = _cleanString(product['itemSpecification']);
+    if (quantity.isEmpty) {
+      final net = _cleanString(product['netContent']);
+      final unit = _cleanString(product['netContentUnit']);
+      quantity = '$net$unit';
+    }
+    return _productWithoutNutrition(
+      barcode: barcode,
+      baseName: itemName,
+      brand: brand,
+      quantity: quantity,
+    );
+  }
+
+  /// Builds a product matched by name only (no nutrition numbers yet).
+  static BarcodeProduct _productWithoutNutrition({
+    required String barcode,
+    required String baseName,
+    required String brand,
+    required String quantity,
+  }) {
+    final fullName = _composeDisplayName(baseName.trim(), brand.trim());
     final category = _inferCategory(name: fullName, tags: const []);
     final portion = _parsePortion(
       servingQuantity: null,
@@ -388,9 +772,9 @@ class BarcodeFoodService {
       category: category,
     );
     return BarcodeProduct(
-      barcode: code,
+      barcode: barcode,
       name: fullName,
-      brand: brand,
+      brand: brand.trim(),
       category: category,
       caloriesPer100g: 0,
       proteinPer100g: 0,
@@ -405,14 +789,59 @@ class BarcodeFoodService {
     );
   }
 
+  static Object? _decodeJson(Object? data) {
+    if (data is! String) return data;
+    final text = data.trim();
+    if (text.isEmpty) return null;
+    try {
+      return jsonDecode(text);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  static String _cleanText(String html) => html
+      .replaceAll(RegExp(r'<[^>]+>'), ' ')
+      .replaceAll('&nbsp;', ' ')
+      .replaceAll('&amp;', '&')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+
+  static String? _firstGroup(String input, RegExp pattern) {
+    final match = pattern.firstMatch(input);
+    if (match == null) return null;
+    return match.groupCount >= 1 ? match.group(1) : match.group(0);
+  }
+
   /// Fills in missing nutrition (and a matching product name) from the local
   /// food library first, then from the configured AI / local model when one is
   /// available. Never throws: failures leave the product name + portion ready
   /// for manual or AI-label completion.
   Future<BarcodeProduct> _enrichNutrition(BarcodeProduct product) async {
-    final library = foodLibrary;
-    if (library == null || product.nutritionComplete) return product;
+    if (product.nutritionComplete) return product;
     if (_looksNonFood(product.name)) return product;
+    // Plain bottled water is a zero-nutrition food; no catalog or AI is needed
+    // (and a 0 kcal estimate would otherwise be discarded as "missing").
+    if (_isPlainWater(product.name)) {
+      return BarcodeProduct(
+        barcode: product.barcode,
+        name: product.name,
+        brand: product.brand,
+        category: product.category,
+        caloriesPer100g: 0,
+        proteinPer100g: 0,
+        fatPer100g: 0,
+        carbsPer100g: 0,
+        sodiumPer100g: 0,
+        defaultPortionGrams: product.defaultPortionGrams,
+        portionLabel: product.portionLabel,
+        units: product.units,
+        source: product.source,
+        nutritionComplete: true,
+      );
+    }
+    final library = foodLibrary;
+    if (library == null) return product;
 
     try {
       final AiConfig? config = await _loadAiConfig();
@@ -774,6 +1203,10 @@ class BarcodeFoodService {
       '果汁',
       '苏打',
       '矿泉水',
+      '天然水',
+      '纯净水',
+      '饮用水',
+      '山泉',
       '气泡水',
     ])) {
       return '饮品';
