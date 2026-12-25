@@ -13,7 +13,7 @@ import 'local_model_store.dart';
 
 /// Human-readable reason the lite tier rejects a request.
 const liteVisionUnsupportedMessage =
-    '极速档 0.8B 仅支持单个食物的文字识别，不支持拍照或营养表 OCR；请切换到 2B 主力档或配置 API Key';
+    '极速档 0.8B 仅支持单个食物的文字识别，不支持拍照或营养表 OCR；请切换到 2B 主力档，或使用可用的云端 API 识别';
 
 const liteMultiItemMessage = '极速档一次只识别一个食物，请拆成多次记录，或切换到 2B 主力档';
 
@@ -102,6 +102,7 @@ class LocalModelService extends ChangeNotifier {
   ModelDownloadCancelToken? _downloadToken;
   Future<void> _queue = Future<void>.value();
   bool _disposed = false;
+  int _resetGeneration = 0;
 
   LocalModelState get state => _state;
 
@@ -112,7 +113,9 @@ class LocalModelService extends ChangeNotifier {
   Future<void> initialize() => _initFuture ??= _initialize();
 
   Future<void> _initialize() async {
+    final generation = _resetGeneration;
     var selected = LocalModelTier.standard;
+    var source = LocalModelDownloadSource.domestic;
     try {
       final raw = await _getDb().getSetting(SettingsKeys.localModelTier);
       selected = LocalModelTier.values.firstWhere(
@@ -121,6 +124,15 @@ class LocalModelService extends ChangeNotifier {
       );
     } catch (_) {
       // Reading the preference is best-effort; default to the 2B tier.
+    }
+    try {
+      final raw = await _getDb().getSetting(SettingsKeys.localModelSource);
+      source = LocalModelDownloadSource.values.firstWhere(
+        (item) => item.name == raw,
+        orElse: () => LocalModelDownloadSource.domestic,
+      );
+    } catch (_) {
+      // Default to the domestic mirror when the preference cannot be read.
     }
 
     final support = _platform;
@@ -136,6 +148,7 @@ class LocalModelService extends ChangeNotifier {
         }
       }
     }
+    if (_disposed || generation != _resetGeneration) return;
     _update(
       _state.copyWith(
         initialized: true,
@@ -143,8 +156,29 @@ class LocalModelService extends ChangeNotifier {
         unsupportedReason: support.reason,
         selectedTier: selected,
         installedTiers: installed,
+        downloadSource: source,
       ),
     );
+  }
+
+  /// Switches the preferred download endpoint. The other endpoint remains an
+  /// automatic fallback when the preferred one fails.
+  Future<void> setDownloadSource(LocalModelDownloadSource source) async {
+    await initialize();
+    if (_state.downloadingTier != null) {
+      throw LocalModelException('模型下载中，请等待完成或取消后再切换下载源');
+    }
+    final previous = _state.downloadSource;
+    if (previous == source) return;
+    _update(_state.copyWith(downloadSource: source));
+    try {
+      await _getDb().setSetting(SettingsKeys.localModelSource, source.name);
+    } catch (_) {
+      if (_state.downloadSource == source) {
+        _update(_state.copyWith(downloadSource: previous));
+      }
+      rethrow;
+    }
   }
 
   Future<void> selectTier(LocalModelTier tier) async {
@@ -194,6 +228,7 @@ class LocalModelService extends ChangeNotifier {
     try {
       await _store.download(
         spec,
+        source: _state.downloadSource,
         cancelToken: token,
         onProgress: (received, total) {
           if (_disposed || !identical(_downloadToken, token)) return;
@@ -299,6 +334,7 @@ class LocalModelService extends ChangeNotifier {
   /// Cancels any download, unloads the model and removes every tier. Used by
   /// "清空本机数据".
   Future<void> resetAll() async {
+    _resetGeneration++;
     final token = _downloadToken;
     _downloadToken = null;
     token?.cancel();
@@ -318,6 +354,7 @@ class LocalModelService extends ChangeNotifier {
     }
     try {
       await _getDb().setSetting(SettingsKeys.localModelTier, '');
+      await _getDb().setSetting(SettingsKeys.localModelSource, '');
     } catch (_) {
       // The database may already be cleared.
     }
@@ -328,6 +365,9 @@ class LocalModelService extends ChangeNotifier {
         unsupportedReason: _platform.reason,
       ),
     );
+    // Invalidate any initialize() that started while this reset was running.
+    _resetGeneration++;
+    _initFuture = null;
   }
 
   /// Runs [messages] on [tier], loading the model on demand.

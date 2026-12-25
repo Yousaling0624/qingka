@@ -11,18 +11,64 @@ const _describeExamples = [
 const _liteExamples = ['一碗米饭', '两个鸡蛋', '一个苹果'];
 
 extension on _DescribeLogScreenState {
+  /// Whether the next request will initially run on the 0.8B lite tier.
+  /// After a local result this also reflects the tier that actually served it,
+  /// including a cloud-failure fallback.
   bool get _useLiteLocal {
     final config = ref.watch(aiConfigProvider).value;
     final local = ref.watch(localModelProvider);
-    return (config == null || !config.hasKey) &&
-        local.isReady &&
-        local.selectedTier == LocalModelTier.lite;
+    if (config != null && !config.enabled) return false;
+    if (!local.isReady || local.selectedTier != LocalModelTier.lite) {
+      return false;
+    }
+    if (_local) return true;
+    return config == null ||
+        config.engine == AiEngine.local ||
+        !config.isChatReady;
   }
 
   List<Widget> _buildBody() {
     final t = context.tokens;
     final lite = _useLiteLocal;
+    final config = ref.watch(aiConfigProvider).value;
+    final localState = ref.watch(localModelProvider);
+    final aiDisabled = config != null && !config.enabled;
+    final localNotReady =
+        !aiDisabled && config?.engine == AiEngine.local && !localState.isReady;
     return [
+      if (aiDisabled) ...[
+        InlineNotice(
+          message: 'AI 功能已在「我的 → AI 功能」关闭；一句话记录暂不可用，可先手动添加，或到设置中重新启用 AI 功能。',
+          action: TextButton(
+            onPressed: () => context.push('/settings/ai'),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 32),
+              padding: EdgeInsets.symmetric(horizontal: t.space.xs),
+            ),
+            child: const Text('去设置'),
+          ),
+        ),
+        SizedBox(height: t.space.md),
+      ],
+      if (localNotReady) ...[
+        InlineNotice(
+          message: !localState.supported
+              ? '已选择本地模型，但当前设备不支持本地模型推理；请切换到云端 API。'
+              : '已选择本地模型，但模型尚未就绪；请下载本地模型，或切换到云端 API。',
+          icon: Icons.warning_amber_rounded,
+          color: t.warningStrong,
+          action: TextButton(
+            onPressed: () => context.push('/settings/ai'),
+            style: TextButton.styleFrom(
+              foregroundColor: t.warningStrong,
+              minimumSize: const Size(0, 32),
+              padding: EdgeInsets.symmetric(horizontal: t.space.xs),
+            ),
+            child: const Text('去设置'),
+          ),
+        ),
+        SizedBox(height: t.space.md),
+      ],
       if (_mock) ...[
         _MockNotice(onConfigure: () => context.push('/settings/ai')),
         SizedBox(height: t.space.md),
@@ -30,6 +76,7 @@ extension on _DescribeLogScreenState {
       if (_local) ...[
         _LocalNotice(
           lite: lite,
+          fallback: _fallback,
           onConfigure: () => context.push('/settings/ai/local'),
         ),
         SizedBox(height: t.space.md),
@@ -162,14 +209,26 @@ class _MockNotice extends StatelessWidget {
 }
 
 class _LocalNotice extends StatelessWidget {
-  const _LocalNotice({required this.lite, required this.onConfigure});
+  const _LocalNotice({
+    required this.lite,
+    required this.fallback,
+    required this.onConfigure,
+  });
 
   final bool lite;
+  final bool fallback;
   final VoidCallback onConfigure;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final message = fallback
+        ? lite
+              ? '云端 API 不可用或未配置，已自动切换到本地 0.8B 极速档：一次只识别一个食物，不支持多轮修改。'
+              : '云端 API 不可用或未配置，已自动切换到本地模型离线识别；本次结果由本机计算。'
+        : lite
+        ? '正在使用本地 0.8B 极速档离线识别：一次只识别一个食物，不支持多轮修改。'
+        : '正在使用本地模型离线识别，图片和文字不会上传。';
     return BentoCard(
       color: t.accentSoft,
       padding: EdgeInsets.all(t.space.md),
@@ -179,9 +238,7 @@ class _LocalNotice extends StatelessWidget {
           SizedBox(width: t.space.sm),
           Expanded(
             child: Text(
-              lite
-                  ? '正在使用本地 0.8B 极速档离线识别：一次只识别一个食物，不支持多轮修改。'
-                  : '正在使用本地模型离线识别，图片和文字不会上传。',
+              message,
               style: t.text.caption.copyWith(
                 color: t.accentStrong,
                 height: 1.45,

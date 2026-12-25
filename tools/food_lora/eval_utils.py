@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import statistics
 from collections import Counter, defaultdict
 from typing import Any
 
@@ -328,6 +329,11 @@ def _avg(values: list[Any]) -> float | None:
     return sum(nums) / len(nums) if nums else None
 
 
+def _median(values: list[Any]) -> float | None:
+    nums = [float(v) for v in values if v is not None]
+    return statistics.median(nums) if nums else None
+
+
 def _summarise_group(rows: list[dict[str, Any]]) -> dict[str, Any]:
     def col(key: str) -> list[Any]:
         return [row.get(key) for row in rows]
@@ -346,6 +352,7 @@ def _summarise_group(rows: list[dict[str, Any]]) -> dict[str, Any]:
                 "category_ok_rate": _rate(col("category_ok")),
                 "grams_mae": _avg(col("grams_abs_err")),
                 "calories_mape": _avg(col("calories_ape")),
+                "calories_median_ape": _median(col("calories_ape")),
                 "calories_within_10_rate": _rate(col("calories_within_10")),
                 "calories_within_20_rate": _rate(col("calories_within_20")),
                 "protein_mae": _avg(col("protein_abs_err")),
@@ -364,6 +371,7 @@ def _summarise_group(rows: list[dict[str, Any]]) -> dict[str, Any]:
                 "item_names_ok_rate": _rate(col("item_names_ok")),
                 "item_grams_mae": _avg(col("item_grams_mae")),
                 "item_calories_mape": _avg(col("item_calories_ape")),
+                "item_calories_median_ape": _median(col("item_calories_ape")),
                 "item_calories_within_20_rate": _avg(col("item_calories_within_20")),
                 "item_unit_ok_rate": _avg(col("item_unit_ok")),
                 "item_quantity_mae": _avg(col("item_quantity_abs_err")),

@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/db/app_database.dart';
 import '../../core/models/food_units.dart';
+import '../../core/models/models.dart';
 import '../../core/providers.dart';
 import '../../core/services/ai_service.dart';
 import '../../core/services/barcode_food_service.dart';
@@ -173,11 +174,12 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
       if (!mounted) return;
       if (suggestion == null) {
         setState(() => _estimating = false);
-        showAppSnack(
-          context,
-          '本地食物库没有这道菜，可到「我的 → AI 功能」配置 API Key 或下载本地模型，也可手动填写营养',
-          error: true,
-        );
+        final hint = config.engine == AiEngine.local
+            ? '本地食物库没有这道菜，且本地模型尚未就绪；可到「我的 → AI 功能」切回云端 API 或到「本地模型」下载模型，也可手动填写营养'
+            : !config.enabled
+            ? '本地食物库没有这道菜；AI 功能已关闭，可到「我的 → AI 功能」重新启用，也可手动填写营养'
+            : '本地食物库没有这道菜，可到「我的 → AI 功能」配置 API Key、切换本地模型或下载本地模型，也可手动填写营养';
+        showAppSnack(context, hint, error: true);
         return;
       }
       _applySuggestion(suggestion);
@@ -187,6 +189,8 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
         context,
         suggestion.fromLibrary
             ? '已从本地食物库填入营养、默认份量和单位（$sourceLabel），可继续微调'
+            : suggestion.fallbackFromCloud
+            ? '云端 API 不可用或未配置，已用本地模型估算并填入营养、默认份量和单位，可继续微调'
             : suggestion.local
             ? '已用本地模型估算填入营养、默认份量和单位，可继续微调'
             : '已按 AI 估算填入营养、默认份量和单位，可继续微调',
@@ -255,6 +259,8 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
           units: units,
           fromLibrary: false,
           source: 'ai',
+          local: result.local,
+          fallbackFromCloud: result.fallbackFromCloud,
         ),
       );
       setState(() => _recognizing = false);
@@ -265,6 +271,8 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
         context,
         result.mock
             ? '这是演示识别结果，配置 API Key 或下载本地模型后可识别真实照片；已填入可先修改'
+            : result.fallbackFromCloud
+            ? '云端 API 不可用或未配置，已自动用本地模型根据照片填入$extra，可继续修改'
             : result.local
             ? '已用本地模型根据照片填入$extra，可继续修改'
             : '已根据照片填入$extra，可继续修改',
@@ -327,12 +335,15 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
           fromLibrary: false,
           source: 'ai',
           local: estimate.local,
+          fallbackFromCloud: estimate.fallbackFromCloud,
         ),
       );
       setState(() => _readingLabel = false);
       showAppSnack(
         context,
-        estimate.local
+        estimate.fallbackFromCloud
+            ? '云端 API 不可用或未配置，已自动用本地模型识别营养表并换算为每 100g，请核对后保存'
+            : estimate.local
             ? '已用本地模型识别营养表并换算为每 100g，请核对后保存'
             : '已识别营养表并换算为每 100g，请核对后保存',
       );
