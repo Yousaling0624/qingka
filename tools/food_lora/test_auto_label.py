@@ -438,6 +438,25 @@ class AutoLabelUnitTests(unittest.TestCase):
         self.assertEqual(body["max_tokens"], 900)
         self.assertEqual(body["response_format"], {"type": "json_object"})
         self.assertIs(body["enable_thinking"], False)
+        self.assertEqual(
+            request.get_header("User-agent"), al.DEFAULT_USER_AGENT
+        )
+        self.assertIsNone(request.get_header("X-opencode-session"))
+
+        custom_cfg = al.TeacherConfig(
+            base_url="https://opencode.ai/inference/go/openai/v1",
+            model="deepseek-v4.1-flash",
+            api_key="secret",
+            user_agent="custom-agent/2.0",
+            extra_headers={"x-opencode-session": "sess-123"},
+        )
+        with mock.patch(
+            "auto_label.urllib.request.urlopen", return_value=FakeResponse(payload)
+        ) as fake_urlopen:
+            al._chat_completion(custom_cfg, [{"role": "user", "content": "hi"}], 0.3)
+        custom_request = fake_urlopen.call_args[0][0]
+        self.assertEqual(custom_request.get_header("User-agent"), "custom-agent/2.0")
+        self.assertEqual(custom_request.get_header("X-opencode-session"), "sess-123")
 
         list_payload = {
             "choices": [
@@ -694,6 +713,55 @@ class AutoLabelUnitTests(unittest.TestCase):
             )
             self.assertEqual(report2["non_food_images"], 2)
             self.assertEqual(report2["images_in_review_queue"], 3)
+
+            # CLI parsing and header wiring via main()
+            cli_out = root / "out_cli"
+            seen_headers: dict[str, str] = {}
+
+            def cli_completion(cfg, messages, temperature):
+                seen_headers.update(cfg.extra_headers or {})
+                return json.dumps(
+                    {"dishes": [gongbao(250, 500)]}, ensure_ascii=False
+                )
+
+            args_env_key = "FOOD_LABEL_API_KEY_TEST"
+            argv = [
+                "--api-key-env",
+                args_env_key,
+                "--images-dir",
+                str(images_dir),
+                "--out-dir",
+                str(cli_out),
+                "--base-url",
+                "https://opencode.ai/inference/go/openai/v1",
+                "--model",
+                "deepseek-v4.1-flash",
+                "--limit",
+                "1",
+                "--samples",
+                "1",
+                "--session-id",
+                "cli-session-1",
+                "--extra-headers",
+                '{"X-Custom": "yes"}',
+                "--quiet",
+            ]
+            with (
+                mock.patch.object(
+                    al, "_chat_completion", side_effect=cli_completion
+                ),
+                mock.patch.dict(
+                    "os.environ", {args_env_key: "secret-key"}, clear=False
+                ),
+            ):
+                self.assertEqual(al.main(argv), 0)
+            self.assertEqual(seen_headers["x-opencode-session"], "cli-session-1")
+            self.assertEqual(seen_headers["X-Custom"], "yes")
+            report_cli = json.loads(
+                (cli_out / "auto_label_report.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(report_cli["images_total"], 1)
+            self.assertTrue(report_cli["options"]["has_session_header"])
 
 
 if __name__ == "__main__":
