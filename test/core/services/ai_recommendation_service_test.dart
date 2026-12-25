@@ -19,7 +19,7 @@ class _FakeAiService extends AiService {
   Future<String> chatCompletion({
     required AiConfig config,
     required List<Map<String, dynamic>> messages,
-    double temperature = 0.2,
+    double? temperature = 0.2,
     int maxTokens = 700,
     bool jsonMode = false,
     bool visionRequest = false,
