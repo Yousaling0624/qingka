@@ -441,7 +441,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('本地离线识别'), findsOneWidget);
     expect(find.text('本地模型'), findsNWidgets(2));
-    expect(find.text('下载 2B 主力档或 0.8B 极速档，离线也能识别'), findsOneWidget);
+    expect(find.text('下载本地模型（主力档、极速档或中餐定制档），离线也能识别'), findsOneWidget);
     expect(
       find.text('优先使用云端 API；下载本地模型后，未配置 Key 或请求失败时可自动回退。'),
       findsOneWidget,

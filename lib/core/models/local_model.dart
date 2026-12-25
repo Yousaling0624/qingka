@@ -1,18 +1,21 @@
 /// Local offline recognition model catalog and UI state.
 ///
-/// The app ships two GGUF tiers that run through llama.cpp on-device:
+/// The app offers three GGUF tiers that run through llama.cpp on-device:
 ///
 /// - [LocalModelTier.standard]: Qwen3.5-2B `UD-Q4_K_XL` plus its
 ///   `mmproj-F16` vision projector. Handles full meal descriptions, dish
 ///   estimates, food photos and packaged nutrition-label OCR.
 /// - [LocalModelTier.lite]: Qwen3.5-0.8B `UD-Q4_K_XL`, text-only and always
 ///   non-thinking. Only handles short single-food phrases and dish estimates.
+/// - [LocalModelTier.custom]: Qwen3.5-2B fine-tuned on QingKa Chinese-food
+///   text data, quantized to `Q4_K_M`, text-only (no vision projector).
+///   Handles multi-turn meal descriptions and dish estimates.
 ///
 /// Model files are downloaded on demand from Hugging Face into app-private
 /// storage; nothing is bundled in the APK.
 library;
 
-enum LocalModelTier { standard, lite }
+enum LocalModelTier { standard, lite, custom }
 
 /// Preferred endpoint for downloading model files. The other endpoint is
 /// always kept as an automatic fallback.
@@ -39,49 +42,60 @@ extension LocalModelTierInfo on LocalModelTier {
   String get label => switch (this) {
     LocalModelTier.standard => '2B 主力档',
     LocalModelTier.lite => '0.8B 极速档',
+    LocalModelTier.custom => '中餐定制 2B',
   };
 
   String get modelLabel => switch (this) {
     LocalModelTier.standard => 'Qwen3.5-2B',
     LocalModelTier.lite => 'Qwen3.5-0.8B',
+    LocalModelTier.custom => 'Qwen3.5-2B · 轻卡微调',
   };
 
   String get tagline => switch (this) {
     LocalModelTier.standard => 'JSON 更稳，中餐菜名、整餐照片和包装营养表 OCR 都更可靠',
     LocalModelTier.lite => '默认非思考模式，只做短句切词与单品识别，响应更快、内存更低',
+    LocalModelTier.custom => '中餐语料微调，家常菜名、份量和口语化描述更贴合中餐习惯',
   };
 
   String get details => switch (this) {
     LocalModelTier.standard => '支持一句话记录（可多轮增删改）、菜名估算、拍照识别和包装营养表 OCR。',
     LocalModelTier.lite =>
       '仅支持单个食物的文字短句（如「一碗米饭」「两个鸡蛋」）和菜名估算；不支持多轮修改、拍照识别与营养表 OCR。',
+    LocalModelTier.custom => '支持一句话记录（可多轮增删改）和菜名估算；暂不支持拍照识别与营养表 OCR。',
   };
 
   String get sizeLabel => switch (this) {
     LocalModelTier.standard => '约 2.0 GB',
     LocalModelTier.lite => '约 0.53 GB',
+    LocalModelTier.custom => '约 1.3 GB',
   };
 
   String get memoryHint => switch (this) {
     LocalModelTier.standard => '建议 6GB 以上内存',
     LocalModelTier.lite => '建议 3GB 以上内存',
+    LocalModelTier.custom => '建议 6GB 以上内存',
   };
 
   bool get supportsVision => this == LocalModelTier.standard;
 
-  bool get supportsMultiItem => this == LocalModelTier.standard;
+  /// Short label describing the text-only scope, e.g. 「仅文字单品」 for
+  /// the 0.8B tier and 「仅文字记录与估算」 for the custom tier.
+  String get textOnlyScopeLabel =>
+      this == LocalModelTier.lite ? '仅文字单品' : '仅文字记录与估算';
+
+  bool get supportsMultiItem => this != LocalModelTier.lite;
 
   bool get recommended => this == LocalModelTier.standard;
 
   int get contextSize => switch (this) {
-    LocalModelTier.standard => 4096,
+    LocalModelTier.standard || LocalModelTier.custom => 4096,
     LocalModelTier.lite => 2048,
   };
 
   /// Upper bound for generated tokens. Local decoding is slower than cloud
   /// inference, so recognition prompts stay deliberately tight.
   int get maxOutputTokens => switch (this) {
-    LocalModelTier.standard => 900,
+    LocalModelTier.standard || LocalModelTier.custom => 900,
     LocalModelTier.lite => 300,
   };
 }
@@ -150,6 +164,9 @@ class LocalModelCatalog {
   static const _standardRevision = 'f6d5376be1edb4d416d56da11e5397a961aca8ae';
   static const _liteRepo = 'unsloth/Qwen3.5-0.8B-GGUF';
   static const _liteRevision = '6ab461498e2023f6e3c1baea90a8f0fe38ab64d0';
+  static const _customRepo = 'yousa0624/qingka-food-qwen35-2b-gguf';
+  static const _customRevision = 'a60f451739146c3410f8ca614ccb8683ac697922';
+  static const _customFileName = 'QingKa-Food-Qwen3.5-2B-Q4_K_M.gguf';
 
   static String _hfUrl(String repo, String revision, String file) =>
       'https://huggingface.co/$repo/resolve/$revision/$file';
@@ -209,10 +226,27 @@ class LocalModelCatalog {
     ],
   );
 
-  static LocalModelSpec of(LocalModelTier tier) =>
-      tier == LocalModelTier.standard ? standard : lite;
+  static final LocalModelSpec custom = LocalModelSpec(
+    tier: LocalModelTier.custom,
+    files: [
+      LocalModelFileSpec(
+        fileName: _customFileName,
+        url: _hfUrl(_customRepo, _customRevision, _customFileName),
+        mirrorUrl: _mirrorUrl(_customRepo, _customRevision, _customFileName),
+        sizeBytes: 1285213376,
+        sha256:
+            'fdfd196950363ea7c92d330a7a269cc839b683a559c8f7af4503afc577ac158c',
+      ),
+    ],
+  );
 
-  static List<LocalModelSpec> get all => [standard, lite];
+  static LocalModelSpec of(LocalModelTier tier) => switch (tier) {
+    LocalModelTier.standard => standard,
+    LocalModelTier.lite => lite,
+    LocalModelTier.custom => custom,
+  };
+
+  static List<LocalModelSpec> get all => [standard, lite, custom];
 }
 
 /// Snapshot of local model installation, download and load state.

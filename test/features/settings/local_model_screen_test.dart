@@ -66,15 +66,18 @@ void main() {
     expect(find.text('不连 API 也能识别'), findsOneWidget);
     expect(find.text('2B 主力档'), findsOneWidget);
     expect(find.text('0.8B 极速档'), findsOneWidget);
+    expect(find.text('中餐定制 2B'), findsOneWidget);
     expect(find.text('Qwen3.5-2B'), findsOneWidget);
     expect(find.text('Qwen3.5-0.8B'), findsOneWidget);
+    expect(find.text('Qwen3.5-2B · 轻卡微调'), findsOneWidget);
     expect(find.text('约 2.0 GB'), findsOneWidget);
     expect(find.text('约 0.53 GB'), findsOneWidget);
+    expect(find.text('约 1.3 GB'), findsOneWidget);
     expect(find.text('推荐'), findsOneWidget);
     expect(find.text('支持拍照 / 营养表'), findsOneWidget);
-    expect(find.text('仅文字'), findsOneWidget);
-    expect(find.text('未下载'), findsNWidgets(2));
-    expect(find.text('下载并使用'), findsNWidgets(2));
+    expect(find.text('仅文字'), findsNWidgets(2));
+    expect(find.text('未下载'), findsNWidgets(3));
+    expect(find.text('下载并使用'), findsNWidgets(3));
     expect(find.text('取消下载'), findsNothing);
     expect(find.text('删除'), findsNothing);
     expect(service.state.initialized, isTrue);
@@ -218,6 +221,41 @@ void main() {
     expect(find.textContaining('只保存在应用私有目录'), findsOneWidget);
   });
 
+  testWidgets('downloads and selects the custom Chinese-food tier', (
+    tester,
+  ) async {
+    final store = FakeLocalStore();
+    final runtime = FakeLocalRuntime();
+    final service = makeLocalModelService(db, runtime: runtime, store: store);
+    addTearDown(service.dispose);
+
+    await _pumpScreen(tester, service, size: const Size(360, 1600));
+    final customButtons = find.widgetWithText(PillButton, '下载并使用');
+    await tester.ensureVisible(customButtons.last);
+    await tester.pumpAndSettle();
+    await tester.tap(customButtons.last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('下载中餐定制 2B？'), findsOneWidget);
+    expect(find.textContaining('不含视觉投影'), findsNothing);
+
+    await tester.tap(find.text('开始下载'));
+    await tester.pumpAndSettle();
+
+    expect(service.state.isInstalled(LocalModelTier.custom), isTrue);
+    expect(service.state.selectedTier, LocalModelTier.custom);
+    expect(store.downloadCalls, [LocalModelTier.custom]);
+    expect(service.state.isReady, isTrue);
+
+    await service.complete(
+      tier: LocalModelTier.custom,
+      messages: const [LocalPromptMessage.user('一碗米饭')],
+      maxTokens: 10,
+    );
+    expect(runtime.loadedPaths.single, contains('QingKa-Food'));
+    expect(runtime.projectorPaths.single, isEmpty);
+  });
+
   testWidgets('shows progress and cancels an active download', (tester) async {
     final store = FakeLocalStore()..downloadGate = Completer<void>();
     final runtime = FakeLocalRuntime();
@@ -243,7 +281,7 @@ void main() {
 
     expect(service.state.isDownloading, isFalse);
     expect(service.state.isInstalled(LocalModelTier.standard), isFalse);
-    expect(find.text('未下载'), findsNWidgets(2));
+    expect(find.text('未下载'), findsNWidgets(3));
     expect(runtime.loadCount, 0);
   });
 
@@ -278,7 +316,7 @@ void main() {
 
     expect(service.state.installedTiers, isEmpty);
     expect(store.removed, [LocalModelTier.standard]);
-    expect(find.text('未下载'), findsNWidgets(2));
+    expect(find.text('未下载'), findsNWidgets(3));
   });
 
   testWidgets('unsupported device shows the reason and disables download', (
@@ -299,7 +337,7 @@ void main() {
     final buttons = tester
         .widgetList<PillButton>(find.widgetWithText(PillButton, '下载并使用'))
         .toList();
-    expect(buttons, hasLength(2));
+    expect(buttons, hasLength(3));
     expect(buttons.every((button) => button.onPressed == null), isTrue);
   });
 

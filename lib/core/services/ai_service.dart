@@ -376,7 +376,11 @@ class AiService {
       required bool fallback,
     }) async {
       if (!tier.supportsVision) {
-        throw AiException(liteVisionUnsupportedMessage);
+        throw AiException(
+          tier == LocalModelTier.lite
+              ? liteVisionUnsupportedMessage
+              : textOnlyVisionUnsupportedMessage,
+        );
       }
       final content = await _localComplete(
         tier: tier,
@@ -458,7 +462,11 @@ class AiService {
       required bool fallback,
     }) async {
       if (!tier.supportsVision) {
-        throw AiException(liteVisionUnsupportedMessage);
+        throw AiException(
+          tier == LocalModelTier.lite
+              ? liteVisionUnsupportedMessage
+              : textOnlyVisionUnsupportedMessage,
+        );
       }
       final content = await _localComplete(
         tier: tier,
