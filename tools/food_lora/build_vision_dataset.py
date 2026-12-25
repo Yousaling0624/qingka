@@ -21,6 +21,10 @@ Optional CSV columns:
     portion_label, units ("个=35;份=200"), bbox ("x,y,w,h" normalized),
     confidence, assumptions ("按餐馆做法估算|未包含米饭"),
     grams_min, grams_max, calories_min, calories_max, note, image_quality
+
+When labels come from ``auto_label.py``, pass ``--review-queue review_queue.csv
+--exclude-flags name_no_majority,food_detection_disagrees,non_food,all_dishes_dropped``
+to drop entire images whose silver labels are too uncertain for training.
 """
 
 from __future__ import annotations
@@ -231,6 +235,27 @@ def validate_vision_sample(sample: dict[str, Any]) -> None:
                 raise VisionDatasetError(f"{sid}: units 标签重复或超过 6 个")
 
 
+def load_review_flags(path: Path) -> dict[str, set[str]]:
+    """Read ``review_queue.csv`` from auto_label.py into ``{image: {flag, ...}}``."""
+
+    if not path.exists():
+        raise VisionDatasetError(f"找不到复核队列: {path}")
+    result: dict[str, set[str]] = {}
+    with path.open("r", encoding="utf-8-sig", newline="") as handle:
+        reader = csv.DictReader(handle)
+        columns = reader.fieldnames or []
+        if "image" not in columns or "flags" not in columns:
+            raise VisionDatasetError(f"复核队列缺少 image/flags 列: {path}")
+        for row in reader:
+            image = (row.get("image") or "").strip()
+            if not image:
+                continue
+            flags = {flag for flag in (row.get("flags") or "").split(";") if flag}
+            if flags:
+                result.setdefault(image, set()).update(flags)
+    return result
+
+
 def build_vision_dataset(
     *,
     labels_path: Path,
@@ -239,6 +264,8 @@ def build_vision_dataset(
     out_dir: Path,
     val_ratio: float,
     seed: int,
+    review_queue_path: Path | None = None,
+    exclude_flags: tuple[str, ...] | list[str] = (),
 ) -> dict[str, Any]:
     if not (0 < val_ratio < 1):
         raise VisionDatasetError("--val-ratio 必须在 (0, 1) 之间")
@@ -260,6 +287,20 @@ def build_vision_dataset(
             groups.setdefault(image, []).append(row)
     if not groups:
         raise VisionDatasetError(f"{labels_path} 没有数据行")
+
+    exclude_set = {flag.strip() for flag in exclude_flags if flag and flag.strip()}
+    excluded_images: list[str] = []
+    if exclude_set:
+        if review_queue_path is None:
+            raise VisionDatasetError("--exclude-flags 需要同时提供 --review-queue")
+        review_flags = load_review_flags(review_queue_path)
+        excluded_images = sorted(
+            image for image in groups if review_flags.get(image, set()) & exclude_set
+        )
+        for image in excluded_images:
+            del groups[image]
+        if not groups:
+            raise VisionDatasetError("按复核标记排除后没有剩余样本，请检查 --exclude-flags")
 
     samples: list[dict[str, Any]] = []
     for image, rows in groups.items():
@@ -331,6 +372,10 @@ def build_vision_dataset(
                 ).items()
             )
         ),
+        "excluded": {
+            "flags": sorted(exclude_set),
+            "images": len(excluded_images),
+        },
         "prompt_sha256": {
             "systemPrompt": hashlib.sha256(prompts["systemPrompt"].encode("utf-8")).hexdigest()
         },
@@ -358,7 +403,25 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--val-ratio", type=float, default=0.1)
     parser.add_argument("--seed", type=int, default=20261225)
+    parser.add_argument(
+        "--review-queue",
+        type=Path,
+        default=None,
+        help="auto_label.py 生成的 review_queue.csv",
+    )
+    parser.add_argument(
+        "--exclude-flags",
+        default="",
+        help=(
+            "配合 --review-queue：整张图丢弃带这些 flag（分号或逗号分隔）的样本，"
+            "例如 name_no_majority,food_detection_disagrees,non_food,all_dishes_dropped"
+        ),
+    )
     return parser.parse_args(argv)
+
+
+def parse_flag_list(raw: str) -> list[str]:
+    return [part.strip() for part in raw.replace(";", ",").split(",") if part.strip()]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -371,6 +434,8 @@ def main(argv: list[str] | None = None) -> int:
             out_dir=args.out_dir,
             val_ratio=args.val_ratio,
             seed=args.seed,
+            review_queue_path=args.review_queue,
+            exclude_flags=parse_flag_list(args.exclude_flags),
         )
     except (bd.DatasetError, OSError, json.JSONDecodeError) as exc:
         print(f"构建失败: {exc}", file=sys.stderr)
@@ -378,6 +443,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"输出目录: {args.out_dir}")
     print(f"  图片: {manifest['images']} 张，菜品: {manifest['dishes']} 个")
     print(f"  train: {manifest['splits']['train']['count']} 张，val: {manifest['splits']['val']['count']} 张")
+    excluded = manifest.get("excluded") or {}
+    if excluded.get("flags"):
+        print(f"  已排除: {excluded['images']} 张（flags: {', '.join(excluded['flags'])}）")
     print(f"  分类分布: {manifest['by_category']}")
     return 0
 

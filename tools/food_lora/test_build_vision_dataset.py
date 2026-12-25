@@ -117,6 +117,112 @@ class VisionBuilderTests(unittest.TestCase):
                         seed=1,
                     )
 
+    def test_exclude_flags_from_review_queue(self) -> None:
+        rows = CSV_HEADER + "".join(
+            CSV_ROW.replace("a.jpg", f"img{i}.jpg") for i in range(3)
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            labels, images_dir = self._fixture(
+                tmp, rows=rows, images=("img0.jpg", "img1.jpg", "img2.jpg")
+            )
+            review = Path(tmp) / "review_queue.csv"
+            review.write_text(
+                "image,flags,details\n"
+                "img1.jpg,name_no_majority;low_confidence,菜名无多数票\n"
+                "img2.jpg,numeric_disagreement,热量分歧大\n"
+                "gone.jpg,name_no_majority,不在 CSV 中\n",
+                encoding="utf-8",
+            )
+            out = Path(tmp) / "out"
+            manifest = bvd.build_vision_dataset(
+                labels_path=labels,
+                images_dir=images_dir,
+                ai_service_path=AI_SERVICE,
+                out_dir=out,
+                val_ratio=0.5,
+                seed=3,
+                review_queue_path=review,
+                exclude_flags=["name_no_majority", "food_detection_disagrees"],
+            )
+            self.assertEqual(manifest["images"], 2)
+            self.assertEqual(manifest["excluded"]["images"], 1)
+            self.assertEqual(
+                manifest["excluded"]["flags"],
+                ["food_detection_disagrees", "name_no_majority"],
+            )
+            ids = [
+                json.loads(line)["id"]
+                for name in ("train.jsonl", "val.jsonl")
+                for line in (out / name).read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            self.assertEqual(sorted(ids), ["vision:img0.jpg", "vision:img2.jpg"])
+
+    def test_exclude_flags_requires_review_queue(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            labels, images_dir = self._fixture(tmp)
+            common = dict(
+                labels_path=labels,
+                images_dir=images_dir,
+                ai_service_path=AI_SERVICE,
+                out_dir=Path(tmp) / "out",
+                val_ratio=0.1,
+                seed=1,
+            )
+            with self.assertRaises(bd.DatasetError):
+                bvd.build_vision_dataset(**common, exclude_flags=["name_no_majority"])
+            with self.assertRaises(bd.DatasetError):
+                bvd.build_vision_dataset(
+                    **common,
+                    review_queue_path=Path(tmp) / "missing.csv",
+                    exclude_flags=["name_no_majority"],
+                )
+            bad_review = Path(tmp) / "bad.csv"
+            bad_review.write_text("image,details\nimg0.jpg,x\n", encoding="utf-8")
+            with self.assertRaises(bd.DatasetError):
+                bvd.build_vision_dataset(
+                    **common,
+                    review_queue_path=bad_review,
+                    exclude_flags=["name_no_majority"],
+                )
+            # Excluding every image must fail loudly instead of building an empty set.
+            good_review = Path(tmp) / "review.csv"
+            good_review.write_text(
+                "image,flags,details\na.jpg,name_no_majority,x\n", encoding="utf-8"
+            )
+            with self.assertRaises(bd.DatasetError):
+                bvd.build_vision_dataset(
+                    **common,
+                    review_queue_path=good_review,
+                    exclude_flags=["name_no_majority"],
+                )
+
+    def test_cli_exclude_flags(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = CSV_HEADER + CSV_ROW + CSV_ROW.replace("a.jpg", "b.jpg")
+            labels, images_dir = self._fixture(tmp, rows=rows, images=("a.jpg", "b.jpg"))
+            review = Path(tmp) / "review_queue.csv"
+            review.write_text(
+                "image,flags,details\na.jpg,name_no_majority,x\n", encoding="utf-8"
+            )
+            out = Path(tmp) / "out"
+            rc = bvd.main(
+                [
+                    "--labels", str(labels),
+                    "--images-dir", str(images_dir),
+                    "--ai-service", str(AI_SERVICE),
+                    "--out-dir", str(out),
+                    "--val-ratio", "0.5",
+                    "--review-queue", str(review),
+                    "--exclude-flags", "name_no_majority; food_detection_disagrees",
+                ]
+            )
+            self.assertEqual(rc, 0)
+            manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["images"], 1)
+            self.assertEqual(manifest["excluded"]["images"], 1)
+            self.assertEqual(bvd.parse_flag_list("a; b,c ,"), ["a", "b", "c"])
+
     def test_deterministic(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             rows = CSV_HEADER + "".join(

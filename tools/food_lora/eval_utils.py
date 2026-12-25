@@ -31,7 +31,7 @@ ALLOWED_CATEGORIES = (
     "调味",
 )
 ALLOWED_MEALS = ("breakfast", "lunch", "dinner", "snack")
-TASKS = ("profile", "estimate", "describe", "followup")
+TASKS = ("profile", "estimate", "describe", "followup", "vision")
 
 
 # ---------------------------------------------------------------------------
@@ -134,6 +134,12 @@ def schema_ok(pred: dict[str, Any], task: str) -> bool:
             elif not isinstance(pred.get("portion_label"), str) or not pred["portion_label"].strip():
                 return False
         return True
+
+    if task == "vision":
+        dishes = pred.get("dishes")
+        if not isinstance(dishes, list) or not dishes:
+            return False
+        return all(_dish_schema_ok(dish) for dish in dishes)
 
     if task in ("describe", "followup"):
         items = pred.get("items")
@@ -272,6 +278,119 @@ def _score_items(
     result["reply_ok"] = bool(str(pred.get("reply", "")).strip())
 
 
+def _dish_schema_ok(dish: Any) -> bool:
+    """Contract check for one ``dishes[]`` entry from the photo prompt."""
+
+    if not isinstance(dish, dict):
+        return False
+    if not isinstance(dish.get("name"), str) or not dish["name"].strip():
+        return False
+    if dish.get("category") not in ALLOWED_CATEGORIES:
+        return False
+    grams = _num(dish.get("grams"))
+    if grams is None or not (1 <= grams <= 3000):
+        return False
+    calories = _num(dish.get("calories"))
+    if calories is None or calories <= 0:
+        return False
+    for key in ("protein_g", "fat_g", "carbs_g", "sodium_mg"):
+        if not _non_negative(dish.get(key)):
+            return False
+    confidence = _num(dish.get("confidence"))
+    if confidence is None or not (0 <= confidence <= 1):
+        return False
+    if not isinstance(dish.get("assumptions"), list):
+        return False
+    for key in ("grams_range", "calories_range"):
+        value = dish.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, list) or len(value) != 2:
+            return False
+        low, high = _num(value[0]), _num(value[1])
+        if low is None or high is None or low < 0 or low > high:
+            return False
+    bbox = dish.get("bbox")
+    if bbox is not None:
+        if not isinstance(bbox, list) or len(bbox) != 4:
+            return False
+        values = [_num(v) for v in bbox]
+        if any(v is None for v in values):
+            return False
+        x, y, w, h = values  # type: ignore[misc]
+        if not (0 <= x <= 1 and 0 <= y <= 1 and 0 < w <= 1 and 0 < h <= 1):
+            return False
+    return True
+
+
+def _score_dishes(
+    pred: dict[str, Any], gold: dict[str, Any], result: dict[str, Any]
+) -> None:
+    """Match predicted dishes to gold dishes by exact name (silver label)."""
+
+    pred_dishes = [dish for dish in (pred.get("dishes") or []) if isinstance(dish, dict)]
+    gold_dishes = [dish for dish in (gold.get("dishes") or []) if isinstance(dish, dict)]
+    result["dish_count_ok"] = len(pred_dishes) == len(gold_dishes)
+    result["dish_names_ok"] = Counter(
+        str(dish.get("name", "")).strip() for dish in pred_dishes
+    ) == Counter(str(dish.get("name", "")).strip() for dish in gold_dishes)
+
+    pool: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for dish in pred_dishes:
+        pool[str(dish.get("name", "")).strip()].append(dish)
+
+    matched = 0
+    missing = 0
+    grams_errors: list[float] = []
+    calorie_apes: list[float] = []
+    within_20: list[bool] = []
+    category_ok: list[bool] = []
+    nutrient_errors: dict[str, list[float]] = {
+        "protein": [],
+        "fat": [],
+        "carbs": [],
+        "sodium": [],
+    }
+    for gold_dish in gold_dishes:
+        name = str(gold_dish.get("name", "")).strip()
+        candidates = pool.get(name) or []
+        if not candidates:
+            missing += 1
+            continue
+        pred_dish = candidates.pop(0)
+        matched += 1
+        gram_err = _abs_error(pred_dish.get("grams"), gold_dish.get("grams"))
+        if gram_err is not None:
+            grams_errors.append(gram_err)
+        ape = _relative_error(pred_dish.get("calories"), gold_dish.get("calories"))
+        if ape is not None:
+            calorie_apes.append(ape)
+            within_20.append(ape <= 0.20)
+        category_ok.append(pred_dish.get("category") == gold_dish.get("category"))
+        for key, label in (
+            ("protein_g", "protein"),
+            ("fat_g", "fat"),
+            ("carbs_g", "carbs"),
+            ("sodium_mg", "sodium"),
+        ):
+            err = _abs_error(pred_dish.get(key), gold_dish.get(key))
+            if err is not None:
+                nutrient_errors[label].append(err)
+
+    result["dishes_matched"] = matched
+    result["dishes_missing"] = missing
+    result["dishes_extra"] = len(pred_dishes) - matched
+    result["dish_name_match_rate"] = matched / len(gold_dishes) if gold_dishes else None
+    result["dish_category_ok"] = _mean([1.0 if ok else 0.0 for ok in category_ok])
+    result["dish_grams_mae"] = _mean(grams_errors)
+    result["dish_calories_ape"] = _mean(calorie_apes)
+    result["dish_calories_within_20"] = (
+        _mean([1.0 if ok else 0.0 for ok in within_20]) if within_20 else None
+    )
+    for label, errors in nutrient_errors.items():
+        result[f"dish_{label}_abs_err"] = _mean(errors)
+
+
 def _mean(values: list[float]) -> float | None:
     return sum(values) / len(values) if values else None
 
@@ -307,6 +426,10 @@ def score_sample(sample: dict[str, Any], output: str) -> dict[str, Any]:
 
     if task in ("describe", "followup"):
         _score_items(pred, gold, result)
+        return result
+
+    if task == "vision":
+        _score_dishes(pred, gold, result)
         return result
 
     return result
@@ -379,6 +502,23 @@ def _summarise_group(rows: list[dict[str, Any]]) -> dict[str, Any]:
                 "reply_ok_rate": _rate(col("reply_ok")),
             }
         )
+    if "vision" in tasks:
+        summary.update(
+            {
+                "dish_count_ok_rate": _rate(col("dish_count_ok")),
+                "dish_names_ok_rate": _rate(col("dish_names_ok")),
+                "dish_name_match_rate": _avg(col("dish_name_match_rate")),
+                "dish_category_ok_rate": _avg(col("dish_category_ok")),
+                "dish_grams_mae": _avg(col("dish_grams_mae")),
+                "dish_calories_mape": _avg(col("dish_calories_ape")),
+                "dish_calories_median_ape": _median(col("dish_calories_ape")),
+                "dish_calories_within_20_rate": _avg(col("dish_calories_within_20")),
+                "dish_protein_mae": _avg(col("dish_protein_abs_err")),
+                "dish_fat_mae": _avg(col("dish_fat_abs_err")),
+                "dish_carbs_mae": _avg(col("dish_carbs_abs_err")),
+                "dish_sodium_mae": _avg(col("dish_sodium_abs_err")),
+            }
+        )
     return summary
 
 
@@ -411,6 +551,10 @@ def _num_fmt(value: float | None, digits: int = 1) -> str:
 def to_markdown(summary: dict[str, Any]) -> str:
     """Render the key metrics as a compact markdown table."""
 
+    by_task = summary.get("by_task") or {}
+    if by_task and set(by_task) == {"vision"}:
+        return _vision_markdown(summary)
+
     header = (
         "| task | n | strict JSON | JSON | schema | kcal MAPE | kcal ≤20% | grams MAE "
         "| name | unit | items exact | meal_type |"
@@ -434,6 +578,35 @@ def to_markdown(summary: dict[str, Any]) -> str:
                 unit=_pct(group.get("units_ok_rate") or group.get("item_unit_ok_rate")),
                 items=_pct(group.get("item_names_ok_rate")),
                 meal=_pct(group.get("meal_type_ok_rate")),
+            )
+        )
+    return "\n".join(lines)
+
+
+def _vision_markdown(summary: dict[str, Any]) -> str:
+    header = (
+        "| task | n | strict JSON | JSON | schema | dish name | exact dishes | count ok "
+        "| category | kcal MAPE | kcal ≤20% | grams MAE |"
+    )
+    sep = "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
+    lines = [header, sep]
+    rows = [("all", summary["overall"]), *summary["by_task"].items()]
+    for label, group in rows:
+        lines.append(
+            "| {label} | {n} | {strict} | {json} | {schema} | {name} | {exact} | {count} "
+            "| {category} | {mape} | {w20} | {gmae} |".format(
+                label=label,
+                n=group.get("n", 0),
+                strict=_pct(group.get("strict_json_rate")),
+                json=_pct(group.get("json_ok_rate")),
+                schema=_pct(group.get("schema_ok_rate")),
+                name=_pct(group.get("dish_name_match_rate")),
+                exact=_pct(group.get("dish_names_ok_rate")),
+                count=_pct(group.get("dish_count_ok_rate")),
+                category=_pct(group.get("dish_category_ok_rate")),
+                mape=_pct(group.get("dish_calories_mape")),
+                w20=_pct(group.get("dish_calories_within_20_rate")),
+                gmae=_num_fmt(group.get("dish_grams_mae")),
             )
         )
     return "\n".join(lines)
