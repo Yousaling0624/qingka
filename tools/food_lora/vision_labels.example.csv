@@ -1,0 +1,7 @@
+image,dish_name,category,grams,calories,protein_g,fat_g,carbs_g,sodium_mg,portion_label,units,bbox,confidence,assumptions,note,image_quality
+gongbao_jiding_001.jpg,宫保鸡丁,菜品,250,500,37.5,30.0,20.0,1750,1份,份=250,,0.75,按餐馆做法估算|未包含米饭,,good
+fanqie_chaodan_001.jpg,番茄炒蛋,菜品,250,300,17.5,20.0,12.5,1250,1份,份=250,,0.75,按家常做法估算,,good
+hongshaorou_001.jpg,红烧肉,菜品,150,705,15.0,67.5,9.0,900,1份,份=150,"0.15,0.2,0.6,0.55",0.7,按餐馆做法估算|油脂较多,,good
+lunch_set_001.jpg,米饭,主食,150,174,3.9,0.4,38.8,3,1碗,碗=150,"0.05,0.45,0.4,0.4",0.8,按一碗150g估算,,good
+lunch_set_001.jpg,番茄炒蛋,菜品,200,240,14.0,16.0,10.0,1000,1份,份=200,"0.45,0.15,0.5,0.45",0.75,按家常做法估算,,good
+xiaolongbao_001.jpg,小笼包,菜品,150,360,13.5,15.0,42.0,750,6个,个=25;笼=150,,0.7,按6个一笼估算,,good
