@@ -52,6 +52,8 @@ void main() {
     await db.setSetting(SettingsKeys.aiEngine, 'local');
     await db.setSetting(SettingsKeys.localModelTier, 'lite');
     await db.setSetting(SettingsKeys.localModelSource, 'huggingFace');
+    await db.setSetting(SettingsKeys.localModelLoraEnabled, 'false');
+    await db.setSetting(SettingsKeys.localModelLoraScale, '0.70');
 
     final data = await service.exportData();
     final keys = {
@@ -66,6 +68,8 @@ void main() {
     expect(keys, isNot(contains(SettingsKeys.aiEngine)));
     expect(keys, isNot(contains(SettingsKeys.localModelTier)));
     expect(keys, isNot(contains(SettingsKeys.localModelSource)));
+    expect(keys, isNot(contains(SettingsKeys.localModelLoraEnabled)));
+    expect(keys, isNot(contains(SettingsKeys.localModelLoraScale)));
   });
 
   test('import preserves local WebDAV settings', () async {
@@ -75,6 +79,8 @@ void main() {
     await db.setSetting(SettingsKeys.aiEngine, 'local');
     await db.setSetting(SettingsKeys.localModelTier, 'lite');
     await db.setSetting(SettingsKeys.localModelSource, 'domestic');
+    await db.setSetting(SettingsKeys.localModelLoraEnabled, 'false');
+    await db.setSetting(SettingsKeys.localModelLoraScale, '0.70');
 
     final backup = await service.exportData();
     // Simulate an older backup that still carried WebDAV keys plus a new AI.
@@ -92,6 +98,8 @@ void main() {
       'key': SettingsKeys.localModelSource,
       'value': 'huggingFace',
     });
+    settings.add({'key': SettingsKeys.localModelLoraEnabled, 'value': 'true'});
+    settings.add({'key': SettingsKeys.localModelLoraScale, 'value': '1.50'});
 
     await service.importFromJson(jsonEncode(backup));
 
@@ -104,5 +112,7 @@ void main() {
     expect(await db.getSetting(SettingsKeys.webdavUsername), 'alice');
     expect(await db.getSetting(SettingsKeys.localModelTier), 'lite');
     expect(await db.getSetting(SettingsKeys.localModelSource), 'domestic');
+    expect(await db.getSetting(SettingsKeys.localModelLoraEnabled), 'false');
+    expect(await db.getSetting(SettingsKeys.localModelLoraScale), '0.70');
   });
 }

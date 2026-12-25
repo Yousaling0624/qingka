@@ -216,7 +216,8 @@ UI 开发与调整**禁止默认走「编译 APK → 安装模拟器/真机 → 
   - 0.8B 极速档 `Qwen3.5-0.8B-UD-Q4_K_XL`（约 0.53 GB，GGUF）：仅文字、单个简短食物（会拒绝多轮 / 多食物 / 拍照 / 营养表），保持非思考模式。
   - 中餐定制 2B（Qwen3.5-2B 中餐 LoRA 微调的纯文字档，无视觉投影文件，支持多轮一句话记录与按菜名估算，不支持拍照与营养表 OCR）：见下方「中餐定制 2B 档位」。
 - 所有档位均固定 `enableThinking: false`。
-- 设置键 `ai.local.tier`、`ai.local.source`、`ai.local.accelerator` 与 `ai.engine` 均为设备本地状态，不进入备份与同步；备份导入时保留本机已选档位、下载源、加速方式与识别方式；清空所有数据会删除本地模型文件并重置为默认（2B 档位、国内镜像、GPU 优先、云端 API）。
+- 自定义 LoRA：本地模型页支持导入本机 llama.cpp GGUF LoRA 适配器（`.gguf`，校验 GGUF 文件头，上限 1 GB），仅叠加到「2B 主力档」（`LlamaCppModelParams.loras`，`LoraAdapterConfig.source`），可启用/停用/调整强度（0.1–1.5×，默认 1.0×）；`LocalModelService` 把文件复制到应用私有目录 `local_models/lora/lora_adapter.gguf`，持久化 `SettingsKeys.localModelLoraEnabled = 'ai.local.lora.enabled'` 与 `SettingsKeys.localModelLoraScale = 'ai.local.lora.scale'`，每次变更都会卸载已载入模型；中餐定制档（LiteRT-LM）与 0.8B 档不应用自定义 LoRA。PEFT safetensors 需在工具侧用 `convert_lora_to_gguf.py` 转换，见 `tools/food_lora/README.md`「在 App 中加载自定义 GGUF LoRA」。
+- 设置键 `ai.local.tier`、`ai.local.source`、`ai.local.accelerator`、`ai.local.lora.enabled`、`ai.local.lora.scale` 与 `ai.engine` 均为设备本地状态，不进入备份与同步；备份导入时保留本机已选档位、下载源、加速方式、LoRA 设置与识别方式；清空所有数据会删除本地模型文件与 LoRA 适配器并重置为默认（2B 档位、国内镜像、GPU 优先、云端 API）。
 - 不要手改生成文件或绕过 `AiService` 直接调用 `LocalModelService.complete`；UI 页面通过 `localModelProvider` 读取状态，服务加载与推理在内部串行排队。
 
 ### 中餐定制 2B 档位

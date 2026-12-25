@@ -109,6 +109,11 @@ extension LocalModelTierInfo on LocalModelTier {
 
   bool get supportsVision => this == LocalModelTier.standard;
 
+  /// Whether a custom GGUF LoRA adapter can be stacked on this tier. Only the
+  /// standard 2B llama.cpp tier shares the base weights the adapter was
+  /// trained against; the LiteRT-LM custom bundle already merges its LoRA.
+  bool get supportsCustomLora => this == LocalModelTier.standard;
+
   /// Short label describing the text-only scope, e.g. 「仅文字单品」 for
   /// the 0.8B tier and 「仅文字记录与估算」 for the custom tier.
   String get textOnlyScopeLabel =>
@@ -279,6 +284,30 @@ class LocalModelCatalog {
   };
 
   static List<LocalModelSpec> get all => [standard, lite, custom];
+
+  /// Bounds and limits for the user-imported GGUF LoRA adapter.
+  static const double loraMinScale = 0.1;
+  static const double loraMaxScale = 1.5;
+  static const double loraScaleStep = 0.1;
+  static const double loraDefaultScale = 1.0;
+  static const int loraMaxBytes = 1024 * 1024 * 1024;
+}
+
+/// User-imported GGUF LoRA adapter stored in app-private storage.
+class LocalLoraAdapter {
+  const LocalLoraAdapter({
+    required this.fileName,
+    required this.path,
+    required this.sizeBytes,
+  });
+
+  /// Original file name shown in the UI.
+  final String fileName;
+
+  /// Local `.gguf` path handed to llama.cpp when loading the 2B tier.
+  final String path;
+
+  final int sizeBytes;
 }
 
 /// Snapshot of local model installation, download and load state.
@@ -301,6 +330,9 @@ class LocalModelState {
     this.accelerator = LocalModelAccelerator.auto,
     this.loadedDevice,
     this.fellBackToCpu = false,
+    this.loraAdapter,
+    this.loraEnabled = true,
+    this.loraScale = LocalModelCatalog.loraDefaultScale,
   });
 
   static const _sentinel = Object();
@@ -331,6 +363,20 @@ class LocalModelState {
 
   /// True when GPU-first mode fell back to CPU for the loaded model.
   final bool fellBackToCpu;
+
+  /// Imported GGUF LoRA adapter, or null when none is stored.
+  final LocalLoraAdapter? loraAdapter;
+
+  /// Whether the imported adapter is applied when loading the 2B tier.
+  final bool loraEnabled;
+
+  /// Adapter strength handed to llama.cpp (between the catalog min and max).
+  final double loraScale;
+
+  bool get hasLora => loraAdapter != null;
+
+  /// True when an imported adapter will be applied to the 2B tier.
+  bool get isLoraActive => loraAdapter != null && loraEnabled;
 
   bool get isDownloading => downloadingTier != null;
 
@@ -370,6 +416,9 @@ class LocalModelState {
     LocalModelAccelerator? accelerator,
     Object? loadedDevice = _sentinel,
     bool? fellBackToCpu,
+    Object? loraAdapter = _sentinel,
+    bool? loraEnabled,
+    double? loraScale,
   }) {
     return LocalModelState(
       initialized: initialized ?? this.initialized,
@@ -404,6 +453,11 @@ class LocalModelState {
           ? this.loadedDevice
           : loadedDevice as LocalModelDevice?,
       fellBackToCpu: fellBackToCpu ?? this.fellBackToCpu,
+      loraAdapter: identical(loraAdapter, _sentinel)
+          ? this.loraAdapter
+          : loraAdapter as LocalLoraAdapter?,
+      loraEnabled: loraEnabled ?? this.loraEnabled,
+      loraScale: loraScale ?? this.loraScale,
     );
   }
 }

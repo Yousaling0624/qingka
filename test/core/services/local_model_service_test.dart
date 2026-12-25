@@ -10,6 +10,17 @@ import 'package:qingka/core/services/local_model_service.dart';
 
 import '../../support/local_model_fakes.dart';
 
+LocalLoraImport _loraImport({
+  String name = 'qingka-lora.gguf',
+  int? sizeBytes = 1024,
+}) {
+  return LocalLoraImport(
+    name: name,
+    sizeBytes: sizeBytes,
+    openRead: () => Stream<List<int>>.value(const [0x47, 0x55, 0x47, 0x46]),
+  );
+}
+
 void main() {
   late AppDatabase db;
 
@@ -807,20 +818,27 @@ void main() {
         );
         await service.setDownloadSource(LocalModelDownloadSource.huggingFace);
         await service.setAccelerator(LocalModelAccelerator.cpu);
+        await service.importLora(_loraImport());
 
         await service.resetAll();
 
         // One unload from switching the accelerator, one from the reset.
         expect(runtime.unloadCount, 2);
         expect(store.removed, containsAll(LocalModelTier.values));
+        expect(store.removeLoraCalls, 1);
         expect(service.state.installedTiers, isEmpty);
         expect(service.state.loadedTier, isNull);
         expect(service.state.selectedTier, LocalModelTier.standard);
         expect(service.state.downloadSource, LocalModelDownloadSource.domestic);
         expect(service.state.accelerator, LocalModelAccelerator.auto);
+        expect(service.state.loraAdapter, isNull);
+        expect(service.state.loraEnabled, isTrue);
+        expect(service.state.loraScale, LocalModelCatalog.loraDefaultScale);
         expect(await db.getSetting(SettingsKeys.localModelTier), '');
         expect(await db.getSetting(SettingsKeys.localModelSource), '');
         expect(await db.getSetting(SettingsKeys.localModelAccelerator), '');
+        expect(await db.getSetting(SettingsKeys.localModelLoraEnabled), '');
+        expect(await db.getSetting(SettingsKeys.localModelLoraScale), '');
         service.dispose();
       },
     );
@@ -851,5 +869,330 @@ void main() {
       expect(service.state.installedTiers, isEmpty);
       service.dispose();
     });
+
+    test('imports a GGUF LoRA and applies it only to the 2B tier', () async {
+      final runtime = FakeLocalRuntime();
+      final store = FakeLocalStore(
+        installed: {
+          LocalModelTier.standard,
+          LocalModelTier.lite,
+          LocalModelTier.custom,
+        },
+      );
+      final service = makeLocalModelService(db, runtime: runtime, store: store);
+
+      await service.importLora(_loraImport());
+
+      expect(service.state.loraAdapter?.fileName, 'qingka-lora.gguf');
+      expect(service.state.loraAdapter?.path, '/models/lora/lora_adapter.gguf');
+      expect(service.state.loraAdapter?.sizeBytes, 1024);
+      expect(service.state.loraEnabled, isTrue);
+      expect(service.state.loraScale, 1.0);
+      expect(service.state.isLoraActive, isTrue);
+      expect(store.savedLoraNames, ['qingka-lora.gguf']);
+      expect(store.savedLoraSizes, [1024]);
+      expect(await db.getSetting(SettingsKeys.localModelLoraEnabled), 'true');
+      expect(await db.getSetting(SettingsKeys.localModelLoraScale), '1.00');
+
+      await service.complete(
+        tier: LocalModelTier.standard,
+        messages: const [LocalPromptMessage.user('米饭')],
+        maxTokens: 10,
+      );
+      expect(runtime.loraPaths, ['/models/lora/lora_adapter.gguf']);
+      expect(runtime.loraScales, [1.0]);
+
+      await service.complete(
+        tier: LocalModelTier.custom,
+        messages: const [LocalPromptMessage.user('米饭')],
+        maxTokens: 10,
+      );
+      expect(runtime.loraPaths.last, isNull);
+
+      await service.complete(
+        tier: LocalModelTier.lite,
+        messages: const [LocalPromptMessage.user('米饭')],
+        maxTokens: 10,
+      );
+      expect(runtime.loraPaths.last, isNull);
+      service.dispose();
+    });
+
+    test('rejects non-GGUF files without touching the store', () async {
+      final store = FakeLocalStore();
+      final service = makeLocalModelService(db, store: store);
+      await service.initialize();
+
+      await expectLater(
+        service.importLora(_loraImport(name: 'adapter.safetensors')),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('.gguf'), contains('convert_lora_to_gguf.py')),
+          ),
+        ),
+      );
+      expect(store.savedLoraNames, isEmpty);
+      expect(service.state.loraAdapter, isNull);
+      service.dispose();
+    });
+
+    test('unsupported device blocks importing a LoRA adapter', () async {
+      final store = FakeLocalStore();
+      final service = makeLocalModelService(
+        db,
+        store: store,
+        platform: const LocalModelPlatformSupport(
+          supported: false,
+          reason: '暂不支持 32 位设备',
+        ),
+      );
+      await service.initialize();
+
+      await expectLater(
+        service.importLora(_loraImport()),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('暂不支持 32 位设备'),
+          ),
+        ),
+      );
+      expect(store.savedLoraNames, isEmpty);
+      service.dispose();
+    });
+
+    test('failed import keeps the previous adapter and maps errors', () async {
+      final store = FakeLocalStore();
+      final service = makeLocalModelService(db, store: store);
+      await service.importLora(_loraImport(name: 'first.gguf'));
+
+      store.saveLoraFailure = LocalModelException('文件不是有效的 GGUF 文件');
+      await expectLater(
+        service.importLora(_loraImport(name: 'bad.gguf')),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            '文件不是有效的 GGUF 文件',
+          ),
+        ),
+      );
+      expect(service.state.loraAdapter?.fileName, 'first.gguf');
+
+      store.saveLoraFailure = Exception('No space left on device');
+      await expectLater(
+        service.importLora(_loraImport(name: 'big.gguf')),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('存储空间不足'),
+          ),
+        ),
+      );
+      expect(service.state.loraAdapter?.fileName, 'first.gguf');
+      service.dispose();
+    });
+
+    test(
+      'enabled flag and scale persist, clamp and unload the model',
+      () async {
+        final runtime = FakeLocalRuntime()
+          ..activeDeviceValue = LocalModelDevice.gpu;
+        final store = FakeLocalStore(installed: {LocalModelTier.standard});
+        final service = makeLocalModelService(
+          db,
+          runtime: runtime,
+          store: store,
+        );
+        await service.importLora(_loraImport());
+        await service.complete(
+          tier: LocalModelTier.standard,
+          messages: const [LocalPromptMessage.user('米饭')],
+          maxTokens: 10,
+        );
+        expect(service.state.loadedTier, LocalModelTier.standard);
+
+        await service.setLoraScale(0.8);
+        expect(service.state.loraScale, 0.8);
+        expect(service.state.loadedTier, isNull);
+        expect(runtime.unloadCount, 1);
+        expect(await db.getSetting(SettingsKeys.localModelLoraScale), '0.80');
+
+        await service.complete(
+          tier: LocalModelTier.standard,
+          messages: const [LocalPromptMessage.user('米饭')],
+          maxTokens: 10,
+        );
+        expect(runtime.loraScales.last, 0.8);
+
+        await service.setLoraEnabled(false);
+        expect(service.state.loraEnabled, isFalse);
+        expect(service.state.loadedTier, isNull);
+        expect(runtime.unloadCount, 2);
+        expect(
+          await db.getSetting(SettingsKeys.localModelLoraEnabled),
+          'false',
+        );
+
+        await service.complete(
+          tier: LocalModelTier.standard,
+          messages: const [LocalPromptMessage.user('米饭')],
+          maxTokens: 10,
+        );
+        expect(runtime.loraPaths.last, isNull);
+        expect(runtime.loraScales.last, 0.8);
+
+        await service.setLoraScale(9);
+        expect(service.state.loraScale, LocalModelCatalog.loraMaxScale);
+        await service.setLoraScale(0);
+        expect(service.state.loraScale, LocalModelCatalog.loraMinScale);
+        service.dispose();
+      },
+    );
+
+    test('initialize restores the adapter, enabled flag and scale', () async {
+      final store = FakeLocalStore(installed: {LocalModelTier.standard})
+        ..lora = const LocalLoraAdapter(
+          fileName: 'food.gguf',
+          path: '/lora/food.gguf',
+          sizeBytes: 2048,
+        );
+      await db.setSetting(SettingsKeys.localModelLoraEnabled, 'false');
+      await db.setSetting(SettingsKeys.localModelLoraScale, '0.70');
+      final service = makeLocalModelService(db, store: store);
+
+      await service.initialize();
+
+      expect(store.locateLoraCalls, 1);
+      expect(service.state.loraAdapter?.path, '/lora/food.gguf');
+      expect(service.state.loraAdapter?.fileName, 'food.gguf');
+      expect(service.state.loraEnabled, isFalse);
+      expect(service.state.loraScale, 0.7);
+      service.dispose();
+
+      final clampedStore = FakeLocalStore()
+        ..lora = const LocalLoraAdapter(
+          fileName: 'food.gguf',
+          path: '/lora/food.gguf',
+          sizeBytes: 2048,
+        );
+      await db.setSetting(SettingsKeys.localModelLoraScale, '9');
+      final clamped = makeLocalModelService(db, store: clampedStore);
+      await clamped.initialize();
+      expect(clamped.state.loraScale, LocalModelCatalog.loraMaxScale);
+      clamped.dispose();
+
+      await db.setSetting(SettingsKeys.localModelLoraScale, 'not-a-number');
+      final fallback = makeLocalModelService(db, store: clampedStore);
+      await fallback.initialize();
+      expect(fallback.state.loraScale, LocalModelCatalog.loraDefaultScale);
+      fallback.dispose();
+    });
+
+    test('removeLora unloads, deletes files and resets preferences', () async {
+      final runtime = FakeLocalRuntime();
+      final store = FakeLocalStore(installed: {LocalModelTier.standard});
+      final service = makeLocalModelService(db, runtime: runtime, store: store);
+      await service.importLora(_loraImport());
+      await service.setLoraScale(0.6);
+      await service.setLoraEnabled(false);
+      await service.setLoraEnabled(true);
+      await service.complete(
+        tier: LocalModelTier.standard,
+        messages: const [LocalPromptMessage.user('米饭')],
+        maxTokens: 10,
+      );
+      final unloadsBefore = runtime.unloadCount;
+
+      await service.removeLora();
+
+      expect(runtime.unloadCount, unloadsBefore + 1);
+      expect(store.removeLoraCalls, 1);
+      expect(service.state.loraAdapter, isNull);
+      expect(service.state.loraEnabled, isTrue);
+      expect(service.state.loraScale, LocalModelCatalog.loraDefaultScale);
+      expect(service.state.loadedTier, isNull);
+      expect(await db.getSetting(SettingsKeys.localModelLoraEnabled), '');
+      expect(await db.getSetting(SettingsKeys.localModelLoraScale), '');
+      service.dispose();
+    });
+
+    test(
+      'LoRA preferences reject invalid state and active downloads',
+      () async {
+        final store = FakeLocalStore(installed: {LocalModelTier.lite});
+        final service = makeLocalModelService(db, store: store);
+        await service.initialize();
+
+        await expectLater(
+          service.setLoraEnabled(false),
+          throwsA(
+            isA<LocalModelException>().having(
+              (e) => e.message,
+              'message',
+              '尚未导入 LoRA 适配器',
+            ),
+          ),
+        );
+        await expectLater(
+          service.setLoraScale(0.5),
+          throwsA(isA<LocalModelException>()),
+        );
+
+        await service.importLora(_loraImport());
+        store.downloadGate = Completer<void>();
+        final download = service.download(LocalModelTier.standard);
+        await Future<void>.delayed(Duration.zero);
+
+        await expectLater(
+          service.importLora(_loraImport(name: 'other.gguf')),
+          throwsA(
+            isA<LocalModelException>().having(
+              (e) => e.message,
+              'message',
+              contains('下载中'),
+            ),
+          ),
+        );
+        await expectLater(
+          service.setLoraEnabled(false),
+          throwsA(
+            isA<LocalModelException>().having(
+              (e) => e.message,
+              'message',
+              contains('下载中'),
+            ),
+          ),
+        );
+        await expectLater(
+          service.setLoraScale(0.5),
+          throwsA(
+            isA<LocalModelException>().having(
+              (e) => e.message,
+              'message',
+              contains('下载中'),
+            ),
+          ),
+        );
+        await expectLater(
+          service.removeLora(),
+          throwsA(
+            isA<LocalModelException>().having(
+              (e) => e.message,
+              'message',
+              contains('下载中'),
+            ),
+          ),
+        );
+
+        store.downloadGate!.complete();
+        await download;
+        service.dispose();
+      },
+    );
   });
 }
