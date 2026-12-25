@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/db/app_database.dart';
+import '../../core/models/local_model.dart';
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
 import '../../core/services/ai_service.dart';
@@ -55,6 +56,8 @@ class _DescribeLogScreenState extends ConsumerState<DescribeLogScreen> {
   bool _loading = false;
   bool _saving = false;
   bool _mock = false;
+  bool _local = false;
+  bool _fallback = false;
 
   @override
   void initState() {
@@ -134,6 +137,8 @@ class _DescribeLogScreenState extends ConsumerState<DescribeLogScreen> {
         _items = List.of(result.items);
         if (result.mealType != null) _meal = result.mealType!;
         _mock = result.mock;
+        _local = result.local;
+        _fallback = result.fallbackFromCloud;
         turn.loading = false;
         turn.reply = result.reply ?? _defaultReply(result.items);
         turn.note = result.note;
@@ -166,6 +171,8 @@ class _DescribeLogScreenState extends ConsumerState<DescribeLogScreen> {
       _turns.clear();
       _items = [];
       _mock = false;
+      _local = false;
+      _fallback = false;
       _input.clear();
     });
   }

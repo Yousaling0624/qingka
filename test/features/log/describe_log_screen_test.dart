@@ -2,13 +2,17 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qingka/core/db/app_database.dart';
 import 'package:qingka/core/models/models.dart';
 import 'package:qingka/core/providers.dart';
 import 'package:qingka/core/services/ai_service.dart';
+import 'package:qingka/core/services/local_model_service.dart';
 import 'package:qingka/core/theme/app_theme.dart';
 import 'package:qingka/features/log/describe_log_screen.dart';
+
+import '../../support/local_model_fakes.dart';
 
 final _day = DateTime(2026, 1, 15);
 
@@ -101,6 +105,8 @@ Future<void> _pumpDescribe(
   WidgetTester tester, {
   required AppDatabase db,
   required _FakeAiService ai,
+  AiConfig config = _config,
+  List<Override> overrides = const [],
   Size size = const Size(390, 1800),
   double textScale = 1,
   ThemeData? theme,
@@ -118,7 +124,8 @@ Future<void> _pumpDescribe(
       overrides: [
         databaseProvider.overrideWithValue(db),
         aiServiceProvider.overrideWithValue(ai),
-        aiConfigProvider.overrideWith((ref) async => _config),
+        aiConfigProvider.overrideWith((ref) async => config),
+        ...overrides,
       ],
       child: MaterialApp(
         navigatorKey: navigatorKey,
@@ -440,6 +447,121 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('像聊天一样记录'), findsOneWidget);
     expect(find.text('这是演示解析。配置 API Key 后可解析你的真实描述。'), findsNothing);
+  });
+
+  testWidgets('local model result shows the offline notice', (tester) async {
+    final db = await _seedDb();
+    addTearDown(db.close);
+    final ai = _FakeAiService(
+      (message, draft) async => AiDescribeResult(
+        items: [_riceFromAi(calories: 348)],
+        reply: '已记下 1 碗米饭。',
+        local: true,
+      ),
+    );
+    await _pumpDescribe(tester, db: db, ai: ai);
+
+    await _send(tester, '一碗米饭');
+
+    expect(find.text('正在使用本地模型离线识别，图片和文字不会上传。'), findsOneWidget);
+    expect(find.text('模型'), findsOneWidget);
+    expect(find.text('已记下 1 碗米饭。'), findsOneWidget);
+  });
+
+  testWidgets('cloud fallback result shows the fallback notice', (
+    tester,
+  ) async {
+    final db = await _seedDb();
+    addTearDown(db.close);
+    final ai = _FakeAiService(
+      (message, draft) async => AiDescribeResult(
+        items: [_riceFromAi(calories: 348)],
+        reply: '已记下 1 碗米饭。',
+        local: true,
+        fallbackFromCloud: true,
+      ),
+    );
+    await _pumpDescribe(tester, db: db, ai: ai);
+
+    await _send(tester, '一碗米饭');
+
+    expect(
+      find.text('云端 API 不可用或未配置，已自动切换到本地模型离线识别；本次结果由本机计算。'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('图片和文字不会上传'), findsNothing);
+  });
+
+  testWidgets('local engine without a model warns before sending', (
+    tester,
+  ) async {
+    final db = await _seedDb();
+    addTearDown(db.close);
+    final ai = _FakeAiService(
+      (message, draft) async => throw StateError('should not send'),
+    );
+    await _pumpDescribe(
+      tester,
+      db: db,
+      ai: ai,
+      config: _config.copyWith(engine: AiEngine.local),
+    );
+
+    expect(find.text('已选择本地模型，但模型尚未就绪；请下载本地模型，或切换到云端 API。'), findsOneWidget);
+    expect(find.text('去设置'), findsOneWidget);
+    expect(ai.messages, isEmpty);
+  });
+
+  testWidgets('disabled AI explains that describe logging is unavailable', (
+    tester,
+  ) async {
+    final db = await _seedDb();
+    addTearDown(db.close);
+    final ai = _FakeAiService(
+      (message, draft) async => throw StateError('should not send'),
+    );
+    await _pumpDescribe(
+      tester,
+      db: db,
+      ai: ai,
+      config: _config.copyWith(enabled: false),
+    );
+
+    expect(
+      find.text('AI 功能已在「我的 → AI 功能」关闭；一句话记录暂不可用，可先手动添加，或到设置中重新启用 AI 功能。'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('已选择本地模型'), findsNothing);
+    expect(ai.messages, isEmpty);
+  });
+
+  testWidgets('unsupported local device notice points back to cloud API', (
+    tester,
+  ) async {
+    final db = await _seedDb();
+    addTearDown(db.close);
+    final local = makeLocalModelService(
+      db,
+      platform: const LocalModelPlatformSupport(
+        supported: false,
+        reason: '当前设备为 32 位架构，暂不支持本地模型推理',
+      ),
+    );
+    addTearDown(local.dispose);
+    await local.initialize();
+    final ai = _FakeAiService(
+      (message, draft) async => throw StateError('should not send'),
+    );
+    await _pumpDescribe(
+      tester,
+      db: db,
+      ai: ai,
+      config: _config.copyWith(engine: AiEngine.local),
+      overrides: [localModelServiceProvider.overrideWithValue(local)],
+    );
+
+    expect(find.text('已选择本地模型，但当前设备不支持本地模型推理；请切换到云端 API。'), findsOneWidget);
+    expect(ai.messages, isEmpty);
   });
 
   testWidgets('result layout fits a small screen at 1.5x text in dark theme', (

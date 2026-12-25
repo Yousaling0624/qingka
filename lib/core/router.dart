@@ -11,6 +11,7 @@ import '../features/settings/ai_settings_screen.dart';
 import '../features/settings/backup_screen.dart';
 import '../features/settings/fasting_settings_screen.dart';
 import '../features/settings/health_settings_screen.dart';
+import '../features/settings/local_model_screen.dart';
 import '../features/settings/new_plan_screen.dart';
 import '../features/settings/plans_screen.dart';
 import '../features/settings/profile_screen.dart';
@@ -89,6 +90,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/settings/ai',
         builder: (context, state) => const AiSettingsScreen(),
+      ),
+      GoRoute(
+        path: '/settings/ai/local',
+        builder: (context, state) => const LocalModelScreen(),
       ),
       GoRoute(
         path: '/settings/health',

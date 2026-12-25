@@ -341,6 +341,7 @@ void main() {
 
     expect(find.text('AI 一键填写'), findsOneWidget);
     expect(find.text('拍照添加'), findsOneWidget);
+    expect(find.text('拍包装营养表'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

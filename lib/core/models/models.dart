@@ -13,6 +13,9 @@ class SettingsKeys {
   static const aiTargetsSignature = 'ai.targets.signature';
   static const aiTargetsCache = 'ai.targets.cache';
   static const aiTargetsUpdatedAt = 'ai.targets.updatedAt';
+  static const aiEngine = 'ai.engine';
+  static const localModelTier = 'ai.local.tier';
+  static const localModelSource = 'ai.local.source';
   static const trendAdviceCachePrefix = 'ai.trendAdvice.cache.';
   static const trendAdviceAttemptPrefix = 'ai.trendAdvice.attempt.';
   static const fastingEnabled = 'fasting.enabled';
@@ -220,25 +223,45 @@ class HealthSummary {
   );
 }
 
+/// Which engine recognition requests should prefer.
+///
+/// [cloud] calls the configured OpenAI-compatible API first and automatically
+/// falls back to a downloaded local model when the cloud request fails.
+/// [local] always runs the downloaded on-device model and never calls the
+/// cloud API, even when an API key is configured.
+enum AiEngine { cloud, local }
+
+extension AiEngineInfo on AiEngine {
+  String get label => switch (this) {
+    AiEngine.cloud => '云端 API',
+    AiEngine.local => '本地模型',
+  };
+}
+
 class AiConfig {
   const AiConfig({
     required this.baseUrl,
     required this.model,
     required this.apiKey,
     required this.enabled,
+    this.engine = AiEngine.cloud,
   });
 
   final String baseUrl;
   final String model;
   final String apiKey;
   final bool enabled;
+  final AiEngine engine;
 
   bool get isReady =>
       enabled && baseUrl.trim().isNotEmpty && model.trim().isNotEmpty;
 
   bool get hasKey => apiKey.trim().isNotEmpty;
 
-  bool get isChatReady => isReady && hasKey;
+  /// True when the cloud chat endpoint is usable for this config. A config
+  /// switched to [AiEngine.local] deliberately reports false so cloud-only
+  /// features stop making requests and use their local fallbacks.
+  bool get isChatReady => engine == AiEngine.cloud && isReady && hasKey;
 
   static const defaults = AiConfig(
     baseUrl: 'https://api.deepseek.com/v1',
@@ -252,11 +275,13 @@ class AiConfig {
     String? model,
     String? apiKey,
     bool? enabled,
+    AiEngine? engine,
   }) => AiConfig(
     baseUrl: baseUrl ?? this.baseUrl,
     model: model ?? this.model,
     apiKey: apiKey ?? this.apiKey,
     enabled: enabled ?? this.enabled,
+    engine: engine ?? this.engine,
   );
 }
 
@@ -312,6 +337,8 @@ class AiFoodItem {
     this.fromLibrary = false,
     this.units = const [],
     this.portionLabel,
+    this.local = false,
+    this.fallbackFromCloud = false,
   });
 
   final String name;
@@ -359,6 +386,12 @@ class AiFoodItem {
   /// Default serving description suggested by the model (e.g. "1个").
   final String? portionLabel;
 
+  /// Whether this item was estimated by the on-device local model.
+  final bool local;
+
+  /// Whether the local estimate was used after the cloud API failed.
+  final bool fallbackFromCloud;
+
   AiFoodItem copyWith({
     String? name,
     double? grams,
@@ -382,6 +415,8 @@ class AiFoodItem {
     bool? fromLibrary,
     List<FoodUnit>? units,
     String? portionLabel,
+    bool? local,
+    bool? fallbackFromCloud,
   }) => AiFoodItem(
     name: name ?? this.name,
     grams: grams ?? this.grams,
@@ -405,6 +440,8 @@ class AiFoodItem {
     fromLibrary: fromLibrary ?? this.fromLibrary,
     units: units ?? this.units,
     portionLabel: portionLabel ?? this.portionLabel,
+    local: local ?? this.local,
+    fallbackFromCloud: fallbackFromCloud ?? this.fallbackFromCloud,
   );
 
   AiFoodItem scaledTo(double newGrams) {
@@ -435,6 +472,8 @@ class AiFoodItem {
       fromLibrary: fromLibrary,
       units: units,
       portionLabel: portionLabel,
+      local: local,
+      fallbackFromCloud: fallbackFromCloud,
     );
   }
 }
@@ -457,6 +496,8 @@ class FoodEstimate {
     this.units = const [],
     this.confidence = 0.6,
     this.assumptions = const [],
+    this.local = false,
+    this.fallbackFromCloud = false,
   });
 
   final String name;
@@ -474,6 +515,33 @@ class FoodEstimate {
   final double confidence;
   final List<String> assumptions;
 
+  /// Whether this estimate came from the on-device model.
+  final bool local;
+
+  /// Whether the local estimate was used after the cloud API failed.
+  final bool fallbackFromCloud;
+
+  FoodEstimate copyWith({
+    List<String>? assumptions,
+    bool? local,
+    bool? fallbackFromCloud,
+  }) => FoodEstimate(
+    name: name,
+    grams: grams,
+    calories: calories,
+    proteinG: proteinG,
+    fatG: fatG,
+    carbsG: carbsG,
+    sodiumMg: sodiumMg,
+    category: category,
+    portionLabel: portionLabel,
+    units: units,
+    confidence: confidence,
+    assumptions: assumptions ?? this.assumptions,
+    local: local ?? this.local,
+    fallbackFromCloud: fallbackFromCloud ?? this.fallbackFromCloud,
+  );
+
   double get _per100 => grams <= 0 ? 0 : 100 / grams;
 
   double get caloriesPer100g => calories * _per100;
@@ -489,12 +557,20 @@ class AiFoodResult {
     this.note,
     this.imageQuality,
     this.mock = false,
+    this.local = false,
+    this.fallbackFromCloud = false,
   });
 
   final List<AiFoodItem> items;
   final String? note;
   final String? imageQuality;
   final bool mock;
+
+  /// Whether the result came from the on-device model.
+  final bool local;
+
+  /// Whether the local result was used after the cloud API failed.
+  final bool fallbackFromCloud;
 
   double get totalCalories =>
       items.fold(0.0, (sum, item) => sum + item.calories);
@@ -508,6 +584,8 @@ class AiDescribeResult {
     this.mealType,
     this.note,
     this.mock = false,
+    this.local = false,
+    this.fallbackFromCloud = false,
   });
 
   /// Complete updated draft list after applying the user's latest message.
@@ -522,6 +600,12 @@ class AiDescribeResult {
 
   final String? note;
   final bool mock;
+
+  /// Whether the result came from the on-device model.
+  final bool local;
+
+  /// Whether the local result was used after the cloud API failed.
+  final bool fallbackFromCloud;
 
   double get totalCalories =>
       items.fold(0.0, (sum, item) => sum + item.calories);

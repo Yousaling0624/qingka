@@ -1,0 +1,165 @@
+import 'dart:async';
+
+import 'package:llamadart/llamadart.dart' show ModelDownloadCancelToken;
+import 'package:qingka/core/db/app_database.dart';
+import 'package:qingka/core/models/local_model.dart';
+import 'package:qingka/core/services/local_model_runtime.dart';
+import 'package:qingka/core/services/local_model_service.dart';
+import 'package:qingka/core/services/local_model_store.dart';
+
+class FakeLocalRuntime implements LocalModelRuntime {
+  bool loaded = false;
+  LocalModelTier? tier;
+  int loadCount = 0;
+  int unloadCount = 0;
+  final List<LocalModelTier> loadedTiers = [];
+  final List<String> loadedPaths = [];
+  final List<String> projectorPaths = [];
+  final List<List<LocalPromptMessage>> prompts = [];
+  final List<int> maxTokensUsed = [];
+  final List<bool> jsonModes = [];
+  Future<String> Function(
+    LocalModelTier tier,
+    List<LocalPromptMessage> messages,
+  )?
+  onComplete;
+  FakeRuntimeFailure? loadFailure;
+  FakeRuntimeFailure? completeFailure;
+
+  @override
+  bool get isLoaded => loaded;
+
+  @override
+  LocalModelTier? get loadedTier => tier;
+
+  @override
+  Future<void> load({
+    required LocalModelTier tier,
+    required String modelPath,
+    String? projectorPath,
+  }) async {
+    loadCount++;
+    final failure = loadFailure;
+    if (failure != null) throw failure;
+    loaded = true;
+    this.tier = tier;
+    loadedTiers.add(tier);
+    loadedPaths.add(modelPath);
+    projectorPaths.add(projectorPath ?? '');
+  }
+
+  @override
+  Future<String> complete({
+    required LocalModelTier tier,
+    required List<LocalPromptMessage> messages,
+    required int maxTokens,
+    required double temperature,
+    required bool jsonMode,
+  }) async {
+    prompts.add(messages);
+    maxTokensUsed.add(maxTokens);
+    jsonModes.add(jsonMode);
+    final failure = completeFailure;
+    if (failure != null) throw failure;
+    final handler = onComplete;
+    if (handler != null) return handler(tier, messages);
+    return '{}';
+  }
+
+  @override
+  Future<void> unload() async {
+    unloadCount++;
+    loaded = false;
+    tier = null;
+  }
+
+  @override
+  Future<void> dispose() async {
+    loaded = false;
+    tier = null;
+  }
+}
+
+class FakeRuntimeFailure implements Exception {
+  FakeRuntimeFailure(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class FakeLocalStore implements LocalModelStore {
+  FakeLocalStore({Set<LocalModelTier>? installed})
+    : installed = installed ?? <LocalModelTier>{};
+
+  final Set<LocalModelTier> installed;
+  final List<LocalModelTier> locateCalls = [];
+  final List<LocalModelTier> downloadCalls = [];
+  final List<LocalModelDownloadSource> downloadSources = [];
+  final List<LocalModelTier> removed = [];
+  Completer<void>? downloadGate;
+  Completer<void>? locateGate;
+  Object? downloadFailure;
+  bool cancelOnProgress = false;
+
+  @override
+  Future<LocalModelPaths?> locate(LocalModelSpec spec) async {
+    locateCalls.add(spec.tier);
+    final gate = locateGate;
+    if (gate != null) await gate.future;
+    if (!installed.contains(spec.tier)) return null;
+    return LocalModelPaths(
+      modelPath: '/models/${spec.modelFile.fileName}',
+      projectorPath: spec.projectorFile == null
+          ? null
+          : '/models/${spec.projectorFile!.fileName}',
+    );
+  }
+
+  @override
+  Future<LocalModelPaths> download(
+    LocalModelSpec spec, {
+    required LocalModelDownloadProgress onProgress,
+    required ModelDownloadCancelToken cancelToken,
+    LocalModelDownloadSource source = LocalModelDownloadSource.domestic,
+  }) async {
+    downloadCalls.add(spec.tier);
+    downloadSources.add(source);
+    onProgress(spec.totalBytes ~/ 4, spec.totalBytes);
+    final gate = downloadGate;
+    if (gate != null) await gate.future;
+    if (cancelToken.isCancelled) {
+      throw const LocalModelDownloadCancelled();
+    }
+    final failure = downloadFailure;
+    if (failure != null) throw failure;
+    onProgress(spec.totalBytes, spec.totalBytes);
+    if (cancelToken.isCancelled) {
+      throw const LocalModelDownloadCancelled();
+    }
+    installed.add(spec.tier);
+    return (await locate(spec))!;
+  }
+
+  @override
+  Future<void> remove(LocalModelSpec spec) async {
+    removed.add(spec.tier);
+    installed.remove(spec.tier);
+  }
+}
+
+LocalModelService makeLocalModelService(
+  AppDatabase db, {
+  FakeLocalRuntime? runtime,
+  FakeLocalStore? store,
+  LocalModelPlatformSupport platform = const LocalModelPlatformSupport(
+    supported: true,
+  ),
+}) {
+  return LocalModelService(
+    getDb: () => db,
+    runtime: runtime ?? FakeLocalRuntime(),
+    store: store ?? FakeLocalStore(),
+    platform: platform,
+  );
+}

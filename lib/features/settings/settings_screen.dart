@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/models/local_model.dart';
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
@@ -24,6 +25,7 @@ class SettingsScreen extends ConsumerWidget {
     final activePlan = ref.watch(activePlanProvider).value;
     final settings = ref.watch(settingsProvider).value ?? const {};
     final aiConfig = ref.watch(aiConfigProvider).value ?? AiConfig.defaults;
+    final local = ref.watch(localModelProvider);
     final plan = ref.watch(fastingPlanProvider);
     final reminders = ref.watch(reminderSettingsProvider);
     final demo = settings[SettingsKeys.demoHealth] != 'false';
@@ -115,9 +117,24 @@ class SettingsScreen extends ConsumerWidget {
               icon: Icons.auto_awesome_rounded,
               iconColor: t.featureAi,
               title: 'AI 功能',
-              subtitle: aiConfig.hasKey
-                  ? '已配置 · ${aiConfig.model}'
-                  : '演示模式 · 未配置 API Key',
+              subtitle: !aiConfig.enabled
+                  ? 'AI 已关闭'
+                  : switch (aiConfig.engine) {
+                      AiEngine.local =>
+                        local.isReady
+                            ? '本地模型 · ${local.selectedTier.label} · ${local.selectedTier.supportsVision ? '离线识别' : '仅文字离线识别'}'
+                            : local.supported
+                            ? '本地模型 · 未就绪'
+                            : '本地模型 · 当前设备不支持',
+                      AiEngine.cloud =>
+                        aiConfig.hasKey
+                            ? '云端 API · ${aiConfig.model}'
+                            : local.isReady
+                            ? local.selectedTier.supportsVision
+                                  ? '云端无 Key · 自动用本地 ${local.selectedTier.label}'
+                                  : '云端无 Key · 本地 ${local.selectedTier.label} 仅文字'
+                            : '演示模式 · 未配置 API Key',
+                    },
               onTap: () => context.push('/settings/ai'),
             ),
             SettingsTile(
@@ -262,7 +279,7 @@ class SettingsScreen extends ConsumerWidget {
             Text(
               '食物库：基础食材来自《中国食物成分表（第6版）》公开整理数据，其余为自建菜品与家常份量估算，界面会标注营养来源。\n'
               '健康数据：Health Connect（步数、活动热量、基础代谢）；也可从华为运动健康等健康通知读取。\n'
-              'AI 功能：可配置 DeepSeek / OpenAI 兼容端点，用于拍照识别、一句话记录、下一餐推荐、每日文案和每日目标计划。',
+              'AI 功能：可配置 DeepSeek / OpenAI 兼容端点，用于拍照识别、一句话记录、下一餐推荐、每日文案和每日目标计划；没有 API Key 时可下载本地模型离线识别。',
               style: t.text.caption.copyWith(height: 1.6),
             ),
           ],
@@ -292,7 +309,7 @@ class SettingsScreen extends ConsumerWidget {
     final ok = await confirmAction(
       context,
       title: '清空所有数据？',
-      message: '会删除资料、目标、饮食记录、体重、健康缓存和设置，并重新载入食物库。此操作无法撤销。',
+      message: '会删除资料、目标、饮食记录、体重、健康缓存、设置和已下载的本地模型文件，并重新载入食物库。此操作无法撤销。',
       confirmLabel: '清空',
       destructive: true,
     );
@@ -304,6 +321,7 @@ class SettingsScreen extends ConsumerWidget {
       await db.clearAllData();
       await db.seedIfNeeded();
       await ref.read(aiServiceProvider).clearApiKey();
+      await ref.read(localModelProvider.notifier).resetAll();
       await ref.read(notificationHealthServiceProvider).clear();
       ref.invalidate(profileProvider);
       ref.invalidate(targetsProvider);

@@ -40,6 +40,8 @@ class FoodSuggestion {
     required this.units,
     required this.fromLibrary,
     this.source = '',
+    this.local = false,
+    this.fallbackFromCloud = false,
   });
 
   final String name;
@@ -54,6 +56,12 @@ class FoodSuggestion {
   final List<FoodUnit> units;
   final bool fromLibrary;
   final String source;
+
+  /// True when the values were estimated by the on-device model.
+  final bool local;
+
+  /// True when the local estimate was used after the cloud API failed.
+  final bool fallbackFromCloud;
 }
 
 /// Resolves dish names to nutrition and keeps AI-recognized dishes in the
@@ -114,7 +122,7 @@ class FoodLibraryService {
       }
     }
 
-    if (!config.isChatReady) return null;
+    if (!await ai.canRecognize(config)) return null;
     final item = await ai.estimateDish(
       name: combo?.name ?? query,
       grams: grams,
@@ -141,7 +149,7 @@ class FoodLibraryService {
       if (comboFood != null) return _suggestionFromFood(comboFood);
     }
 
-    if (!config.isChatReady) return null;
+    if (!await ai.canRecognize(config)) return null;
     final estimate = await ai.estimateDishProfile(
       name: combo?.name ?? query,
       config: config,
@@ -165,6 +173,8 @@ class FoodLibraryService {
       portionLabel: label,
       units: units,
       fromLibrary: false,
+      local: estimate.local,
+      fallbackFromCloud: estimate.fallbackFromCloud,
     );
   }
 

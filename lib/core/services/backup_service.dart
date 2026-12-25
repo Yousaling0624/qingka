@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../db/app_database.dart';
+import '../models/models.dart';
 import 'backup_codec.dart';
 import 'milestone_service.dart';
 import 'weight_plan_service.dart';
@@ -15,6 +16,13 @@ class BackupService {
   BackupService(this.db);
 
   final AppDatabase db;
+
+  /// Settings whose value only makes sense on this device and must survive
+  /// backup replacement without being exported.
+  static bool _isDeviceLocalSetting(String key) =>
+      key.startsWith('webdav.') ||
+      key.startsWith('ai.local.') ||
+      key == SettingsKeys.aiEngine;
 
   /// Reads every table into a typed payload. Settings are returned unfiltered
   /// so sync can split device-local keys out before uploading.
@@ -47,8 +55,10 @@ class BackupService {
   Future<Map<String, dynamic>> exportData() async {
     final payload = await loadPayload();
     // WebDAV server/account settings stay on this device and out of exports.
+    // The local model tier is also device-specific: its files are never
+    // transferred with a backup.
     final settings = payload.settings
-        .where((row) => !row.key.startsWith('webdav.'))
+        .where((row) => !_isDeviceLocalSetting(row.key))
         .toList();
     return BackupCodec.encodePayload(payload.copyWith(settings: settings));
   }
@@ -68,14 +78,14 @@ class BackupService {
   Future<void> importFromJson(String content) async {
     final payload = BackupCodec.decode(content);
     final currentSettings = await db.select(db.appSettings).get();
-    final localWebDav = currentSettings
-        .where((row) => row.key.startsWith('webdav.'))
+    final localDeviceSettings = currentSettings
+        .where((row) => _isDeviceLocalSetting(row.key))
         .toList();
     final importedSettings = payload.settings
-        .where((row) => !row.key.startsWith('webdav.'))
+        .where((row) => !_isDeviceLocalSetting(row.key))
         .toList();
     await applyPayload(
-      payload.copyWith(settings: [...importedSettings, ...localWebDav]),
+      payload.copyWith(settings: [...importedSettings, ...localDeviceSettings]),
     );
   }
 

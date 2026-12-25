@@ -193,8 +193,25 @@ UI 开发与调整**禁止默认走「编译 APK → 安装模拟器/真机 → 
 - 能力：拍照识别（结果可改菜名、份量、营养；按模型返回的 bbox 裁切菜品缩略图）、一句话记录（自由描述 → AI 解析成食物/份量/餐次，支持多轮增删改；营养优先查本地食物库及家常单位换算，查不到才用 AI 估算，无 Key 返回演示结果）、按菜名查本地食物库或让 AI 估算营养、AI 下一餐推荐（失败回退 `RecommendationEngine`）、首页每日问候与提示（按日期、时段与当日记录缓存 `ai.copy.*`，记录变化后自动刷新，失败用确定性兜底）。
 - 识别成功的菜品以 `source = 'ai'` 写入 `foods`，同名时复用已有记录、不覆盖 curated 食物；拍照保存时同时写入 `food_id`，之后可在食物库中直接搜索。
 - Key 使用 `flutter_secure_storage` 存储（key 名 `ai.apiKey`），不写入 SQLite、源码、日志或备份文件；UI 掩码显示。
-- 没有 Key 时拍照识别返回演示结果，推荐走本地引擎，每日文案用兜底，不阻塞记录流程。
+- 没有 Key 且没有本地模型时拍照识别返回演示结果，推荐走本地引擎，每日文案用兜底，不阻塞记录流程。
 - 不要创建或提交 `.env` 来存 Key；本项目不通过环境变量注入 AI Key。
+
+### 本地离线模型与识别引擎路由
+
+- 入口：「我的 → AI 功能 → 本地模型」（`/settings/ai/local`），代码在 `lib/core/models/local_model.dart`、`local_model_runtime.dart`、`local_model_store.dart`、`local_model_service.dart` 与 `lib/features/settings/local_model_screen.dart`。
+- 识别方式：`AiConfig.engine`（`AiEngine.cloud` / `AiEngine.local`，设置键 `SettingsKeys.aiEngine = 'ai.engine'`）；在「AI 功能 → 识别方式」直接切换并即时保存，不依赖 API Key 是否存在。本地模式下 `isChatReady` 为 false，云端专属功能（推荐、每日文案、目标计划、趋势建议）回退本地规则。
+- 路由（`AiService._runRecognition`）：
+  - `AiEngine.local`：只走本地模型，不发起任何云端请求；所选档位未就绪时报错提示下载或切回云端。
+  - `AiEngine.cloud`：优先云端；未配置 Key、云端配置不完整或云端请求抛 `AiException`（网络、超时、HTTP 错误、解析失败、模型不支持图片等）时，若本地档位已就绪则自动回退本地并标记 `fallbackFromCloud: true`；本地也失败时合并云端与本地错误；无 Key 且无本地模型时保持原有演示结果/错误。
+  - 0.8B 极速档不支持拍照与营养表：云端失败回退到极速档时返回合并错误，不会静默产出错误结果。
+- 本地结果带 `local: true`，云端失败回退时同时带 `fallbackFromCloud: true`，UI 显示对应提示（回退提示不得声称未向云端发送过内容）。本地模型只接管识别路径（拍照 / 一句话 / 菜名估算 / 包装营养表）。
+- 推理使用 `llamadart` + llama.cpp CPU；模型从 Hugging Face / `hf-mirror.com` 下载，固定 revision、文件名、大小与 SHA256（见 `LocalModelCatalog`），下载后由 `llamadart` 校验；模型仅存应用私有目录。下载源默认国内镜像 `hf-mirror.com`，可在本地模型页切换为 Hugging Face（设置键 `SettingsKeys.localModelSource = 'ai.local.source'`）；优先源失败时自动尝试另一个源。当前仅 Android arm64-v8a / x86_64 支持，32 位设备在 UI 中说明不支持。
+- 档位：
+  - 2B 主力档 `Qwen3.5-2B-UD-Q4_K_XL` + `mmproj-F16`（约 2.0 GB）：拍照识别、包装营养表 OCR、一句话记录（支持多轮草稿）、按菜名估算营养。
+  - 0.8B 极速档 `Qwen3.5-0.8B-UD-Q4_K_XL`（约 0.53 GB）：仅文字、单个简短食物（会拒绝多轮 / 多食物 / 拍照 / 营养表），保持非思考模式。
+- 两个档位均固定 `enableThinking: false`。
+- 设置键 `ai.local.tier`、`ai.local.source` 与 `ai.engine` 均为设备本地状态，不进入备份与同步；备份导入时保留本机已选档位、下载源与识别方式；清空所有数据会删除本地模型文件并重置为默认（2B 档位、国内镜像、云端 API）。
+- 不要手改生成文件或绕过 `AiService` 直接调用 `LocalModelService.complete`；UI 页面通过 `localModelProvider` 读取状态，服务加载与推理在内部串行排队。
 
 ## 已知技术债（不要当成新代码范本）
 

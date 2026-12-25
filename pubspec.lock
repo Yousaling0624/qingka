@@ -241,6 +241,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "8.1.0"
+  dinja:
+    dependency: transitive
+    description:
+      name: dinja
+      sha256: "6162a84657162aba331c4bcf10dd145f6354bb070e90b0732a63820c3db7f7c7"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.3.4"
   dio:
     dependency: "direct main"
     description:
@@ -626,6 +634,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.1.3"
+  image:
+    dependency: transitive
+    description:
+      name: image
+      sha256: c67d4eaad33702d3f0a9fb4becd90bc770ef2b9ffd10410a73335d8ce00b0b05
+      url: "https://pub.dev"
+    source: hosted
+    version: "4.14.0"
   image_picker:
     dependency: "direct main"
     description:
@@ -786,6 +802,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.0.1"
+  llamadart:
+    dependency: "direct main"
+    description:
+      name: llamadart
+      sha256: "37201f4d027f610df3fa3db049bb72b2822e9cb2d373a11745810febd31f50b7"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.37.0"
   logging:
     dependency: transitive
     description:
