@@ -644,7 +644,15 @@ def _write_json(path: Path, value: Any) -> None:
     )
 
 
-def _load_cached(path: Path, cfg: TeacherConfig) -> dict[str, Any] | None:
+def _prompt_sha(system_prompt: str, user_text: str) -> str:
+    return hashlib.sha256(
+        f"{system_prompt}\n---\n{user_text}".encode("utf-8")
+    ).hexdigest()[:16]
+
+
+def _load_cached(
+    path: Path, cfg: TeacherConfig, prompt_sha: str
+) -> dict[str, Any] | None:
     if not path.is_file():
         return None
     try:
@@ -656,6 +664,8 @@ def _load_cached(path: Path, cfg: TeacherConfig) -> dict[str, Any] | None:
     if not record.get("ok"):
         return None
     if record.get("model") != cfg.model or record.get("base_url") != cfg.base_url:
+        return None
+    if record.get("prompt_sha") != prompt_sha:
         return None
     parsed = record.get("parsed")
     if not isinstance(parsed, dict) or not isinstance(parsed.get("dishes"), list):
@@ -676,8 +686,9 @@ def _label_single_run(
     retry_delay: float,
 ) -> dict[str, Any]:
     cache_path = _cache_path(raw_dir, image_rel, run_index)
+    prompt_sha = _prompt_sha(system_prompt, user_text)
     if resume:
-        cached = _load_cached(cache_path, cfg)
+        cached = _load_cached(cache_path, cfg, prompt_sha)
         if cached is not None:
             return cached
     last_error = "未知错误"
@@ -691,6 +702,7 @@ def _label_single_run(
                 "run": run_index,
                 "model": cfg.model,
                 "base_url": cfg.base_url,
+                "prompt_sha": prompt_sha,
                 "ok": True,
                 "content": content,
                 "parsed": parsed,
@@ -727,6 +739,7 @@ def _label_image(
     raw_dir: Path,
     resume: bool,
     retry_delay: float,
+    image_hint: str = "",
 ) -> dict[str, Any]:
     image_path = images_dir / image_rel
     try:
@@ -741,13 +754,21 @@ def _label_image(
         }
     runs: list[dict[str, Any]] = []
     errors: list[str] = []
+    effective_user_text = user_text
+    if image_hint.strip():
+        hint = image_hint.strip().replace("」", "")
+        effective_user_text = (
+            f"{user_text}\n\n- 参考信息：这张图来自图像分类数据集，"
+            f"原始分类标签为「{hint}」（可能有错标或只拍到其中一道菜；"
+            f"请严格以你看到的画面为准，标签与画面不符时忽略标签）。"
+        )
     for run_index in range(samples):
         record = _label_single_run(
             cfg,
             image_rel,
             run_index,
             data_url,
-            user_text,
+            effective_user_text,
             system_prompt,
             temperature,
             raw_dir,
@@ -1396,6 +1417,7 @@ def auto_label(
     user_agent: str = DEFAULT_USER_AGENT,
     session_id: str = "",
     extra_headers: dict[str, str] | None = None,
+    image_hints: dict[str, str] | None = None,
     quiet: bool = False,
 ) -> dict[str, Any]:
     """Run the full auto-labeling pipeline and return the report dict."""
@@ -1422,6 +1444,7 @@ def auto_label(
         raise ValueError("--extra-body 应为 JSON 对象")
     if extra_headers is not None and not isinstance(extra_headers, dict):
         raise ValueError("extra_headers 应为字典")
+    image_hints = image_hints or {}
     normalized_base = normalize_base_url(base_url)
     if not normalized_base.startswith(("http://", "https://")):
         raise ValueError(f"Base URL 无效（需要 http:// 或 https://）: {base_url!r}")
@@ -1489,6 +1512,7 @@ def auto_label(
                 raw_dir,
                 resume,
                 retry_delay,
+                image_hints.get(image_rel, ""),
             ): image_rel
             for image_rel in image_rels
         }
@@ -1689,6 +1713,16 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help='附加到请求体的 JSON 对象，例如 \'{"enable_thinking": false}\'',
     )
     parser.add_argument(
+        "--reasoning-effort",
+        choices=("none", "minimal", "low", "medium", "high"),
+        default="",
+        help=(
+            "写入请求体 reasoning_effort（合并进 --extra-body）；"
+            "如 OpenCode Go 的 deepseek-v4.1-flash 关思考用 none，"
+            "免去 PowerShell 5.1 传 JSON 的引号转义问题"
+        ),
+    )
+    parser.add_argument(
         "--min-confidence",
         type=float,
         default=0.6,
@@ -1711,6 +1745,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="会话 ID，作为 x-opencode-session 头发送（OpenCode Go 网关必需）",
     )
     parser.add_argument(
+        "--image-hints",
+        type=Path,
+        default=None,
+        help='图片软标签提示 JSON（相对路径→来源类名），如 fetch_chinesefoodnet 生成的 image_hints.json',
+    )
+    parser.add_argument(
         "--extra-headers",
         default="",
         help='附加请求头 JSON，例如 \'{"x-opencode-session": "label-batch-1"}\'',
@@ -1727,11 +1767,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             extra_body = json.loads(args.extra_body)
             if not isinstance(extra_body, dict):
                 raise ValueError("--extra-body 应为 JSON 对象")
+        if args.reasoning_effort:
+            extra_body = dict(extra_body or {})
+            extra_body["reasoning_effort"] = args.reasoning_effort
         extra_headers = None
         if args.extra_headers.strip():
             extra_headers = json.loads(args.extra_headers)
             if not isinstance(extra_headers, dict):
                 raise ValueError("--extra-headers 应为 JSON 对象")
+        image_hints = None
+        if args.image_hints is not None:
+            image_hints = json.loads(args.image_hints.read_text(encoding="utf-8"))
+            if not isinstance(image_hints, dict):
+                raise ValueError("--image-hints 应为 JSON 对象")
         api_key = os.environ.get(args.api_key_env, "") if args.api_key_env else ""
         auto_label(
             images_dir=args.images_dir,
@@ -1760,6 +1808,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             user_agent=args.user_agent,
             session_id=args.session_id,
             extra_headers=extra_headers,
+            image_hints=image_hints,
             quiet=args.quiet,
         )
     except (bd.DatasetError, ValueError, OSError, LabelApiError) as exc:

@@ -122,6 +122,17 @@ class FoodLibraryService {
       }
     }
 
+    // Bare chain menu names such as "巨无霸" match their brand-prefixed row
+    // ("麦当劳巨无霸") after exact and combo-alias lookups miss.
+    final loose = await db.findFoodByNameLoose(query);
+    if (loose != null) {
+      return DishLookupResult(
+        item: itemFromFood(loose, grams),
+        fromLibrary: true,
+        source: loose.source,
+      );
+    }
+
     if (!await ai.canRecognize(config)) return null;
     final item = await ai.estimateDish(
       name: combo?.name ?? query,
@@ -140,14 +151,17 @@ class FoodLibraryService {
   }) async {
     final query = name.trim();
     if (query.isEmpty) return null;
-    final local = await db.findFoodByName(query);
-    if (local != null) return _suggestionFromFood(local);
+    final exact = await db.findFoodByName(query);
+    if (exact != null) return _suggestionFromFood(exact);
 
     final combo = MealComboLibrary.byName(query);
     if (combo != null) {
       final comboFood = await db.findFoodByName(combo.name);
       if (comboFood != null) return _suggestionFromFood(comboFood);
     }
+
+    final loose = await db.findFoodByNameLoose(query);
+    if (loose != null) return _suggestionFromFood(loose);
 
     if (!await ai.canRecognize(config)) return null;
     final estimate = await ai.estimateDishProfile(
@@ -225,7 +239,7 @@ class FoodLibraryService {
     if (name.isEmpty || item.grams <= 0) {
       throw ArgumentError('food name and grams must be positive');
     }
-    final existing = await db.findFoodByName(name);
+    final existing = await db.findFoodByNameLoose(name);
     if (existing != null) return existing.id;
 
     final id = _uuid.v4();
