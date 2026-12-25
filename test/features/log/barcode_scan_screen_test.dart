@@ -159,8 +159,8 @@ void main() {
     await tester.tap(find.text('查询'));
     await tester.pumpAndSettle();
 
-    expect(find.text('条码库中未找到该商品'), findsOneWidget);
-    expect(find.text('新建该条码食物'), findsOneWidget);
+    expect(find.text('暂未查到该条码商品'), findsOneWidget);
+    expect(find.text('AI 估算 / 手动新建'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.enterText(find.byType(TextField).first, '6900000000001');

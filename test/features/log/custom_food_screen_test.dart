@@ -82,7 +82,14 @@ void main() {
 
   tearDown(() => db.close());
 
-  Widget app(Food? existing, {AiService? ai, ThemeData? theme}) {
+  Widget app(
+    Food? existing, {
+    AiService? ai,
+    ThemeData? theme,
+    String? barcode,
+    Food? prefill,
+    bool autoEstimate = false,
+  }) {
     final router = GoRouter(
       initialLocation: '/',
       routes: [
@@ -99,7 +106,12 @@ void main() {
         ),
         GoRoute(
           path: '/form',
-          builder: (context, state) => CustomFoodScreen(existing: existing),
+          builder: (context, state) => CustomFoodScreen(
+            existing: existing,
+            barcode: barcode,
+            prefill: prefill,
+            autoEstimate: autoEstimate,
+          ),
         ),
       ],
     );
@@ -124,6 +136,9 @@ void main() {
     Size size = const Size(390, 2600),
     double textScale = 1,
     ThemeData? theme,
+    String? barcode,
+    Food? prefill,
+    bool autoEstimate = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -131,7 +146,16 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await tester.pumpWidget(app(existing, ai: ai, theme: theme));
+    await tester.pumpWidget(
+      app(
+        existing,
+        ai: ai,
+        theme: theme,
+        barcode: barcode,
+        prefill: prefill,
+        autoEstimate: autoEstimate,
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('打开表单'));
     await tester.pumpAndSettle();
@@ -283,6 +307,72 @@ void main() {
     expect(_text(tester, 11), '200');
     expect(find.textContaining('已按 AI 估算填入'), findsOneWidget);
   });
+
+  testWidgets('barcode binding allows duplicate names and re-scans locally', (
+    tester,
+  ) async {
+    await _insertFood(db, id: 'custom-existing', name: '冰红茶');
+    await openForm(tester, null, barcode: '6921168593910');
+
+    await tester.enterText(_field(0), '冰红茶');
+    await tester.enterText(_field(1), '40');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('打开表单'), findsOneWidget);
+    final bound = await db.getFoodById('barcode-6921168593910');
+    expect(bound, isNotNull);
+    expect(bound!.name, '冰红茶');
+    expect(bound.caloriesPer100g, 40);
+  });
+
+  testWidgets(
+    'autoEstimate fills nutrition for barcode item without nutrition',
+    (tester) async {
+      final now = DateTime(2026, 12, 25);
+      final prefill = Food(
+        id: 'barcode-6901668930109',
+        name: '奥利奥夹心饼干',
+        pinyin: '',
+        category: '零食',
+        caloriesPer100g: 0,
+        proteinPer100g: 0,
+        fatPer100g: 0,
+        carbsPer100g: 0,
+        sodiumPer100g: 0,
+        defaultPortionGrams: 97,
+        portionLabel: '1盒',
+        unitsJson: '[{"label":"盒","grams":97}]',
+        source: 'barcode',
+        isCustom: false,
+        createdAt: now,
+        updatedAt: now,
+      );
+      await openForm(
+        tester,
+        null,
+        prefill: prefill,
+        barcode: '6901668930109',
+        autoEstimate: true,
+        ai: _FakeAiService(
+          const FoodEstimate(
+            name: '奥利奥夹心饼干',
+            grams: 19,
+            calories: 90,
+            proteinG: 1,
+            fatG: 4,
+            carbsG: 12,
+            sodiumMg: 60,
+            category: '零食',
+            portionLabel: '1块',
+          ),
+        ),
+      );
+
+      expect(double.parse(_text(tester, 1)), closeTo(473.7, 1));
+      expect(_text(tester, 0), '奥利奥夹心饼干');
+    },
+  );
 
   testWidgets('AI one-tap fill reuses the local library serving', (
     tester,

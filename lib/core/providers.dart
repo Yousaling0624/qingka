@@ -133,7 +133,13 @@ final foodLibraryServiceProvider = Provider<FoodLibraryService>((ref) {
 });
 
 final barcodeFoodServiceProvider = Provider<BarcodeFoodService>((ref) {
-  return BarcodeFoodService(ref.watch(databaseProvider));
+  final db = ref.watch(databaseProvider);
+  final ai = ref.watch(aiServiceProvider);
+  return BarcodeFoodService(
+    db,
+    foodLibrary: ref.watch(foodLibraryServiceProvider),
+    aiConfigLoader: () => ai.loadConfig(db),
+  );
 });
 
 final describeLogServiceProvider = Provider<DescribeLogService>((ref) {
