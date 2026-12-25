@@ -95,14 +95,18 @@ class FakeLocalStore implements LocalModelStore {
   final Set<LocalModelTier> installed;
   final List<LocalModelTier> locateCalls = [];
   final List<LocalModelTier> downloadCalls = [];
+  final List<LocalModelDownloadSource> downloadSources = [];
   final List<LocalModelTier> removed = [];
   Completer<void>? downloadGate;
+  Completer<void>? locateGate;
   Object? downloadFailure;
   bool cancelOnProgress = false;
 
   @override
   Future<LocalModelPaths?> locate(LocalModelSpec spec) async {
     locateCalls.add(spec.tier);
+    final gate = locateGate;
+    if (gate != null) await gate.future;
     if (!installed.contains(spec.tier)) return null;
     return LocalModelPaths(
       modelPath: '/models/${spec.modelFile.fileName}',
@@ -117,8 +121,10 @@ class FakeLocalStore implements LocalModelStore {
     LocalModelSpec spec, {
     required LocalModelDownloadProgress onProgress,
     required ModelDownloadCancelToken cancelToken,
+    LocalModelDownloadSource source = LocalModelDownloadSource.domestic,
   }) async {
     downloadCalls.add(spec.tier);
+    downloadSources.add(source);
     onProgress(spec.totalBytes ~/ 4, spec.totalBytes);
     final gate = downloadGate;
     if (gate != null) await gate.future;

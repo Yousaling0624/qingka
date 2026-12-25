@@ -117,11 +117,24 @@ class SettingsScreen extends ConsumerWidget {
               icon: Icons.auto_awesome_rounded,
               iconColor: t.featureAi,
               title: 'AI 功能',
-              subtitle: aiConfig.hasKey
-                  ? '已配置 · ${aiConfig.model}'
-                  : local.isReady
-                  ? '本地模型 · ${local.selectedTier.label}'
-                  : '演示模式 · 未配置 API Key',
+              subtitle: !aiConfig.enabled
+                  ? 'AI 已关闭'
+                  : switch (aiConfig.engine) {
+                      AiEngine.local =>
+                        local.isReady
+                            ? '本地模型 · ${local.selectedTier.label} · ${local.selectedTier.supportsVision ? '离线识别' : '仅文字离线识别'}'
+                            : local.supported
+                            ? '本地模型 · 未就绪'
+                            : '本地模型 · 当前设备不支持',
+                      AiEngine.cloud =>
+                        aiConfig.hasKey
+                            ? '云端 API · ${aiConfig.model}'
+                            : local.isReady
+                            ? local.selectedTier.supportsVision
+                                  ? '云端无 Key · 自动用本地 ${local.selectedTier.label}'
+                                  : '云端无 Key · 本地 ${local.selectedTier.label} 仅文字'
+                            : '演示模式 · 未配置 API Key',
+                    },
               onTap: () => context.push('/settings/ai'),
             ),
             SettingsTile(

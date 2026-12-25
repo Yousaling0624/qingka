@@ -101,6 +101,9 @@ class LocalModelNotifier extends Notifier<LocalModelState> {
 
   Future<void> download(LocalModelTier tier) => _service.download(tier);
 
+  Future<void> setDownloadSource(LocalModelDownloadSource source) =>
+      _service.setDownloadSource(source);
+
   void cancelDownload() => _service.cancelDownload();
 
   Future<void> deleteTier(LocalModelTier tier) => _service.deleteTier(tier);

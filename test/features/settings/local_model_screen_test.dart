@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qingka/core/db/app_database.dart';
 import 'package:qingka/core/models/local_model.dart';
+import 'package:qingka/core/models/models.dart';
 import 'package:qingka/core/providers.dart';
 import 'package:qingka/core/services/local_model_runtime.dart';
 import 'package:qingka/core/services/local_model_service.dart';
@@ -78,6 +79,116 @@ void main() {
     expect(find.text('删除'), findsNothing);
     expect(service.state.initialized, isTrue);
     expect(store.locateCalls, LocalModelTier.values);
+  });
+
+  testWidgets('download source defaults to domestic and can switch', (
+    tester,
+  ) async {
+    final store = FakeLocalStore();
+    final service = makeLocalModelService(db, store: store);
+    addTearDown(service.dispose);
+
+    await _pumpScreen(tester, service);
+
+    expect(service.state.downloadSource, LocalModelDownloadSource.domestic);
+    expect(find.text('下载源'), findsOneWidget);
+    expect(find.text('国内镜像'), findsOneWidget);
+    expect(find.text('Hugging Face'), findsOneWidget);
+    expect(
+      find.text('当前优先 hf-mirror.com；不可用时自动回退 huggingface.co。'),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<AppSegmentedControl<LocalModelDownloadSource>>(
+            find.byType(AppSegmentedControl<LocalModelDownloadSource>),
+          )
+          .selected,
+      LocalModelDownloadSource.domestic,
+    );
+
+    await tester.tap(find.text('Hugging Face'));
+    await tester.pumpAndSettle();
+
+    expect(service.state.downloadSource, LocalModelDownloadSource.huggingFace);
+    expect(
+      await db.getSetting(SettingsKeys.localModelSource),
+      LocalModelDownloadSource.huggingFace.name,
+    );
+    expect(
+      find.text('当前优先 huggingface.co；不可用时自动回退 hf-mirror.com。'),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<AppSegmentedControl<LocalModelDownloadSource>>(
+            find.byType(AppSegmentedControl<LocalModelDownloadSource>),
+          )
+          .selected,
+      LocalModelDownloadSource.huggingFace,
+    );
+
+    await tester.tap(find.text('国内镜像'));
+    await tester.pumpAndSettle();
+    expect(service.state.downloadSource, LocalModelDownloadSource.domestic);
+    expect(
+      await db.getSetting(SettingsKeys.localModelSource),
+      LocalModelDownloadSource.domestic.name,
+    );
+  });
+
+  testWidgets('restores the saved download source on open', (tester) async {
+    await db.setSetting(
+      SettingsKeys.localModelSource,
+      LocalModelDownloadSource.huggingFace.name,
+    );
+    final store = FakeLocalStore();
+    final service = makeLocalModelService(db, store: store);
+    addTearDown(service.dispose);
+
+    await _pumpScreen(tester, service);
+
+    expect(service.state.downloadSource, LocalModelDownloadSource.huggingFace);
+    expect(
+      tester
+          .widget<AppSegmentedControl<LocalModelDownloadSource>>(
+            find.byType(AppSegmentedControl<LocalModelDownloadSource>),
+          )
+          .selected,
+      LocalModelDownloadSource.huggingFace,
+    );
+    expect(
+      find.text('当前优先 huggingface.co；不可用时自动回退 hf-mirror.com。'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('download source tap during download explains it is ignored', (
+    tester,
+  ) async {
+    final store = FakeLocalStore()..downloadGate = Completer<void>();
+    final service = makeLocalModelService(db, store: store);
+    addTearDown(service.dispose);
+
+    await _pumpScreen(tester, service);
+    await tester.tap(find.text('下载并使用').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('开始下载'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(service.state.isDownloading, isTrue);
+
+    await tester.tap(find.text('Hugging Face'));
+    await tester.pump();
+    expect(find.text('模型下载中，请等待完成或取消后再切换下载源'), findsOneWidget);
+    expect(service.state.downloadSource, LocalModelDownloadSource.domestic);
+
+    await tester.tap(find.text('取消下载'));
+    await tester.pump();
+    store.downloadGate!.complete();
+    await tester.pumpAndSettle();
+    expect(service.state.isDownloading, isFalse);
+    expect(service.state.downloadSource, LocalModelDownloadSource.domestic);
   });
 
   testWidgets('downloads a tier after confirmation and selects it', (

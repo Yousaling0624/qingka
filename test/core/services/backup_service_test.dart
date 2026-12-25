@@ -49,7 +49,9 @@ void main() {
     await db.setSetting(SettingsKeys.webdavUsername, 'alice');
     await db.setSetting(SettingsKeys.webdavEnabled, 'true');
     await db.setSetting(SettingsKeys.aiModel, 'deepseek-chat');
+    await db.setSetting(SettingsKeys.aiEngine, 'local');
     await db.setSetting(SettingsKeys.localModelTier, 'lite');
+    await db.setSetting(SettingsKeys.localModelSource, 'huggingFace');
 
     final data = await service.exportData();
     final keys = {
@@ -61,14 +63,18 @@ void main() {
     expect(keys, isNot(contains(SettingsKeys.webdavUrl)));
     expect(keys, isNot(contains(SettingsKeys.webdavUsername)));
     expect(keys, isNot(contains(SettingsKeys.webdavEnabled)));
+    expect(keys, isNot(contains(SettingsKeys.aiEngine)));
     expect(keys, isNot(contains(SettingsKeys.localModelTier)));
+    expect(keys, isNot(contains(SettingsKeys.localModelSource)));
   });
 
   test('import preserves local WebDAV settings', () async {
     await db.setSetting(SettingsKeys.webdavUrl, 'https://dav.example.com');
     await db.setSetting(SettingsKeys.webdavUsername, 'alice');
     await db.setSetting(SettingsKeys.aiModel, 'old-model');
+    await db.setSetting(SettingsKeys.aiEngine, 'local');
     await db.setSetting(SettingsKeys.localModelTier, 'lite');
+    await db.setSetting(SettingsKeys.localModelSource, 'domestic');
 
     final backup = await service.exportData();
     // Simulate an older backup that still carried WebDAV keys plus a new AI.
@@ -81,15 +87,22 @@ void main() {
     });
     settings.add({'key': 'webdav.username', 'value': 'mallory'});
     settings.add({'key': SettingsKeys.localModelTier, 'value': 'standard'});
+    settings.add({'key': SettingsKeys.aiEngine, 'value': 'cloud'});
+    settings.add({
+      'key': SettingsKeys.localModelSource,
+      'value': 'huggingFace',
+    });
 
     await service.importFromJson(jsonEncode(backup));
 
     expect(await db.getSetting(SettingsKeys.aiModel), 'new-model');
+    expect(await db.getSetting(SettingsKeys.aiEngine), 'local');
     expect(
       await db.getSetting(SettingsKeys.webdavUrl),
       'https://dav.example.com',
     );
     expect(await db.getSetting(SettingsKeys.webdavUsername), 'alice');
     expect(await db.getSetting(SettingsKeys.localModelTier), 'lite');
+    expect(await db.getSetting(SettingsKeys.localModelSource), 'domestic');
   });
 }

@@ -411,6 +411,89 @@ void main() {
       service.dispose();
     });
 
+    test('download source defaults to domestic and can be switched', () async {
+      final store = FakeLocalStore();
+      final service = makeLocalModelService(db, store: store);
+
+      await service.initialize();
+      expect(service.state.downloadSource, LocalModelDownloadSource.domestic);
+
+      await service.download(LocalModelTier.standard);
+      expect(store.downloadSources, [LocalModelDownloadSource.domestic]);
+
+      await service.setDownloadSource(LocalModelDownloadSource.huggingFace);
+      expect(
+        service.state.downloadSource,
+        LocalModelDownloadSource.huggingFace,
+      );
+      expect(
+        await db.getSetting(SettingsKeys.localModelSource),
+        LocalModelDownloadSource.huggingFace.name,
+      );
+
+      await service.download(LocalModelTier.lite);
+      expect(store.downloadSources, [
+        LocalModelDownloadSource.domestic,
+        LocalModelDownloadSource.huggingFace,
+      ]);
+
+      final restarted = makeLocalModelService(db, store: store);
+      await restarted.initialize();
+      expect(
+        restarted.state.downloadSource,
+        LocalModelDownloadSource.huggingFace,
+      );
+      restarted.dispose();
+      service.dispose();
+    });
+
+    test('download source cannot change during an active download', () async {
+      final store = FakeLocalStore()..downloadGate = Completer<void>();
+      final service = makeLocalModelService(db, store: store);
+      await service.initialize();
+
+      final future = service.download(LocalModelTier.standard);
+      await Future<void>.delayed(Duration.zero);
+      await expectLater(
+        service.setDownloadSource(LocalModelDownloadSource.huggingFace),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('下载中'),
+          ),
+        ),
+      );
+      expect(service.state.downloadSource, LocalModelDownloadSource.domestic);
+
+      store.downloadGate!.complete();
+      await future;
+      service.dispose();
+    });
+
+    test('model files list the selected source first with fallback', () {
+      final file = LocalModelCatalog.standard.modelFile;
+
+      final domestic = file.downloadUris(LocalModelDownloadSource.domestic);
+      expect(domestic.map((uri) => uri.host), [
+        'hf-mirror.com',
+        'huggingface.co',
+      ]);
+
+      final huggingFace = file.downloadUris(
+        LocalModelDownloadSource.huggingFace,
+      );
+      expect(huggingFace.map((uri) => uri.host), [
+        'huggingface.co',
+        'hf-mirror.com',
+      ]);
+
+      expect(file.allDownloadUris.map((uri) => uri.host).toSet(), {
+        'hf-mirror.com',
+        'huggingface.co',
+      });
+    });
+
     test(
       'resetAll cancels downloads, unloads and removes every tier',
       () async {
@@ -432,6 +515,7 @@ void main() {
           SettingsKeys.localModelTier,
           LocalModelTier.lite.name,
         );
+        await service.setDownloadSource(LocalModelDownloadSource.huggingFace);
 
         await service.resetAll();
 
@@ -440,9 +524,38 @@ void main() {
         expect(service.state.installedTiers, isEmpty);
         expect(service.state.loadedTier, isNull);
         expect(service.state.selectedTier, LocalModelTier.standard);
+        expect(service.state.downloadSource, LocalModelDownloadSource.domestic);
         expect(await db.getSetting(SettingsKeys.localModelTier), '');
+        expect(await db.getSetting(SettingsKeys.localModelSource), '');
         service.dispose();
       },
     );
+
+    test('resetAll wins over an initialize that finishes later', () async {
+      final store = FakeLocalStore(installed: {LocalModelTier.standard})
+        ..locateGate = Completer<void>();
+      final service = makeLocalModelService(db, store: store);
+      await db.setSetting(
+        SettingsKeys.localModelTier,
+        LocalModelTier.lite.name,
+      );
+      await db.setSetting(
+        SettingsKeys.localModelSource,
+        LocalModelDownloadSource.huggingFace.name,
+      );
+
+      final init = service.initialize();
+      await Future<void>.delayed(Duration.zero);
+      final reset = service.resetAll();
+      await Future<void>.delayed(Duration.zero);
+      store.locateGate!.complete();
+      await Future.wait([init, reset]);
+
+      expect(service.state.initialized, isTrue);
+      expect(service.state.selectedTier, LocalModelTier.standard);
+      expect(service.state.downloadSource, LocalModelDownloadSource.domestic);
+      expect(service.state.installedTiers, isEmpty);
+      service.dispose();
+    });
   });
 }
