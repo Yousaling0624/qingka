@@ -79,6 +79,19 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
     );
   }
 
+  Future<void> _setSource(LocalModelDownloadSource source) async {
+    if (_busy) {
+      if (ref.read(localModelProvider).isDownloading) {
+        showAppSnack(context, '模型下载中，请等待完成或取消后再切换下载源', error: true);
+      }
+      return;
+    }
+    await _run(
+      () => ref.read(localModelProvider.notifier).setDownloadSource(source),
+      '切换下载源失败',
+    );
+  }
+
   Future<void> _delete(LocalModelTier tier) async {
     final ok = await confirmAction(
       context,
@@ -127,7 +140,7 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
                     Text('不连 API 也能识别', style: t.text.cardTitle),
                     SizedBox(height: t.space.xxs),
                     Text(
-                      '本地模型在手机上离线运行，图片和文字不会上传。没有配置 API Key 时，拍照识别、一句话记录、菜名估算和营养表 OCR 会自动使用当前档位的本地模型。',
+                      '本地模型在手机上离线运行，图片和文字不会上传。可在「AI 功能」切换云端 API / 本地模型；未配置 API Key 或云端请求失败时，会按当前档位能力自动回退（2B 支持拍照、营养表和文字，0.8B 仅支持文字单品）。',
                       style: t.text.caption.copyWith(height: 1.55),
                     ),
                   ],
@@ -160,6 +173,20 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
             color: t.warningStrong,
           ),
         ],
+        SizedBox(height: t.space.xl),
+        const AppSectionTitle(title: '下载源', subtitle: '默认国内镜像，下载失败时自动尝试另一个源'),
+        AppSegmentedControl<LocalModelDownloadSource>(
+          values: LocalModelDownloadSource.values,
+          selected: state.downloadSource,
+          labelOf: (source) => source.label,
+          onChanged: _setSource,
+        ),
+        SizedBox(height: t.space.xs),
+        Text(
+          '当前优先 ${state.downloadSource.host}；'
+          '不可用时自动回退 ${state.downloadSource.fallbackHost}。',
+          style: t.text.caption,
+        ),
         SizedBox(height: t.space.xl),
         const AppSectionTitle(title: '选择档位', subtitle: '同一时间只加载一个模型，下载后可随时切换'),
         if (!state.initialized)
@@ -195,12 +222,12 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
             children: [
               const _NoteLine(
                 icon: Icons.wifi_rounded,
-                text: '模型从 Hugging Face 下载，失败时会自动尝试国内镜像；下载后校验 SHA-256，需预留约 2.1 GB 空间。',
+                text: '模型默认从国内镜像 hf-mirror.com 下载，失败时自动尝试 Hugging Face 官方源，也可在上方切换优先源；下载后校验 SHA-256，需预留约 2.1 GB 空间。',
               ),
               SizedBox(height: t.space.sm),
               const _NoteLine(
                 icon: Icons.phone_android_rounded,
-                text: '首次识别会先载入模型，需要几秒；2B 主力档建议 6GB 以上内存，低配手机可选 0.8B 极速档。',
+                text: '首次识别会先载入模型，需要几秒；2B 主力档建议 6GB 以上内存，低配手机可选 0.8B 极速档（仅文字单品，不支持拍照或营养表 OCR）。',
               ),
               SizedBox(height: t.space.sm),
               const _NoteLine(

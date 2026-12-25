@@ -41,6 +41,7 @@ class FoodSuggestion {
     required this.fromLibrary,
     this.source = '',
     this.local = false,
+    this.fallbackFromCloud = false,
   });
 
   final String name;
@@ -58,6 +59,9 @@ class FoodSuggestion {
 
   /// True when the values were estimated by the on-device model.
   final bool local;
+
+  /// True when the local estimate was used after the cloud API failed.
+  final bool fallbackFromCloud;
 }
 
 /// Resolves dish names to nutrition and keeps AI-recognized dishes in the
@@ -170,6 +174,7 @@ class FoodLibraryService {
       units: units,
       fromLibrary: false,
       local: estimate.local,
+      fallbackFromCloud: estimate.fallbackFromCloud,
     );
   }
 
