@@ -16,6 +16,8 @@ const liteVisionUnsupportedMessage =
     '极速档 0.8B 仅支持单个食物的文字识别，不支持拍照或营养表 OCR；请切换到 2B 主力档，或使用可用的云端 API 识别';
 
 const liteMultiItemMessage = '极速档一次只识别一个食物，请拆成多次记录，或切换到 2B 主力档';
+const textOnlyVisionUnsupportedMessage =
+    '当前档位不支持拍照或营养表 OCR，请切换到「2B 主力档」或使用云端 API 识别';
 
 final _liteItemSeparator = RegExp(r'[、，,；;]|还有|以及|外加|另外|再加|和|跟|与|配');
 final _liteMultiQuantity = RegExp(
@@ -384,7 +386,11 @@ class LocalModelService extends ChangeNotifier {
     }
     final needsVision = messages.any((message) => message.imagePath != null);
     if (needsVision && !tier.supportsVision) {
-      throw LocalModelException(liteVisionUnsupportedMessage);
+      throw LocalModelException(
+        tier == LocalModelTier.lite
+            ? liteVisionUnsupportedMessage
+            : textOnlyVisionUnsupportedMessage,
+      );
     }
     if (!_state.isInstalled(tier)) {
       throw LocalModelException(

@@ -781,6 +781,45 @@ void main() {
       built.local.dispose();
     });
 
+    test('custom tier handles multi-turn describe and rejects photo', () async {
+      var response =
+          '{"items":[{"name":"红烧肉","quantity":1,"unit":"份","grams":150,"calories":480,"protein_g":15,"fat_g":42,"carbs_g":6,"sodium_mg":600,"category":"肉蛋","confidence":0.85},{"name":"米饭","quantity":1,"unit":"碗","grams":150,"calories":174,"protein_g":3.9,"fat_g":0.5,"carbs_g":38.9,"sodium_mg":3,"category":"主食","confidence":0.85}],"meal_type":"lunch","reply":"已记下红烧肉和米饭。"}';
+      final built = await setup(
+        tier: LocalModelTier.custom,
+        response: (tier, messages) => response,
+      );
+
+      final first = await built.ai.describeMeal(
+        message: '中午吃了红烧肉',
+        draft: const [],
+        config: noKey,
+      );
+      expect(first.local, isTrue);
+      expect(first.mealType, 'lunch');
+
+      response = '{"items":[{"name":"红烧肉","quantity":2,"unit":"份","grams":300,"calories":960,"protein_g":30,"fat_g":84,"carbs_g":12,"sodium_mg":1200,"category":"肉蛋","confidence":0.85}],"meal_type":"lunch","reply":"已改成 2 份红烧肉并去掉米饭。"}';
+      final edited = await built.ai.describeMeal(
+        message: '红烧肉改成两份，米饭不要了',
+        draft: first.items,
+        config: noKey,
+      );
+      expect(edited.items, hasLength(1));
+      expect(edited.items.single.grams, 300);
+      expect(built.runtime.prompts.last[1].text, contains('当前待记录清单'));
+
+      await expectLater(
+        built.ai.analyzeImage(path: imagePath, config: noKey),
+        throwsA(
+          isA<AiException>().having(
+            (e) => e.message,
+            'message',
+            textOnlyVisionUnsupportedMessage,
+          ),
+        ),
+      );
+      built.local.dispose();
+    });
+
     test('analyzeImage keeps the demo result without cloud or local', () async {
       final result = await AiService().analyzeImage(
         path: imagePath,

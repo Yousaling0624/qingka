@@ -24,9 +24,9 @@ extension on _PhotoFlowScreenState {
     return local.isReady && local.selectedTier.supportsVision;
   }
 
-  bool get _liteSelected {
+  bool get _textOnlyLocalSelected {
     final local = ref.watch(localModelProvider);
-    if (!local.isReady || local.selectedTier != LocalModelTier.lite) {
+    if (!local.isReady || local.selectedTier.supportsVision) {
       return false;
     }
     return _useLocalVision;
@@ -141,14 +141,15 @@ extension on _PhotoFlowScreenState {
   List<Widget> _buildPicker() {
     final t = context.tokens;
     final local = _useLocalVision;
-    final lite = _liteSelected;
+    final textOnlyLocal = _textOnlyLocalSelected;
     final localSelectedNotReady = _localSelectedNotReady;
     final config = ref.watch(aiConfigProvider).value;
     final aiDisabled = config != null && !config.enabled;
     final configReady = config?.isChatReady ?? false;
     final localState = ref.watch(localModelProvider);
-    final liteLocal =
-        localState.isReady && localState.selectedTier == LocalModelTier.lite;
+    final textOnlyTierInstalled =
+        localState.isReady && !localState.selectedTier.supportsVision;
+    final textOnlyLabel = localState.selectedTier.label;
     final visionFallback =
         localState.isReady && localState.selectedTier.supportsVision;
     return [
@@ -232,10 +233,14 @@ extension on _PhotoFlowScreenState {
               child: Text(
                 aiDisabled
                     ? 'AI 功能已在「我的 → AI 功能」关闭；拍照识别暂不可用，可先手动添加，或到设置中重新启用 AI 功能。'
-                    : lite
-                    ? (config?.engine == AiEngine.local
-                          ? '当前使用 0.8B 极速档，只支持文字单品记录，不支持拍照识别；请到「我的 → AI 功能 → 本地模型」切换到 2B 主力档，或到「AI 功能」切换为云端 API。'
-                          : '本地已下载 0.8B 极速档，仅支持文字单品记录，不支持拍照识别；请在「我的 → AI 功能」完善云端配置，或到「本地模型」切换到 2B 主力档。')
+                    : textOnlyLocal
+                    ? (localState.selectedTier == LocalModelTier.lite
+                          ? (config?.engine == AiEngine.local
+                                ? '当前使用 0.8B 极速档，只支持文字单品记录，不支持拍照识别；请到「我的 → AI 功能 → 本地模型」切换到 2B 主力档，或到「AI 功能」切换为云端 API。'
+                                : '本地已下载 0.8B 极速档，仅支持文字单品记录，不支持拍照识别；请在「我的 → AI 功能」完善云端配置，或到「本地模型」切换到 2B 主力档。')
+                          : (config?.engine == AiEngine.local
+                                ? '当前使用 $textOnlyLabel，支持文字多轮记录但不支持拍照识别；请到「我的 → AI 功能 → 本地模型」切换到 2B 主力档，或到「AI 功能」切换为云端 API。'
+                                : '本地已下载 $textOnlyLabel，不支持拍照识别；请在「我的 → AI 功能」完善云端配置，或到「本地模型」切换到 2B 主力档。'))
                     : localSelectedNotReady
                     ? (!localState.supported
                           ? '已选择本地模型，但当前设备不支持本地模型推理；请到「我的 → AI 功能」切回云端 API。'
@@ -245,8 +250,10 @@ extension on _PhotoFlowScreenState {
                     : configReady
                     ? visionFallback
                           ? '当前使用云端 API 识别；请求失败时会自动切换到已下载的 2B 主力档。'
-                          : liteLocal
-                          ? '当前使用云端 API 识别；本地 0.8B 极速档不支持拍照，云端请求失败时无法回退。'
+                          : textOnlyTierInstalled
+                          ? (localState.selectedTier == LocalModelTier.lite
+                                ? '当前使用云端 API 识别；本地 0.8B 极速档不支持拍照，云端请求失败时无法回退。'
+                                : '当前使用云端 API 识别；本地「$textOnlyLabel」不支持拍照，云端请求失败时无法回退。')
                           : '当前使用云端 API 识别。'
                     : '没有配置 API Key 时，识别会返回固定的演示结果。到「我的 → AI 功能」配置 API Key 或切换为本地模型后即可识别真实照片。',
                 style: t.text.body.copyWith(color: t.textSecondary),

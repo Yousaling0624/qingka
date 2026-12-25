@@ -434,6 +434,19 @@ python tools/food_lora/build_vision_dataset.py --labels build/cfn_subset/out/vis
 | 导出后效果变差 | 检查推理端 chat template（非思考模式、`<|im_end|>` 为 EOS）；vLLM 需支持 Qwen3.5 的版本 |
 | 提示词改了 | 重新跑 `build_dataset.py`（会重新从 `ai_service.dart` 提取并更新 `manifest.json` 的 `prompt_sha256`） |
 
+### GGUF 导出与接入 App「中餐定制 2B」档位
+
+把 LoRA 导出为 App 可直接一键下载的 `Q4_K_M` GGUF（纯文字档，无需 `mmproj`）时，实测踩过三个坑：
+
+1. **Unsloth 合并保存**：用 `FastVisionModel.from_pretrained(adapter_dir)` + `save_pretrained_merged`（`save_method="merged_16bit"`）合并保存后，先用 `AutoTokenizer.from_pretrained("unsloth/Qwen3.5-2B")` 重新 `save_pretrained` 一次合并目录，确保 chat template 干净。
+2. **`convert_hf_to_gguf.py` 的 transformers 冲突**：llama.cpp 的 `requirements-convert_hf_to_gguf.txt` 会装 `transformers==4.57.x`，它不认识 Qwen3.5 的 `Qwen3_5Tokenizer`，报 `ValueError: Tokenizer class ... does not exist`；而在训练环境里直接 `transformers==5.2.0` 又可能与系统 `huggingface_hub` 1.x 冲突。稳妥做法是用独立 venv（不动训练环境）：
+   ```bash
+   uv venv --system-site-packages --python "$(which python3)" /content/gguf_venv
+   uv pip install --python /content/gguf_venv/bin/python transformers gguf sentencepiece protobuf
+   /content/gguf_venv/bin/python /content/llama.cpp/convert_hf_to_gguf.py merged out-bf16.gguf --outtype bf16
+   ```
+3. **量化与发布**：cmake 编译 `llama-quantize` 时加 `-DGGML_NATIVE=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF`，只跑 `--target llama-quantize`，量化后算 SHA-256，连同精确字节数、固定 commit revision 写进 `lib/core/models/local_model.dart` 的 `LocalModelCatalog.custom`。App 的「中餐定制 2B」档是纯文字档（支持多轮一句话记录与菜名估算，`supportsVision = false`），下载时只需约 1.3 GB 单文件，不带 668 MB 视觉投影器。
+
 ---
 
 ## 10. 参考

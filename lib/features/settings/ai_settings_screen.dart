@@ -458,7 +458,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
         SizedBox(height: t.space.xl),
         const AppSectionTitle(
           title: '本地离线识别',
-          subtitle: '本地模型离线识别；0.8B 极速档仅支持文字单品，云端失败时按档位能力回退',
+          subtitle: '本地模型离线识别；极速档与中餐定制档仅支持文字，云端失败时按档位能力回退',
         ),
         SettingsGroup(
           children: [
@@ -489,7 +489,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
       final tier = local.selectedTier;
       return tier.supportsVision
           ? '当前固定使用 ${tier.label} 离线识别，不会发送云端请求。'
-          : '当前固定使用 ${tier.label} 离线识别，不会发送云端请求；极速档仅支持文字单品，不支持拍照或营养表 OCR。';
+          : '当前固定使用 ${tier.label} 离线识别，不会发送云端请求；${tier.textOnlyScopeLabel}不支持拍照或营养表 OCR。';
     }
     if (!local.supported) {
       return '优先使用云端 API；当前设备不支持本地模型推理，云端不可用时无法回退。';
@@ -498,7 +498,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
       final tier = local.selectedTier;
       return tier.supportsVision
           ? '优先使用云端 API；未配置 Key 或请求失败时自动切换到 ${tier.label}。'
-          : '优先使用云端 API；未配置 Key 或请求失败时自动切换到 ${tier.label}（仅文字单品，拍照与营养表 OCR 不支持回退）。';
+          : '优先使用云端 API；未配置 Key 或请求失败时自动切换到 ${tier.label}（${tier.textOnlyScopeLabel}，拍照与营养表 OCR 不支持回退）。';
     }
     return '优先使用云端 API；下载本地模型后，未配置 Key 或请求失败时可自动回退。';
   }
@@ -528,7 +528,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
           ? '${tier.label} 已下载 · 设为当前后可用于离线识别'
           : '${tier.label} 已下载 · 设为当前后可用于文字离线识别';
     }
-    return '下载 2B 主力档或 0.8B 极速档，离线也能识别';
+    return '下载本地模型（主力档、极速档或中餐定制档），离线也能识别';
   }
 }
 
