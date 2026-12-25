@@ -7,7 +7,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../db/app_database.dart';
 import '../models/food_units.dart';
+import '../models/local_model.dart';
 import '../models/models.dart';
+import 'local_model_runtime.dart';
+import 'local_model_service.dart';
 
 class AiException implements Exception {
   AiException(this.message);
@@ -47,7 +50,7 @@ String normalizeAiBaseUrl(String raw) {
 }
 
 class AiService {
-  AiService({Dio? dio, FlutterSecureStorage? storage})
+  AiService({Dio? dio, FlutterSecureStorage? storage, this._localModel})
     : _dio =
           dio ??
           Dio(
@@ -60,6 +63,7 @@ class AiService {
 
   final Dio _dio;
   final FlutterSecureStorage _storage;
+  final LocalModelService? _localModel;
   static const _keyStorageKey = 'ai.apiKey';
   static const _modelsTimeout = Duration(seconds: 15);
 
@@ -138,6 +142,50 @@ class AiService {
 
   Future<void> clearApiKey() async {
     await _storage.delete(key: _keyStorageKey);
+  }
+
+  /// Whether [config] can currently recognize food: cloud chat first, then a
+  /// downloaded local model when no API key is configured.
+  Future<bool> canRecognize(AiConfig config) async {
+    if (!config.enabled) return false;
+    if (config.isChatReady) return true;
+    if (config.hasKey) return false;
+    final local = _localModel;
+    if (local == null) return false;
+    await local.initialize();
+    return local.isReady;
+  }
+
+  /// Returns the local tier to use for [config], or null when cloud is
+  /// configured or no local model is installed.
+  Future<LocalModelTier?> _localTierFor(AiConfig config) async {
+    if (!config.enabled || config.hasKey) return null;
+    final local = _localModel;
+    if (local == null) return null;
+    await local.initialize();
+    return local.isReady ? local.selectedTier : null;
+  }
+
+  Future<String> _localComplete({
+    required LocalModelTier tier,
+    required List<LocalPromptMessage> messages,
+    required int maxTokens,
+    double temperature = 0.1,
+    bool jsonMode = true,
+  }) async {
+    final local = _localModel;
+    if (local == null) throw AiException('本地模型未初始化');
+    try {
+      return await local.complete(
+        tier: tier,
+        messages: messages,
+        maxTokens: maxTokens,
+        temperature: temperature,
+        jsonMode: jsonMode,
+      );
+    } on LocalModelException catch (error) {
+      throw AiException(error.message);
+    }
   }
 
   /// Fetches the models available to the configured key.
@@ -255,8 +303,37 @@ class AiService {
       throw AiException('AI 功能已在设置中关闭');
     }
     if (!config.hasKey) {
-      await Future<void>.delayed(const Duration(milliseconds: 650));
-      return mockResult();
+      final localTier = await _localTierFor(config);
+      if (localTier == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 650));
+        return mockResult();
+      }
+      if (!localTier.supportsVision) {
+        throw AiException(liteVisionUnsupportedMessage);
+      }
+      final file = File(path);
+      if (!await file.exists()) {
+        throw AiException('图片文件不存在');
+      }
+      final content = await _localComplete(
+        tier: localTier,
+        messages: [
+          const LocalPromptMessage.system(_systemPrompt),
+          LocalPromptMessage.user(
+            '请分析这张食物照片，优先按整餐识别；盖饭、便当、面食套餐请合并成一条记录，再估算份量与营养。',
+            imagePath: path,
+          ),
+        ],
+        maxTokens: 700,
+        temperature: 0.1,
+      );
+      final parsed = _parseContent(content);
+      return AiFoodResult(
+        items: parsed.items,
+        note: parsed.note,
+        imageQuality: parsed.imageQuality,
+        local: true,
+      );
     }
 
     final file = File(path);
@@ -290,6 +367,145 @@ class AiService {
     return _parseContent(content);
   }
 
+  /// Reads a packaged nutrition label and returns per-100g nutrition plus a
+  /// sensible serving. Uses the 2B local vision tier when no API key is set.
+  Future<FoodEstimate> analyzeNutritionLabel({
+    required String path,
+    required AiConfig config,
+  }) async {
+    if (!config.enabled) {
+      throw AiException('AI 功能已在设置中关闭');
+    }
+    final file = File(path);
+    if (!await file.exists()) {
+      throw AiException('图片文件不存在');
+    }
+
+    String content;
+    var local = false;
+    if (!config.hasKey) {
+      final localTier = await _localTierFor(config);
+      if (localTier == null) {
+        throw AiException('拍营养表需要配置 API Key，或下载 2B 主力档本地模型');
+      }
+      if (!localTier.supportsVision) {
+        throw AiException(liteVisionUnsupportedMessage);
+      }
+      content = await _localComplete(
+        tier: localTier,
+        messages: [
+          const LocalPromptMessage.system(_labelPrompt),
+          LocalPromptMessage.user(
+            '请识别这张包装营养成分表，把营养值统一换算为每 100g。',
+            imagePath: path,
+          ),
+        ],
+        maxTokens: 420,
+        temperature: 0.05,
+      );
+      local = true;
+    } else {
+      final bytes = await file.readAsBytes();
+      final dataUrl = 'data:image/jpeg;base64,${base64Encode(bytes)}';
+      content = await chatCompletion(
+        config: config,
+        maxTokens: 420,
+        jsonMode: true,
+        temperature: 0.05,
+        visionRequest: true,
+        messages: <Map<String, dynamic>>[
+          {'role': 'system', 'content': _labelPrompt},
+          {
+            'role': 'user',
+            'content': <Map<String, dynamic>>[
+              {'type': 'text', 'text': '请识别这张包装营养成分表，把营养值统一换算为每 100g。'},
+              {
+                'type': 'image_url',
+                'image_url': {'url': dataUrl},
+              },
+            ],
+          },
+        ],
+      );
+    }
+    return parseNutritionLabel(content, local: local);
+  }
+
+  /// Parses a nutrition-label OCR response. Values are normalized so
+  /// [FoodEstimate.caloriesPer100g] and friends always return per-100g data.
+  static FoodEstimate parseNutritionLabel(
+    String content, {
+    bool local = false,
+  }) {
+    final json = decodeJsonObject(content);
+    if (json == null) {
+      throw AiException('无法解析营养表，请拍清晰一些再试');
+    }
+    double read(List<String> keys, {double fallback = 0}) {
+      for (final key in keys) {
+        final value = json[key];
+        if (value == null) continue;
+        final parsed = _num(value, double.nan).toDouble();
+        if (parsed.isFinite) return parsed;
+      }
+      return fallback;
+    }
+
+    final nameText = json['name']?.toString().trim() ?? '';
+    final name = nameText.isEmpty ? '包装食品' : nameText;
+    var calories = read(const ['calories', 'energy_kcal']);
+    if (calories <= 0) {
+      final kj = read(const ['energy_kj']);
+      if (kj > 0) calories = kj / 4.184;
+    }
+    if (!calories.isFinite || calories <= 0) {
+      throw AiException('没有从营养表中读到热量，请拍清晰一些再试');
+    }
+    final protein = read(const ['protein_g', 'protein']).clamp(0.0, 500.0);
+    final fat = read(const ['fat_g', 'fat']).clamp(0.0, 500.0);
+    final carbs = read(const ['carbs_g', 'carbs', 'carbohydrate_g'])
+        .clamp(0.0, 500.0);
+    final sodium = read(const ['sodium_mg', 'sodium']).clamp(0.0, 20000.0);
+
+    final servingGrams = read(const [
+      'serving_grams',
+      'serving_size_g',
+      'net_content_g',
+    ], fallback: 100).clamp(1.0, 3000.0).toDouble();
+    var units = parseUnits(json['units']);
+    final labelText =
+        (json['serving_label'] ?? json['portion_label'])?.toString().trim() ??
+        '';
+    if (units.isEmpty && servingGrams != 100) {
+      units = [FoodUnit(label: '份', grams: servingGrams)];
+    }
+    final portionGrams = units.isNotEmpty ? units.first.grams : servingGrams;
+    final ratio = portionGrams / 100;
+    final category = json['category']?.toString().trim();
+    final portionLabel = labelText.isNotEmpty
+        ? labelText
+        : units.isNotEmpty
+        ? '1${units.first.label}'
+        : (portionGrams == 100 ? '100 g' : '1 份');
+    return FoodEstimate(
+      name: name,
+      grams: portionGrams,
+      calories: (calories * ratio).clamp(0.0, 5000.0).toDouble(),
+      proteinG: (protein * ratio).clamp(0.0, 500.0).toDouble(),
+      fatG: (fat * ratio).clamp(0.0, 500.0).toDouble(),
+      carbsG: (carbs * ratio).clamp(0.0, 500.0).toDouble(),
+      sodiumMg: (sodium * ratio).clamp(0.0, 20000.0).toDouble(),
+      category: category == null || category.isEmpty ? null : category,
+      portionLabel: portionLabel,
+      units: units,
+      confidence: _num(json['confidence'], 0.7).clamp(0.0, 1.0).toDouble(),
+      assumptions: (json['assumptions'] is List)
+          ? (json['assumptions'] as List).map((e) => e.toString()).toList()
+          : const [],
+      local: local,
+    );
+  }
+
   /// Estimates one dish from its name, without a photo.
   ///
   /// The model may return nutrition for a different reference portion; the
@@ -303,8 +519,29 @@ class AiService {
     final query = name.trim();
     if (query.isEmpty) throw AiException('请填写菜名');
     if (!config.enabled) throw AiException('AI 功能已在设置中关闭');
-    if (!config.hasKey) throw AiException('请先填写 API Key');
     final safeGrams = grams.clamp(1.0, 3000.0).toDouble();
+    final userPrompt = '菜名：$query\n份量：${safeGrams.round()}g';
+    if (!config.hasKey) {
+      final localTier = await _localTierFor(config);
+      if (localTier == null) {
+        throw AiException('请先配置 API Key 或下载本地模型');
+      }
+      final content = await _localComplete(
+        tier: localTier,
+        messages: [
+          const LocalPromptMessage.system(_estimatePrompt),
+          LocalPromptMessage.user(userPrompt),
+        ],
+        maxTokens: 400,
+        temperature: 0.05,
+      );
+      final item = parseFoodEstimate(
+        content,
+        fallbackName: query,
+        fallbackGrams: safeGrams,
+      );
+      return item.copyWith(assumptions: [...item.assumptions, '本地模型估算']);
+    }
     final content = await chatCompletion(
       config: config,
       maxTokens: 500,
@@ -313,7 +550,7 @@ class AiService {
       timeout: const Duration(seconds: 30),
       messages: <Map<String, dynamic>>[
         {'role': 'system', 'content': _estimatePrompt},
-        {'role': 'user', 'content': '菜名：$query\n份量：${safeGrams.round()}g'},
+        {'role': 'user', 'content': userPrompt},
       ],
     );
     return parseFoodEstimate(
@@ -333,7 +570,26 @@ class AiService {
     final query = name.trim();
     if (query.isEmpty) throw AiException('请填写菜名');
     if (!config.enabled) throw AiException('AI 功能已在设置中关闭');
-    if (!config.hasKey) throw AiException('请先填写 API Key');
+    if (!config.hasKey) {
+      final localTier = await _localTierFor(config);
+      if (localTier == null) {
+        throw AiException('请先配置 API Key 或下载本地模型');
+      }
+      final content = await _localComplete(
+        tier: localTier,
+        messages: [
+          const LocalPromptMessage.system(_profilePrompt),
+          LocalPromptMessage.user('菜名：$query'),
+        ],
+        maxTokens: 500,
+        temperature: 0.05,
+      );
+      final estimate = parseFoodProfile(content, fallbackName: query);
+      return estimate.copyWith(
+        assumptions: [...estimate.assumptions, '本地模型估算'],
+        local: true,
+      );
+    }
     final content = await chatCompletion(
       config: config,
       maxTokens: 600,
@@ -480,10 +736,6 @@ class AiService {
     if (!config.enabled) {
       throw AiException('AI 功能已在设置中关闭');
     }
-    if (!config.hasKey) {
-      await Future<void>.delayed(const Duration(milliseconds: 650));
-      return mockDescribe();
-    }
     final draftJson = jsonEncode([
       for (final item in draft)
         {
@@ -493,6 +745,54 @@ class AiService {
           'grams': item.grams,
         },
     ]);
+    if (!config.hasKey) {
+      final localTier = await _localTierFor(config);
+      if (localTier == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 650));
+        return mockDescribe();
+      }
+      if (localTier == LocalModelTier.lite) {
+        final issue = liteDescribeIssue(text, draft);
+        if (issue != null) throw AiException(issue);
+        final content = await _localComplete(
+          tier: localTier,
+          messages: [
+            const LocalPromptMessage.system(_liteDescribePrompt),
+            LocalPromptMessage.user('最新一句话：$text'),
+          ],
+          maxTokens: 260,
+          temperature: 0.05,
+        );
+        final parsed = parseDescribeResult(content);
+        if (parsed.items.length > 1) {
+          throw AiException(liteMultiItemMessage);
+        }
+        return AiDescribeResult(
+          items: parsed.items,
+          mealType: parsed.mealType,
+          reply: parsed.reply,
+          note: parsed.note,
+          local: true,
+        );
+      }
+      final content = await _localComplete(
+        tier: localTier,
+        messages: [
+          const LocalPromptMessage.system(_describePrompt),
+          LocalPromptMessage.user('当前待记录清单：$draftJson\n最新一句话：$text'),
+        ],
+        maxTokens: 900,
+        temperature: 0.1,
+      );
+      final parsed = parseDescribeResult(content);
+      return AiDescribeResult(
+        items: parsed.items,
+        mealType: parsed.mealType,
+        reply: parsed.reply,
+        note: parsed.note,
+        local: true,
+      );
+    }
     final content = await chatCompletion(
       config: config,
       maxTokens: 1200,
@@ -962,6 +1262,38 @@ class AiService {
 - calories/protein_g/fat_g/carbs_g/sodium_mg 是 grams 这一份的总量，不是每 100g；钠为估算值。
 - confidence 在 0-1 之间；没有把握时在 assumptions 说明。
 - 不要输出任何 JSON 以外的文字。''';
+
+  static const _labelPrompt = '''
+你是包装食品营养标签识别助手，只输出一个 JSON 对象，不要 markdown，不要思考过程。
+读取图片中的「营养成分表」，把所有数值统一换算成每 100g（或每 100ml）的含量。
+输出格式：
+{"name":"产品名或品类名","category":"零食","serving_grams":30,"serving_label":"1小包","units":[{"label":"包","grams":30}],"energy_kj":2100,"calories":502,"protein_g":8.5,"fat_g":24,"carbs_g":62,"sodium_mg":380,"confidence":0.8,"assumptions":["按包装标注每100g换算"]}
+要求：
+- 所有营养值都必须是每 100g（或每 100ml）的数值，不是每份。
+- 能量优先换算为 calories（kcal）：若标签只写 kJ，可用 kJ ÷ 4.184 得到 kcal；同时填写 energy_kj。
+- 钠按标签的「钠」填写毫克；若标签写「盐」，按 盐(g) × 400 = 钠(mg) 换算。
+- serving_grams 是一份食用建议的克数：优先取标签的「每份」克数；没有则按常见包装规格估算（如 1 小包/1 袋/1 瓶），范围 1–3000。
+- units 给出 1–3 个常见份量单位及克数，第一个应与 serving_grams 一致，例如 [{"label":"包","grams":30}]；没有把握可省略。
+- serving_label 是默认份量描述（如 1包、1瓶、1份）。
+- category 只能是：主食/肉蛋/水产/蔬菜/水果/豆奶/菜品/套餐/汤粥/零食/饮品/调味（零食更合适时选零食）。
+- confidence 在 0–1 之间；看不清或需要假设时在 assumptions 说明。
+- 如果图片里没有可读的营养成分表，返回 {"calories":0,"assumptions":["未识别到营养成分表"]}。
+- 不要输出任何 JSON 以外的文字。''';
+
+  static const _liteDescribePrompt = '''
+你是轻量饮食记录助手，只输出一个 JSON 对象，不要 markdown，不要思考过程。
+用户只输入了一个食物或一道简单菜品的一句话。你只识别这一项食物：
+- 只返回 1 个 item，不要拆分、不要补充其他食物；
+- name 必须保留用户原话里的菜名，不要替换成相近菜名；
+- 按常见份量估算 grams（如 1 碗米饭 150g、1 个鸡蛋 50g），范围 1–3000；
+- quantity 和 unit 尽量保留用户说法；用户没提单位时按常见份量给出；
+- category 只能是：主食/肉蛋/水产/蔬菜/水果/豆奶/菜品/套餐/汤粥/零食/饮品/调味；
+- calories/protein_g/fat_g/carbs_g/sodium_mg 是这一份的总量，不是每 100g；
+- meal_type 仅在用户明确提到餐次时给出：breakfast/lunch/dinner/snack，否则省略；
+- reply 用一句很短的中文确认记下了什么。
+输出格式：
+{"items":[{"name":"苹果","quantity":1,"unit":"个","grams":200,"calories":104,"protein_g":0.5,"fat_g":0.3,"carbs_g":27,"sodium_mg":2,"category":"水果","confidence":0.8,"assumptions":["按中等大小估算"]}],"meal_type":null,"reply":"已记下 1 个苹果。"}
+不要输出任何 JSON 以外的文字。''';
 
   static const _describePrompt = '''
 你是饮食记录助手，把用户的中文饮食描述解析成结构化的食物清单，只输出一个 JSON 对象，不要 markdown，不要思考过程。

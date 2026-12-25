@@ -191,7 +191,7 @@ class _AiItemEditSheetState extends ConsumerState<AiItemEditSheet> {
       if (result == null) {
         setState(() {
           _loading = false;
-          _error = '没有找到这道菜，请检查菜名或配置 AI。';
+          _error = '没有找到这道菜，请检查菜名，或在「我的 → AI 功能」配置 API Key / 下载本地模型。';
         });
         return;
       }

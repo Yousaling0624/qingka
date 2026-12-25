@@ -1,0 +1,222 @@
+import 'dart:async';
+
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:qingka/core/db/app_database.dart';
+import 'package:qingka/core/models/local_model.dart';
+import 'package:qingka/core/providers.dart';
+import 'package:qingka/core/services/local_model_runtime.dart';
+import 'package:qingka/core/services/local_model_service.dart';
+import 'package:qingka/core/theme/app_theme.dart';
+import 'package:qingka/core/widgets/bento.dart';
+import 'package:qingka/features/settings/local_model_screen.dart';
+
+import '../../support/local_model_fakes.dart';
+
+Future<void> _pumpScreen(
+  WidgetTester tester,
+  LocalModelService service, {
+  Size size = const Size(360, 1400),
+  double textScale = 1,
+  ThemeData? theme,
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [localModelServiceProvider.overrideWithValue(service)],
+      child: MaterialApp(
+        theme: theme ?? AppTheme.light(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
+        home: const LocalModelScreen(),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  late AppDatabase db;
+
+  setUp(() {
+    db = AppDatabase.forTesting(NativeDatabase.memory());
+  });
+
+  tearDown(() async {
+    await db.close();
+  });
+
+  testWidgets('shows both tiers, sizes and privacy notes', (tester) async {
+    final store = FakeLocalStore();
+    final service = makeLocalModelService(db, store: store);
+    addTearDown(service.dispose);
+
+    await _pumpScreen(tester, service);
+
+    expect(find.text('本地模型'), findsOneWidget);
+    expect(find.text('不连 API 也能识别'), findsOneWidget);
+    expect(find.text('2B 主力档'), findsOneWidget);
+    expect(find.text('0.8B 极速档'), findsOneWidget);
+    expect(find.text('Qwen3.5-2B'), findsOneWidget);
+    expect(find.text('Qwen3.5-0.8B'), findsOneWidget);
+    expect(find.text('约 2.0 GB'), findsOneWidget);
+    expect(find.text('约 0.53 GB'), findsOneWidget);
+    expect(find.text('推荐'), findsOneWidget);
+    expect(find.text('支持拍照 / 营养表'), findsOneWidget);
+    expect(find.text('仅文字'), findsOneWidget);
+    expect(find.text('未下载'), findsNWidgets(2));
+    expect(find.text('下载并使用'), findsNWidgets(2));
+    expect(find.text('取消下载'), findsNothing);
+    expect(find.text('删除'), findsNothing);
+    expect(service.state.initialized, isTrue);
+    expect(store.locateCalls, LocalModelTier.values);
+  });
+
+  testWidgets('downloads a tier after confirmation and selects it', (
+    tester,
+  ) async {
+    final store = FakeLocalStore();
+    final service = makeLocalModelService(db, store: store);
+    addTearDown(service.dispose);
+
+    await _pumpScreen(tester, service);
+    await tester.tap(find.text('下载并使用').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('下载2B 主力档？'), findsOneWidget);
+    expect(find.textContaining('约 2.0 GB'), findsWidgets);
+
+    await tester.tap(find.text('开始下载'));
+    await tester.pumpAndSettle();
+
+    expect(service.state.isInstalled(LocalModelTier.standard), isTrue);
+    expect(service.state.selectedTier, LocalModelTier.standard);
+    expect(find.text('当前使用 · 已下载'), findsOneWidget);
+    expect(find.text('删除'), findsOneWidget);
+    expect(find.text('设为当前'), findsNothing);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -1200));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('只保存在应用私有目录'), findsOneWidget);
+  });
+
+  testWidgets('shows progress and cancels an active download', (tester) async {
+    final store = FakeLocalStore()..downloadGate = Completer<void>();
+    final runtime = FakeLocalRuntime();
+    final service = makeLocalModelService(db, runtime: runtime, store: store);
+    addTearDown(service.dispose);
+
+    await _pumpScreen(tester, service);
+    await tester.tap(find.text('下载并使用').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('开始下载'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(service.state.isDownloading, isTrue);
+    expect(find.textContaining('下载中'), findsOneWidget);
+    expect(find.text('取消下载'), findsOneWidget);
+    expect(find.textContaining('MB /'), findsOneWidget);
+
+    await tester.tap(find.text('取消下载'));
+    await tester.pump();
+    store.downloadGate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(service.state.isDownloading, isFalse);
+    expect(service.state.isInstalled(LocalModelTier.standard), isFalse);
+    expect(find.text('未下载'), findsNWidgets(2));
+    expect(runtime.loadCount, 0);
+  });
+
+  testWidgets('loaded tier can release memory and delete files', (
+    tester,
+  ) async {
+    final runtime = FakeLocalRuntime();
+    final store = FakeLocalStore(installed: {LocalModelTier.standard});
+    final service = makeLocalModelService(db, runtime: runtime, store: store);
+    addTearDown(service.dispose);
+    await service.complete(
+      tier: LocalModelTier.standard,
+      messages: const [LocalPromptMessage.user('米饭')],
+      maxTokens: 10,
+    );
+
+    await _pumpScreen(tester, service);
+    expect(find.text('当前使用 · 已载入内存'), findsOneWidget);
+    expect(find.text('释放内存'), findsOneWidget);
+
+    await tester.tap(find.text('释放内存'));
+    await tester.pumpAndSettle();
+    expect(service.state.loadedTier, isNull);
+    expect(find.text('当前使用 · 已下载'), findsOneWidget);
+    expect(find.text('释放内存'), findsNothing);
+
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    expect(find.text('删除2B 主力档？'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '删除'));
+    await tester.pumpAndSettle();
+
+    expect(service.state.installedTiers, isEmpty);
+    expect(store.removed, [LocalModelTier.standard]);
+    expect(find.text('未下载'), findsNWidgets(2));
+  });
+
+  testWidgets('unsupported device shows the reason and disables download', (
+    tester,
+  ) async {
+    final service = makeLocalModelService(
+      db,
+      platform: const LocalModelPlatformSupport(
+        supported: false,
+        reason: '当前设备为 32 位架构，暂不支持本地模型推理',
+      ),
+    );
+    addTearDown(service.dispose);
+
+    await _pumpScreen(tester, service);
+
+    expect(find.text('当前设备为 32 位架构，暂不支持本地模型推理'), findsOneWidget);
+    final buttons = tester
+        .widgetList<PillButton>(find.widgetWithText(PillButton, '下载并使用'))
+        .toList();
+    expect(buttons, hasLength(2));
+    expect(buttons.every((button) => button.onPressed == null), isTrue);
+  });
+
+  testWidgets('renders without overflow across sizes, scale and themes', (
+    tester,
+  ) async {
+    final store = FakeLocalStore(installed: {LocalModelTier.standard});
+    final service = makeLocalModelService(db, store: store);
+    addTearDown(service.dispose);
+
+    final cases = <(Size, double, ThemeData)>[
+      (const Size(360, 640), 1.0, AppTheme.light()),
+      (const Size(360, 640), 1.5, AppTheme.light()),
+      (const Size(390, 844), 1.0, AppTheme.dark()),
+      (const Size(800, 1200), 1.0, AppTheme.light()),
+    ];
+    for (final (size, scale, theme) in cases) {
+      await _pumpScreen(
+        tester,
+        service,
+        size: size,
+        textScale: scale,
+        theme: theme,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -1400));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+  });
+}

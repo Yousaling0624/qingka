@@ -15,6 +15,7 @@ class SyncSettingsPolicy {
 
   static const _excludedPrefixes = <String>[
     'ai.copy.',
+    'ai.local.',
     'ai.targets.',
     'ai.trendAdvice.',
     'webdav.',

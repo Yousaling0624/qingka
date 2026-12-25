@@ -295,6 +295,10 @@ void main() {
       expect(SyncSettingsPolicy.isSyncable(SettingsKeys.demoHealth), isFalse);
       expect(SyncSettingsPolicy.isSyncable('reminders.lunch.enabled'), isFalse);
       expect(SyncSettingsPolicy.isSyncable('ai.trendAdvice.cache.7'), isFalse);
+      expect(
+        SyncSettingsPolicy.isSyncable(SettingsKeys.localModelTier),
+        isFalse,
+      );
     },
   );
 }

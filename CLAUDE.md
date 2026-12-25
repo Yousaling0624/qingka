@@ -196,6 +196,19 @@ UI 开发与调整**禁止默认走「编译 APK → 安装模拟器/真机 → 
 - 没有 Key 时拍照识别返回演示结果，推荐走本地引擎，每日文案用兜底，不阻塞记录流程。
 - 不要创建或提交 `.env` 来存 Key；本项目不通过环境变量注入 AI Key。
 
+### 本地离线模型（无 API Key 时）
+
+- 入口：「我的 → AI 功能 → 本地模型」（`/settings/ai/local`），代码在 `lib/core/models/local_model.dart`、`local_model_runtime.dart`、`local_model_store.dart`、`local_model_service.dart` 与 `lib/features/settings/local_model_screen.dart`。
+- 推理使用 `llamadart` + llama.cpp CPU；模型从 Hugging Face / `hf-mirror.com` 下载，固定 revision、文件名、大小与 SHA256（见 `LocalModelCatalog`），下载后由 `llamadart` 校验；模型仅存应用私有目录。当前仅 Android arm64-v8a / x86_64 支持，32 位设备在 UI 中说明不支持。
+- 档位：
+  - 2B 主力档 `Qwen3.5-2B-UD-Q4_K_XL` + `mmproj-F16`（约 2.0 GB）：拍照识别、包装营养表 OCR、一句话记录（支持多轮草稿）、按菜名估算营养。
+  - 0.8B 极速档 `Qwen3.5-0.8B-UD-Q4_K_XL`（约 0.53 GB）：仅文字、单个简短食物（会拒绝多轮 / 多食物 / 拍照 / 营养表），保持非思考模式。
+- 两个档位均固定 `enableThinking: false`。
+- 路由：仅当 `AiConfig.enabled && isChatReady` 为 false 且没有 API Key 时，才在本地模型已就绪（设备支持、所选档位已下载）时走本地；有 API Key 但端点配置错误时保留云端报错，不静默回退。
+- 本地识别结果带 `local: true`，UI 显示离线提示；本地模型只接管识别路径（拍照 / 一句话 / 菜名估算 / 包装营养表），推荐、每日文案、目标计划与趋势仍走云端或本地规则引擎。
+- 设置键 `ai.local.tier`（`SettingsKeys.localModelTier`）为设备本地状态，不进入备份与同步；备份导入时保留本机已选档位；清空所有数据会删除本地模型文件并重置。
+- 不要手改生成文件或绕过 `AiService` 直接调用 `LocalModelService.complete`；UI 页面通过 `localModelProvider` 读取状态，服务加载与推理在内部串行排队。
+
 ## 已知技术债（不要当成新代码范本）
 
 - 颜色/字号/间距/圆角已统一走 `AppColors` / `AppFontSizes` / `AppSpacing` / `AppRadii`；组件自身的显式尺寸（如卡片宽高）仍保留字面量。

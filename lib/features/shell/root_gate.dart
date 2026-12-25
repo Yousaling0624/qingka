@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -6,11 +8,25 @@ import '../onboarding/onboarding_screen.dart';
 import 'app_shell.dart';
 import 'splash_screen.dart';
 
-class RootGate extends ConsumerWidget {
+class RootGate extends ConsumerStatefulWidget {
   const RootGate({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<RootGate> createState() => _RootGateState();
+}
+
+class _RootGateState extends ConsumerState<RootGate> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(ref.read(localModelProvider.notifier).initialize());
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final seed = ref.watch(seedProvider);
     final profile = ref.watch(profileProvider);
 

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'data/meal_combos.dart';
 import 'db/app_database.dart';
+import 'models/local_model.dart';
 import 'models/models.dart';
 import 'models/period_report.dart';
 import 'models/reminders.dart';
@@ -20,6 +21,7 @@ import 'services/describe_log_service.dart';
 import 'services/food_library_service.dart';
 import 'services/health_service.dart';
 import 'services/home_widget_service.dart';
+import 'services/local_model_service.dart';
 import 'services/milestone_service.dart';
 import 'services/notification_health_service.dart';
 import 'services/photo_crop_service.dart';
@@ -73,7 +75,49 @@ final databaseProvider = Provider<AppDatabase>((ref) {
   return db;
 });
 
-final aiServiceProvider = Provider<AiService>((ref) => AiService());
+/// On-device GGUF model service. Deliberately lazy: constructing or watching
+/// it touches neither the database nor path_provider until [initialize] runs.
+final localModelServiceProvider = Provider<LocalModelService>((ref) {
+  final service = LocalModelService(getDb: () => ref.read(databaseProvider));
+  ref.onDispose(service.dispose);
+  return service;
+});
+
+class LocalModelNotifier extends Notifier<LocalModelState> {
+  LocalModelService get _service => ref.read(localModelServiceProvider);
+
+  @override
+  LocalModelState build() {
+    final service = ref.watch(localModelServiceProvider);
+    void sync() => state = service.state;
+    service.addListener(sync);
+    ref.onDispose(() => service.removeListener(sync));
+    return service.state;
+  }
+
+  Future<void> initialize() => _service.initialize();
+
+  Future<void> selectTier(LocalModelTier tier) => _service.selectTier(tier);
+
+  Future<void> download(LocalModelTier tier) => _service.download(tier);
+
+  void cancelDownload() => _service.cancelDownload();
+
+  Future<void> deleteTier(LocalModelTier tier) => _service.deleteTier(tier);
+
+  Future<void> unload() => _service.unload();
+
+  Future<void> resetAll() => _service.resetAll();
+}
+
+final localModelProvider =
+    NotifierProvider<LocalModelNotifier, LocalModelState>(
+      LocalModelNotifier.new,
+    );
+
+final aiServiceProvider = Provider<AiService>((ref) {
+  return AiService(localModel: ref.watch(localModelServiceProvider));
+});
 
 final foodLibraryServiceProvider = Provider<FoodLibraryService>((ref) {
   return FoodLibraryService(

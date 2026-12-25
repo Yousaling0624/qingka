@@ -408,7 +408,7 @@ class _AddItemSheetState extends ConsumerState<_AddItemSheet> {
           _loading = false;
           _error = config.isChatReady
               ? '暂时无法估算这道菜，请稍后再试。'
-              : '本地食物库没有这道菜，且 AI 未启用或未配置。可到「我的 → AI 功能」检查后重试。';
+              : '本地食物库没有这道菜，且 AI 未启用或未配置。可到「我的 → AI 功能」配置 API Key 或下载本地模型后重试。';
         });
         return;
       }

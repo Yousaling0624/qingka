@@ -1,12 +1,18 @@
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qingka/core/db/app_database.dart';
+import 'package:qingka/core/models/local_model.dart';
 import 'package:qingka/core/models/models.dart';
 import 'package:qingka/core/providers.dart';
 import 'package:qingka/core/services/ai_service.dart';
 import 'package:qingka/core/theme/app_theme.dart';
 import 'package:qingka/core/widgets/bento.dart';
 import 'package:qingka/features/settings/ai_settings_screen.dart';
+
+import '../../support/local_model_fakes.dart';
 
 class _FakeAiService extends AiService {
   _FakeAiService();
@@ -21,7 +27,11 @@ class _FakeAiService extends AiService {
   Future<void> testConnection(AiConfig config) async {}
 }
 
-Future<void> _pumpAiSettings(WidgetTester tester, AiConfig config) async {
+Future<void> _pumpAiSettings(
+  WidgetTester tester,
+  AiConfig config, {
+  List<Override> overrides = const [],
+}) async {
   tester.view.physicalSize = const Size(360, 2000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -32,6 +42,7 @@ Future<void> _pumpAiSettings(WidgetTester tester, AiConfig config) async {
       overrides: [
         aiConfigProvider.overrideWith((ref) async => config),
         aiServiceProvider.overrideWithValue(_FakeAiService()),
+        ...overrides,
       ],
       child: MaterialApp(
         theme: AppTheme.light(),
@@ -168,5 +179,49 @@ void main() {
           .selected,
       AiPreset.custom,
     );
+  });
+
+  testWidgets('shows local offline model entry before any tier is installed', (
+    tester,
+  ) async {
+    await _pumpAiSettings(
+      tester,
+      const AiConfig(
+        baseUrl: 'https://api.deepseek.com/v1',
+        model: 'deepseek-chat',
+        apiKey: '',
+        enabled: true,
+      ),
+    );
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -1200));
+    await tester.pumpAndSettle();
+    expect(find.text('本地离线识别'), findsOneWidget);
+    expect(find.text('本地模型'), findsOneWidget);
+    expect(find.text('下载 2B 主力档或 0.8B 极速档，离线也能识别'), findsOneWidget);
+  });
+
+  testWidgets('shows ready tier in local model subtitle', (tester) async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final store = FakeLocalStore(installed: {LocalModelTier.standard});
+    final service = makeLocalModelService(db, store: store);
+    addTearDown(service.dispose);
+    await service.initialize();
+
+    await _pumpAiSettings(
+      tester,
+      const AiConfig(
+        baseUrl: 'https://api.deepseek.com/v1',
+        model: 'deepseek-chat',
+        apiKey: '',
+        enabled: true,
+      ),
+      overrides: [localModelServiceProvider.overrideWithValue(service)],
+    );
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -1200));
+    await tester.pumpAndSettle();
+    expect(find.text('2B 主力档 已就绪 · 未配置 API Key 时自动使用'), findsOneWidget);
   });
 }

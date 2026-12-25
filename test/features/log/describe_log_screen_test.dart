@@ -442,6 +442,25 @@ void main() {
     expect(find.text('这是演示解析。配置 API Key 后可解析你的真实描述。'), findsNothing);
   });
 
+  testWidgets('local model result shows the offline notice', (tester) async {
+    final db = await _seedDb();
+    addTearDown(db.close);
+    final ai = _FakeAiService(
+      (message, draft) async => AiDescribeResult(
+        items: [_riceFromAi(calories: 348)],
+        reply: '已记下 1 碗米饭。',
+        local: true,
+      ),
+    );
+    await _pumpDescribe(tester, db: db, ai: ai);
+
+    await _send(tester, '一碗米饭');
+
+    expect(find.text('正在使用本地模型离线识别，图片和文字不会上传。'), findsOneWidget);
+    expect(find.text('模型'), findsOneWidget);
+    expect(find.text('已记下 1 碗米饭。'), findsOneWidget);
+  });
+
   testWidgets('result layout fits a small screen at 1.5x text in dark theme', (
     tester,
   ) async {

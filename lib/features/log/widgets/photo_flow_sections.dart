@@ -1,6 +1,21 @@
 part of '../photo_flow_screen.dart';
 
 extension on _PhotoFlowScreenState {
+  /// True when photo recognition will run on the downloaded local model.
+  bool get _useLocalVision {
+    final config = ref.watch(aiConfigProvider).value;
+    final local = ref.watch(localModelProvider);
+    return (config == null || !config.hasKey) && local.isReady;
+  }
+
+  bool get _liteSelected {
+    final config = ref.watch(aiConfigProvider).value;
+    final local = ref.watch(localModelProvider);
+    return (config == null || !config.hasKey) &&
+        local.isReady &&
+        local.selectedTier == LocalModelTier.lite;
+  }
+
   List<Widget> _buildBody() {
     if (_loading) return _buildLoading();
     if (_error != null) return _buildError();
@@ -10,6 +25,7 @@ extension on _PhotoFlowScreenState {
 
   List<Widget> _buildLoading() {
     final t = context.tokens;
+    final local = _useLocalVision;
     return [
       SizedBox(height: t.space.xxl),
       BentoCard(
@@ -25,10 +41,12 @@ extension on _PhotoFlowScreenState {
               ),
             ),
             SizedBox(height: t.space.lg),
-            Text('正在识别食物…', style: t.text.section),
+            Text(local ? '正在本地识别食物…' : '正在识别食物…', style: t.text.section),
             SizedBox(height: t.space.xs),
             Text(
-              '通常需要 3–8 秒，请保持网络畅通。',
+              local
+                  ? '首次识别需要载入模型，可能要 10–30 秒；全程离线，不会上传照片。'
+                  : '通常需要 3–8 秒，请保持网络畅通。',
               textAlign: TextAlign.center,
               style: t.text.caption,
             ),
@@ -95,6 +113,8 @@ extension on _PhotoFlowScreenState {
 
   List<Widget> _buildPicker() {
     final t = context.tokens;
+    final local = _useLocalVision;
+    final lite = _liteSelected;
     return [
       BentoCard(
         padding: EdgeInsets.fromLTRB(
@@ -174,7 +194,11 @@ extension on _PhotoFlowScreenState {
             SizedBox(width: t.space.sm),
             Expanded(
               child: Text(
-                '没有配置 API Key 时，识别会返回固定的演示结果。到「我的 → AI 功能」里配置后即可识别真实照片。',
+                lite
+                    ? '当前使用 0.8B 极速档，只支持文字单品记录，不支持拍照识别；请到「我的 → AI 功能 → 本地模型」切换到 2B 主力档，或配置 API Key。'
+                    : local
+                    ? '当前使用本地模型离线识别，照片不会上传；首次识别需要几秒载入模型。'
+                    : '没有配置 API Key 时，识别会返回固定的演示结果。到「我的 → AI 功能」配置 API Key，或下载本地模型后即可离线识别真实照片。',
                 style: t.text.body.copyWith(color: t.textSecondary),
               ),
             ),
@@ -216,7 +240,7 @@ extension on _PhotoFlowScreenState {
               SizedBox(width: t.space.sm),
               Expanded(
                 child: Text(
-                  '这是演示结果。配置 API Key 后可识别真实照片。',
+                  '这是演示结果。配置 API Key 或下载本地模型后可识别真实照片。',
                   style: t.text.caption.copyWith(
                     color: t.warningStrong,
                     height: 1.45,
@@ -232,6 +256,28 @@ extension on _PhotoFlowScreenState {
                   padding: EdgeInsets.symmetric(horizontal: t.space.xs),
                 ),
                 child: const Text('去配置'),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(height: t.space.md),
+      ],
+      if (result.local) ...[
+        BentoCard(
+          color: t.accentSoft,
+          padding: EdgeInsets.all(t.space.md),
+          child: Row(
+            children: [
+              Icon(Icons.offline_bolt_rounded, size: 18, color: t.accentStrong),
+              SizedBox(width: t.space.sm),
+              Expanded(
+                child: Text(
+                  '本地模型离线识别：照片没有上传，营养为估算值，保存前可以调整。',
+                  style: t.text.caption.copyWith(
+                    color: t.accentStrong,
+                    height: 1.45,
+                  ),
+                ),
               ),
             ],
           ),
