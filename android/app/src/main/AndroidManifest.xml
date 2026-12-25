@@ -14,6 +14,9 @@
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true">
+        <!-- LiteRT-LM 的 GPU 委托在 Android 12+ 需要访问厂商 OpenCL 库；
+             声明为可选，缺失时 GPU 初始化失败并自动回退 CPU。 -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false"/>
         <activity
             android:name=".MainActivity"
             android:exported="true"

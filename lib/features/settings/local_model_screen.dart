@@ -92,6 +92,20 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
     );
   }
 
+  Future<void> _setAccelerator(LocalModelAccelerator accelerator) async {
+    if (_busy) {
+      final message = ref.read(localModelProvider).isDownloading
+          ? '模型下载中，请等待完成或取消后再切换加速方式'
+          : '请等待当前操作完成后再切换加速方式';
+      showAppSnack(context, message, error: true);
+      return;
+    }
+    await _run(
+      () => ref.read(localModelProvider.notifier).setAccelerator(accelerator),
+      '切换加速方式失败',
+    );
+  }
+
   Future<void> _delete(LocalModelTier tier) async {
     final ok = await confirmAction(
       context,
@@ -188,6 +202,27 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
           style: t.text.caption,
         ),
         SizedBox(height: t.space.xl),
+        const AppSectionTitle(title: '加速方式', subtitle: 'GPU 更快更省电，失败时自动回退 CPU'),
+        AppSegmentedControl<LocalModelAccelerator>(
+          values: LocalModelAccelerator.values,
+          selected: state.accelerator,
+          labelOf: (accelerator) => accelerator.label,
+          onChanged: _setAccelerator,
+        ),
+        SizedBox(height: t.space.xs),
+        Text(state.accelerator.description, style: t.text.caption),
+        if (state.loadedTier != null && state.loadedDevice != null) ...[
+          SizedBox(height: t.space.xs),
+          Text(
+            '当前 ${state.loadedTier!.label} 运行在 ${state.loadedDevice!.label}'
+            '${state.fellBackToCpu ? '（GPU 不可用，已自动回退 CPU）' : ''}',
+            style: t.text.caption.copyWith(
+              color: t.accentStrong,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+        SizedBox(height: t.space.xl),
         const AppSectionTitle(title: '选择档位', subtitle: '同一时间只加载一个模型，下载后可随时切换'),
         if (!state.initialized)
           Padding(
@@ -228,6 +263,11 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
               const _NoteLine(
                 icon: Icons.phone_android_rounded,
                 text: '首次识别会先载入模型，需要几秒；2B 模型建议 6GB 以上内存，低配手机可选 0.8B 极速档（仅文字单品，不支持拍照或营养表 OCR）。',
+              ),
+              SizedBox(height: t.space.sm),
+              const _NoteLine(
+                icon: Icons.speed_rounded,
+                text: '默认优先 GPU 加速：Android 上 GGUF 走 Vulkan，.litertlm 走 LiteRT-LM GPU；设备不支持或初始化失败时自动回退 CPU。遇到发热、闪退或输出异常可切换「仅 CPU」。',
               ),
               SizedBox(height: t.space.sm),
               const _NoteLine(
@@ -401,6 +441,14 @@ class _TierCard extends StatelessWidget {
                 icon: Icons.visibility_rounded,
                 label: tier.supportsVision ? '支持拍照 / 营养表' : '仅文字',
               ),
+              if (loaded && state.loadedDevice != null)
+                _MetaChip(
+                  icon: Icons.speed_rounded,
+                  label: _deviceChipLabel(
+                    state.loadedDevice!,
+                    fellBack: state.fellBackToCpu,
+                  ),
+                ),
             ],
           ),
           if (downloading) ...[
@@ -426,6 +474,14 @@ class _TierCard extends StatelessWidget {
       ),
     );
   }
+}
+
+String _deviceChipLabel(LocalModelDevice device, {required bool fellBack}) {
+  return switch (device) {
+    LocalModelDevice.gpu => 'GPU 加速',
+    LocalModelDevice.npu => 'NPU 加速',
+    LocalModelDevice.cpu => fellBack ? 'CPU（GPU 已回退）' : 'CPU 推理',
+  };
 }
 
 class _MetaChip extends StatelessWidget {

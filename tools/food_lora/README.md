@@ -407,7 +407,31 @@ python tools/food_lora/auto_label.py `
    uv pip install --python /content/gguf_venv/bin/python transformers gguf sentencepiece protobuf
    /content/gguf_venv/bin/python /content/llama.cpp/convert_hf_to_gguf.py merged out-bf16.gguf --outtype bf16
    ```
-3. **量化与发布**：cmake 编译 `llama-quantize` 时加 `-DGGML_NATIVE=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF`，只跑 `--target llama-quantize`，量化后算 SHA-256，连同精确字节数、固定 commit revision 写进 `lib/core/models/local_model.dart` 的 `LocalModelCatalog.custom`。App 的「中餐定制 2B」档是纯文字档（支持多轮一句话记录与菜名估算，`supportsVision = false`），下载时只需约 1.3 GB 单文件，不带 668 MB 视觉投影器。
+3. **量化与发布**：cmake 编译 `llama-quantize` 时加 `-DGGML_NATIVE=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF`，只跑 `--target llama-quantize`，量化后算 SHA-256，连同精确字节数、固定 commit revision 固定发布（目前 App 的「中餐定制 2B」档指向下方 LiteRT-LM GPU 包，GGUF 仅作备选）。App 的纯文字档支持多轮一句话记录与菜名估算（`supportsVision = false`），不带视觉投影器。
+
+### LiteRT-LM GPU 包（`.litertlm`）导出与发布
+
+App「中餐定制 2B」档现已改为 LiteRT-LM `.litertlm` 单文件（约 2.0 GB），由社区 [`john-rocky/hf-to-litertlm`](https://github.com/john-rocky/hf-to-litertlm) 的 Qwen3.5 GPU composite 配方把同一个 LoRA 合并模型转换而来：`litert-torch` 固定在 `65aafa499fb696587c7e9abfc9ee15c5a87eda84`（`litert_lm_builder.py` 取自 `fe5c2bd87e53b0c99b1dfef9a55ca68b7022a096`），使用 `qwen35_gpu_composite_int8.json`（通道级对称 int8，`in_proj_a` / `in_proj_b` 保留浮点）、`qwen35_2b_gpu_composite.pbtext` 元数据（4K 上下文，stop token 248044 / 248046）与 `official.pbtext`（`LiteRT-LM@771b06e1` 的 `models/qwen3_5/LlmMetadataProto.pbtext`）。整套转换在 Colab CPU 运行时（12.7 GB RAM）即可完成，不需要 GPU。实测踩坑：
+
+1. **低内存导出 + 独立量化**：`export_hf_lowmem.py` 带 `--apply_gpu_composites=True --cache_length=4096 '--prefill_lengths=[1024,512,256,128,64,32,16,8,4,2,1]' --litert_lm_llm_metadata_override=official.pbtext --experimental_lightweight_conversion=True` 跑完 float 导出后，若在同一进程继续量化，12.7 GB 内存会被 OOM kill（`Killed`）。好消息是 float 的 `raw/tmp*/model.tflite`（7,563,749,216 B）已落盘，可另起进程只调用 `litert_torch.generative.export_hf.core.quantization.quantize_model(float_tflite, qwen35_gpu_composite_int8.json)` 生成 `model_quantized.tflite`（约 2.04 GB），再单独打包 `litert_lm_builder.package_model` 得到 `raw/model.litertlm`。
+2. **重打包元数据 / tokenizer 与 fp32 激活**：用 `uvx --from litert-lm-nightly==0.20.0.dev20261103 litert-lm unpack` 解开 `raw/model.litertlm`（**输出目录必须事先不存在**，脚本不能先 `mkdir`），把 `finish/unpacked/LlmMetadataProto.pbtext` 换成 `qwen35_2b_gpu_composite.pbtext`，写入 `Section2_HF_Tokenizer_Zlib.zlib`（`struct.pack('<Q', len(tokenizer.json)) + zlib.compress(...)`），用 `scripts/inline_weights.py pack` 和 `litert-lm pack` 重新打包，最后用 `scripts/set_activation_type.py ... --type fp32` 生成 `model_fp32act.litertlm`。
+3. **externalize 必须带 `--tflite-sha256-item`**：新版 nightly 打包会为每个 section 写入 `sha256` 条目，参考脚本里是 `--no-hub --keep-float-inline --tflite-sha256-item --no-smoke`；漏掉该参数时 `sections_check.py` 会报 `NEW section 3 (TFLiteModel): Wrong section hash`。另外：
+   - Windows 检出的参考 `.sh` 是 CRLF，直接跑会 `set: pipefail: invalid option name`，先全部转 LF；
+   - `sections_check.py` 从 `parents[3]/scripts` 导入 `section_checks`，需把 `section_checks.py` 放到 `repo/scripts/`；
+   - 之后 `externalize_repo.sh` 会解压/打包 tensor 并保留 float 权重内联（权重约 1.88 GB externalized）。
+4. **conv_state channels-last 重导出**：LiteRT-LM 0.20+ GPU 要求卷积状态为 channels-last。运行 `tools/conv_state/generate.sh <新目录>` 拉取 `schema.fbs` / `header.fbs` / `flatc` 生成 Python API，再用 `reexport.py <staged.litertlm> <最终文件> --direct-state --expect-sha256 <sha> --expect-size <size> --report <json>` 重打包成最终 `.litertlm`。注意最终文件的 SHA-256 每次重打包都会变化（含时间戳等），以流水线产出的 `FINAL.sha256` / `FINAL.size` 为准。
+5. **运行时版本不能低于 0.20.1（推荐 0.21.x）**：v0200 包在 `litert-lm` **0.19.1** CLI 上加载时会在 12.7 GB 内存的 Colab CPU 上把进程撑到 ~11.4 GB 后被 SIGKILL（`rc=-9`、无任何输出）；换 `litert-lm` **0.20.1** 与 **0.21.0** 均正常。`llamadart` 0.37.0 内置的 `litert-lm-native` 正是 `v0.21.0-3`。已用 `litert-lm==0.21.0` Python `Engine`（`Backend.CPU(thread_count=4)`、`max_num_tokens=4096`、`top_k=1`、非思考模式）冒烟通过：
+   - 「番茄炒蛋」→ `{"name":"番茄炒蛋","grams":200,"calories":280,"protein":18,"fat":18,"carbs":14,"sodium":800}`
+   - 「一碗米饭多少热量？」→ `{"name":"一碗米饭","grams":200,"calories":248}`
+   - `17 * 23` → `391`
+6. **App 侧注意**：`.litertlm` 推理请求不发送 `responseFormat`（llamadart 的 LiteRT-LM JSON Schema 仅对 macOS arm64 CPU 的规范 Qwen3 模板开放，Android 或 qwen3.5 文件名会在生成前抛错），只靠提示词约束 JSON 并由 `AiService` 解析兜底；LiteRT-LM 的 CPU 回退只发生在引擎创建阶段，生成中途失败不会自动切 CPU。NPU 需要按 SoC 打包厂商 dispatch 库，当前 APK 未包含。
+
+发布信息：
+
+- 模型仓库：`yousa0624/qingka-food-qwen35-2b-litertlm`（公开）
+- 文件名：`QingKa-Food-Qwen3.5-2B-GPU.litertlm`
+- 固定 revision：`04111b0fc4862fdbf46121e88143327a04442a63`
+- 精确大小：`2,045,526,016` 字节；SHA-256：`ad81cbd01cf3912604d17dd6b5aca2a363e8a6304804c9e08eb6f0dfe58c20be`（已写入 `lib/core/models/local_model.dart` 的 `LocalModelCatalog.custom`，并通过 HF `paths-info` 的 LFS `oid` 与 `hf-mirror.com` HEAD 校验）
 
 ---
 

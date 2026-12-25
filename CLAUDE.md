@@ -205,14 +205,26 @@ UI 开发与调整**禁止默认走「编译 APK → 安装模拟器/真机 → 
   - `AiEngine.cloud`：优先云端；未配置 Key、云端配置不完整或云端请求抛 `AiException`（网络、超时、HTTP 错误、解析失败、模型不支持图片等）时，若本地档位已就绪则自动回退本地并标记 `fallbackFromCloud: true`；本地也失败时合并云端与本地错误；无 Key 且无本地模型时保持原有演示结果/错误。
   - 0.8B 极速档与中餐定制档不支持拍照与营养表：云端失败回退到纯文字档时返回合并错误，不会静默产出错误结果。
 - 本地结果带 `local: true`，云端失败回退时同时带 `fallbackFromCloud: true`，UI 显示对应提示（回退提示不得声称未向云端发送过内容）。本地模型只接管识别路径（拍照 / 一句话 / 菜名估算 / 包装营养表）。
-- 推理使用 `llamadart` + llama.cpp CPU；模型从 Hugging Face / `hf-mirror.com` 下载，固定 revision、文件名、大小与 SHA256（见 `LocalModelCatalog`），下载后由 `llamadart` 校验；模型仅存应用私有目录。下载源默认国内镜像 `hf-mirror.com`，可在本地模型页切换为 Hugging Face（设置键 `SettingsKeys.localModelSource = 'ai.local.source'`）；优先源失败时自动尝试另一个源。当前仅 Android arm64-v8a / x86_64 支持，32 位设备在 UI 中说明不支持。
+- 推理使用 `llamadart`（0.37.0）：`.gguf` 走 llama.cpp，`.litertlm` 走 LiteRT-LM 原生运行时；模型从 Hugging Face / `hf-mirror.com` 下载，固定 revision、文件名、大小与 SHA256（见 `LocalModelCatalog`），下载后由 `llamadart` 校验；模型仅存应用私有目录。下载源默认国内镜像 `hf-mirror.com`，可在本地模型页切换为 Hugging Face（设置键 `SettingsKeys.localModelSource = 'ai.local.source'`）；优先源失败时自动尝试另一个源。当前仅 Android arm64-v8a / x86_64 支持，32 位设备在 UI 中说明不支持。`.litertlm` 不发送 `responseFormat`：llamadart 的 LiteRT-LM 原生 JSON Schema 仅对 macOS arm64 CPU 的规范 Qwen3 模板开放，Android 或 qwen3.5 文件名会在生成前抛错；JSON 契约靠提示词与 `AiService` 解析兜底，GGUF 仍使用严格 JSON grammar。
+- 加速方式：设置键 `SettingsKeys.localModelAccelerator = 'ai.local.accelerator'`，默认 `LocalModelAccelerator.auto`（GPU 优先）/ `cpu`（仅 CPU）；`LocalModelRuntime`（`local_model_runtime.dart`）负责设备选择与回退：
+  - `.gguf` + auto：先以 `ComputeDevice.gpu`（Android 走 Vulkan）加载，打开失败自动改用 `ComputeDevice.cpu` 并标记 `fellBackToCpu`；GPU 生成中途失败或返回空内容时重新以 CPU 加载并重试一次。
+  - `.litertlm` + auto：以 `ComputeDevice.auto` 加载（LiteRT-LM 在 Android 优先 GPU，仅在引擎创建阶段自动回退 CPU，`getLoadReport()` 的 `gpuEngineFallback` 调整标记回退；生成中途出错不会自动换 CPU）；实际设备在首次生成后确定，首次生成失败时也会同步报告。`cpu` 下两种格式均固定 `ComputeDevice.cpu`。
+  - 服务把运行时 `activeDevice` / `fellBackToCpu` 同步到 `LocalModelState.loadedDevice` / `fellBackToCpu`（生成失败也同步；重试后运行时已卸载时清空已加载状态），本地模型页显示「当前档位运行在 GPU/CPU」与回退提示；切换加速方式会持久化并在 `_exclusive` 队列中等待进行中的推理完成后卸载模型，下载中不允许切换。
+  - `LocalModelDevice { cpu, gpu, npu }` 中 `npu` 仅保留枚举：LiteRT-LM NPU 需要按 SoC 打包厂商 dispatch 库，当前 APK 未包含；`AndroidManifest.xml` 声明可选 `libOpenCL.so` 原生库供 LiteRT-LM GPU 使用。`pubspec.yaml` 的 `hooks.user_defines.llamadart` 显式选择 `llamadart_native_runtimes`（android/linux/windows-x64/macos-arm64 含 `llama_cpp` + `litert_lm`；windows-arm64/macos-x86_64 仅 `llama_cpp`）与 `llamadart_native_backends`（android-arm64 含 `cpu` + `vulkan`，其余仅 `cpu`）。
 - 档位：
-  - 2B 主力档 `Qwen3.5-2B-UD-Q4_K_XL` + `mmproj-F16`（约 2.0 GB）：拍照识别、包装营养表 OCR、一句话记录（支持多轮草稿）、按菜名估算营养。
-  - 0.8B 极速档 `Qwen3.5-0.8B-UD-Q4_K_XL`（约 0.53 GB）：仅文字、单个简短食物（会拒绝多轮 / 多食物 / 拍照 / 营养表），保持非思考模式。
-  - 中餐定制 2B `QingKa-Food-Qwen3.5-2B-Q4_K_M`（约 1.3 GB，托管在 `yousa0624/qingka-food-qwen35-2b-gguf`）：基于 Qwen3.5-2B 中餐 LoRA 微调的纯文字档（无视觉投影文件），支持多轮一句话记录与按菜名估算，不支持拍照与营养表 OCR。
+  - 2B 主力档 `Qwen3.5-2B-UD-Q4_K_XL` + `mmproj-F16`（约 2.0 GB，GGUF）：拍照识别、包装营养表 OCR、一句话记录（支持多轮草稿）、按菜名估算营养。
+  - 0.8B 极速档 `Qwen3.5-0.8B-UD-Q4_K_XL`（约 0.53 GB，GGUF）：仅文字、单个简短食物（会拒绝多轮 / 多食物 / 拍照 / 营养表），保持非思考模式。
+  - 中餐定制 2B（Qwen3.5-2B 中餐 LoRA 微调的纯文字档，无视觉投影文件，支持多轮一句话记录与按菜名估算，不支持拍照与营养表 OCR）：见下方「中餐定制 2B 档位」。
 - 所有档位均固定 `enableThinking: false`。
-- 设置键 `ai.local.tier`、`ai.local.source` 与 `ai.engine` 均为设备本地状态，不进入备份与同步；备份导入时保留本机已选档位、下载源与识别方式；清空所有数据会删除本地模型文件并重置为默认（2B 档位、国内镜像、云端 API）。
+- 设置键 `ai.local.tier`、`ai.local.source`、`ai.local.accelerator` 与 `ai.engine` 均为设备本地状态，不进入备份与同步；备份导入时保留本机已选档位、下载源、加速方式与识别方式；清空所有数据会删除本地模型文件并重置为默认（2B 档位、国内镜像、GPU 优先、云端 API）。
 - 不要手改生成文件或绕过 `AiService` 直接调用 `LocalModelService.complete`；UI 页面通过 `localModelProvider` 读取状态，服务加载与推理在内部串行排队。
+
+### 中餐定制 2B 档位
+
+- 模型：`Qwen3.5-2B`（基座 revision `fffbc0d8711cf87df6d1f97938c5e50ef94aadc7`）经轻卡中餐营养文本 LoRA（r=16, alpha=16，注意力 / MLP / GatedDeltaNet 投影层，训练与数据见 `tools/food_lora/`）微调后，合并为 LiteRT-LM GPU composite `.litertlm` 单文件，公开托管在 `yousa0624/qingka-food-qwen35-2b-litertlm`，固定 revision `04111b0fc4862fdbf46121e88143327a04442a63`，文件名 `QingKa-Food-Qwen3.5-2B-GPU.litertlm`（2,045,526,016 字节，约 2.0 GB，SHA-256 `ad81cbd01cf3912604d17dd6b5aca2a363e8a6304804c9e08eb6f0dfe58c20be`）；也见 `lib/core/models/local_model.dart` 的 `LocalModelCatalog.custom`。旧 GGUF 版本保留在 `yousa0624/qingka-food-qwen35-2b-gguf`。
+- 来源配方：社区 `john-rocky/hf-to-litertlm` 的 Qwen3.5 GPU composite（`litert-torch` @ `65aafa499fb696587c7e9abfc9ee15c5a87eda84`，`litert_lm_builder.py` @ `fe5c2bd87e53b0c99b1dfef9a55ca68b7022a096`；通道级对称 int8 量化、`in_proj_a` / `in_proj_b` 保留浮点、4K 上下文、fp32 激活、externalized weights、`conv_state` channels-last）。转换步骤与踩坑（低内存导出+独立量化、`--tflite-sha256-item`、LF 换行、`section_checks` 路径、`unpack` 输出目录、`responseFormat` 限制）见 `tools/food_lora/README.md`「LiteRT-LM GPU 包（`.litertlm`）导出与发布」。
+- 纯文字档：支持多轮一句话记录与菜名估算，`supportsVision = false`，无视觉投影器，不支持拍照识别与营养表 OCR；所有请求 `enableThinking: false`，`.litertlm` 请求不发送 `responseFormat`（见上）。
+- 运行时：`llamadart` 0.37.0 的 LiteRT-LM 原生路径（`.litertlm` 后缀自动选择；llamadart 打包的 `litert-lm-native` 为 `v0.21.0-3`，已用 `litert-lm` 0.21.0 Python Engine 在 Colab 冒烟通过；**0.19.x 运行时太旧，会在 12.7 GB CPU 机器上加载 OOM**），Android arm64-v8a / x86_64 可用。GPU 加速用 LiteRT-LM `ComputeDevice.auto` / GPU 委托，仅引擎创建失败时自动回退 CPU，生成中途失败不会自动切 CPU（可手动切「仅 CPU」）；NPU 需要按 SoC 打包厂商 dispatch 库，当前 APK 未包含。
 
 ## 已知技术债（不要当成新代码范本）
 
