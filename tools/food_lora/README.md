@@ -10,9 +10,10 @@
 | `build_vision_dataset.py` | 把「照片 + 菜品营养 CSV」转成视觉训练集（照片识别 JSON 契约） |
 | `auto_label.py` | 用强 VLM（OpenAI 兼容接口）预标注照片，输出 `vision_labels.auto.csv` + `review_queue.csv` + `raw/` |
 | `auto_label_colab.ipynb` | **Colab 一键自动标注笔记本**（抽 ChineseFoodNet 子集 → DeepSeek V4.1 Flash 标注 → 生成训练集 → 存 Drive） |
+| `train_remote_vision.py` | 视觉模式的 CLI 训练脚本（`colab exec` 跑 `FastVisionModel` 视觉 LoRA + 基座/微调对比评测，结尾打包 `artifacts.zip`） |
 | `fetch_chinesefoodnet.py` | 免 Kaggle 账号按类别从 ChineseFoodNet 抽取子集（HTTP Range 读 zip 索引，只下需要的图） |
 | `chinesefoodnet_classes.json` | ChineseFoodNet 208 类的编号 ↔ 中文/英文菜名对照表 |
-| `eval_utils.py` | 评测打分（JSON 合法率、schema、热量误差、菜名/单位/`meal_type` 等） |
+| `eval_utils.py` | 评测打分（JSON 合法率、schema、热量误差、菜名/单位/`meal_type` 等；视觉任务按 `dishes` 评分：菜名命中、菜品数、分类、克数/热量/营养素误差） |
 | `vision_labels.example.csv` | 视觉数据 CSV 模板 |
 | `test_*.py` | 上述脚本的单元测试（仅标准库） |
 
@@ -276,6 +277,70 @@ python tools/food_lora/build_vision_dataset.py \
 
 然后 Colab 里 `MODE = "vision"` 从第 5 节重跑（同一个笔记本；模型加载、训练、评测、导出全部复用）。
 
+当标注来自 `auto_label.py` 时，可同时传入复核队列，把银标太不可靠的整张图排除出训练集（`manifest.json` 的 `excluded` 记录排除数量）：
+
+```bash
+python tools/food_lora/build_vision_dataset.py \
+  --labels /content/vision_labels.auto.csv \
+  --images-dir /content/vision_images \
+  --review-queue /content/review_queue.csv \
+  --exclude-flags name_no_majority,food_detection_disagrees,non_food,all_dishes_dropped,all_runs_failed,image_unreadable \
+  --out-dir /content/vision_food_lora_data
+```
+
+`--exclude-flags` 接受 `;` 或 `,` 分隔的多个 flag，必须与 `--review-queue` 同时使用；数值类标记（`nutrition_from_teacher`、`seed_kcal_mismatch`、`numeric_disagreement` 等）不影响训练可用性，默认保留。`auto_label_colab.ipynb` 的 `EXCLUDE_FLAGS` 使用同一组默认值。
+
+### 视觉 LoRA 的 CLI 训练与评测（T4 实测路径）
+
+`train_remote_vision.py` 是无笔记本的视觉训练脚本：`FastVisionModel` + `finetune_vision_layers=True`（r=16、3 epoch、有效 batch 8、`MAX_SEQ_LENGTH=2048`、`optim="adamw_8bit"`；micro-batch 2 在 T4 上 OOM 时自动退回 1×8 从头重跑），训练后保存 `lora_adapter/`，再从验证集固定种子随机抽 32 张（`EVAL_SAMPLES=32`；`val.jsonl` 按类别目录排序，直接取前 N 条只会覆盖约 8 个类别）分别评测微调后与基座（`disable_adapter()`）输出（`EVAL_MAX_NEW_TOKENS=896`；实测验证集答案最长 761 tokens），指标包括严格 JSON / JSON / schema 合法率、菜名命中率、菜品数一致率、分类一致率、热量 MAPE、≤20% 命中率、克数与营养 MAE，最终把报告、预测与 adapter 打进 `artifacts.zip`。评测读图时按 collator 默认规则把宽度缩到 ≤512，与训练预处理保持一致；模型加载不经过 HF `datasets`/Arrow（`MessagesDataset` 直接返回 Python dict，避免 `load_dataset("json")` 把 assistant 的 JSON 字符串 content 推断为 struct(dict) 后 `apply_chat_template` 报 `Unexpected content type`）。路径可用 `QK_REPO_DIR` / `QK_DATA_DIR` / `QK_RUN_DIR` 覆盖，默认 `/content/...`。
+
+```bash
+# 数据：本地 build_vision_dataset.py 产物（图片路径需是 VM 上的 /content/vision_images/...）
+# 1) 新建并准备 T4 会话（只有 1 个活跃会话额度时需先释放旧会话）
+colab new -s qingka-vision --gpu T4
+# 2) 在 VM 内安装环境（与笔记本第 3 节相同的版本组合：torch 2.8.0 / transformers 5.2.0 / trl 0.22.2 / unsloth）
+#    并把仓库里的 eval_utils.py 与 train_remote_vision.py 放到 /content/qingka/tools/food_lora/
+# 3) 上传 vision_images.zip 与 vision_data.zip 并解压到 /content/vision_images、/content/vision_data
+colab upload -s qingka-vision build/cfn_vision_full/vision_images.zip /content/vision_images.zip
+colab upload -s qingka-vision build/cfn_vision_full/vision_data.zip /content/vision_data.zip
+# 4) 启动训练（无输出超时限制）
+colab exec -s qingka-vision --timeout 0 -f tools/food_lora/train_remote_vision.py
+# 5) 完成后立刻下载产出（VM 回收前）
+colab download -s qingka-vision /content/qingka_vision_run/artifacts.zip build/vision_lora_artifacts.zip
+```
+
+`train.jsonl` / `val.jsonl` 内嵌的图片是绝对路径字符串，Unsloth 的 `UnslothVisionDataCollator` 会经 `process_vision_info` 从路径按需读图（不需要额外 `images` 列）。脚本开头会做预检：确认所有图片存在、collator 能读出图片占位并保留 assistant JSON 的监督 token，并抽最长答案样本测量真实序列长度以发现截断风险（本数据集 1991 张图经 collator 默认 `resize="min"` 把宽缩到 ≤512 后，最长 1634 tokens、中位 990，因此 2048 不会截断：collator 对 `qwen3_5` 取不到 `vision_config.image_size`，回退为 512）。`QK_RESUME=1 colab exec ...` 可从 `/content/qingka_vision_run/checkpoints/` 最近 checkpoint 续训。
+
+**Kaggle Notebook 运行**：把 `wrapper_template.py` 生成的纯 Python notebook（内嵌脚本/标注，节点内用 HTTP Range 拉 ChineseFoodNet 图片）推到 Kaggle 更省事，不需要上传图片数据集或本机 Colab。Kaggle 账号未完成手机验证时，即使 metadata 写 `enable_gpu: true` / `enable_internet: true`，运行时也没有 GPU 且无外网；验证后 T4×2 + 外网正常。构建与推送方式见 `build/kaggle_vision/build_kernel.py`（本地 scratch 目录，不入库）。
+
+### 首轮视觉 LoRA 真实结果（2026-12-25，Kaggle Notebook T4，r=16, 3 epoch）
+
+- **数据**：ChineseFoodNet 208 类 × 10 张 = 2080 张 → `deepseek-v4.1-flash` 每图 3 次采样自动预标注（6240/6240 次调用成功，2185 个菜品草稿、864 个命中 `assets/seed_foods.json` 按克数回填营养、1 张判为非食物）→ `build_vision_dataset.py --review-queue ... --exclude-flags ...` 整图排除 88 张，最终 **1991 张图 / 2097 个菜品**（train 1792、val 199，val 覆盖 131 类）。标签是教师**银标**，不要当人工金标。
+- **训练**：`train_remote_vision.py` 在 Kaggle Notebook 的 2×T4 节点上跑（Unsloth 实际用 1 张 T4），672 步（batch 2×4、3 epoch），**97.9 分钟**（约 8.8 秒/步，Unsloth 自动切 float32），`train_loss=0.6685`，峰值显存 **12.32 GB / 14.6 GB**，全程未 OOM；预检最长样本 1634 tokens（`MAX_SEQ_LENGTH=2048`，截断 0）。装环境、拉图与生成 VM 路径 jsonl 都在同一 kernel 开头的 wrapper 里完成。
+- **评测**：从验证集固定种子随机抽 32 张（29 个类别），贪心解码（`max_new_tokens=896`），微调后与 `disable_adapter()` 基座各跑同一批：
+
+| 指标（32 张） | 基座 | 微调后 |
+|---|---:|---:|
+| 严格 JSON | 93.8% | **100%** |
+| JSON 可解析 / schema 合规 | 93.8% / 90.6% | **100% / 100%** |
+| 菜品数一致 | 93.3% | 93.8% |
+| 菜名集合完全一致（`dish_names_ok`） | 20.0%（6/32） | **56.3%（18/32）** |
+| 逐菜名匹配率（`dish_name_match_rate`） | 20.0%（6/35） | **58.9%（20/35）** |
+| 分类一致 | 100% | 100% |
+| 热量 MAPE（仅匹配到菜名的菜品） | 32.2%（n=6） | **16.5%（n=20）** |
+| 热量中位 APE | 36.7% | **12.1%** |
+| 热量误差 ≤20% | 33.3% | **70.0%** |
+| 克数 MAE | 106.7 g | **52.8 g** |
+| 蛋白 / 脂肪 MAE | 19.4 / 8.2 g | **7.6 / 5.7 g** |
+| 碳水 / 钠 MAE | 27.2 g / 998.5 mg | **7.8 g / 417.4 mg** |
+
+读表注意：
+
+- 热量/营养误差只统计「预测菜名与银标菜名**逐字相等**」的菜品，因此基座分母 n=6、微调 n=20，不是同一批菜；它反映的是「菜名答对之后估得准不准」。不依赖菜名匹配的「每张图全部预测菜品总热量 vs 银标总热量」：微调 23.1% APE / MAE 128 kcal（预测均值 505 vs 银标 562 kcal），基座 36.8% / 247 kcal（均值 370 kcal；其中 2 条非法 JSON 按 0 计）。基座在匹配菜品上有符号误差均值 −16.5%、中位 −23.6%，明显低估；微调 −2.6% / 0.0%。
+- 基座有 2 张单菜图陷入复读循环（输出 2552 字符，反复输出 `units` 对象），导致 JSON / schema 失败；微调 32 条全部是约 456–520 字符的合法裸 JSON，`note`、`image_quality`（good 30 / fair 2）以及每个匹配菜品的 `bbox`、`portion_label`、`units`、`assumptions` 都齐全。
+- 仍错的 14/32 张里，一部分是银标与常用名的口径差异（`炒毛豆` vs `毛豆（熟）`、`清炒花菜` vs `炒花菜`、`韭菜炒鸡蛋` vs `韭菜炒蛋`），也有真实误判（`豉油鸡` vs `可乐鸡翅`、`啤酒鸭` vs `红烧鸡爪`、`土豆焖排骨` vs `大盘鸡`、`香菇蒸鸡饭` vs `黄焖鸡米饭`）；2 张多菜图（薯条+番茄酱、一图三菜）微调只认出主菜——配菜/多菜是下一步补数据的重点。`confidence` 均值 0.952，但菜名集合准确率 56%，**不能**把模型自报置信度当准确率用。
+- 产出：`artifacts.zip`（85.3 MiB）内含 `lora_adapter/`（`adapter_model.safetensors` 88.2 MiB，target 为视觉+语言层的 attention/MLP/linear 投影）、`eval_report.json`、`eval_predictions.jsonl`、`eval_predictions_base.jsonl`、`run_status.json`。仓库不提交二进制，只保存在 Kaggle kernel 输出与本机 `build/`（不入库）。
+
 ### 照片从哪来
 
 - **自己拍/有明确授权的照片**最稳：同一道菜 30–100 张，覆盖不同餐馆做法、角度、光照、外卖盒/堂食盘；至少 20–50 道常见菜起步（盖饭/便当/面食套餐按 App 提示词合并成一条）。
@@ -425,7 +490,7 @@ python tools/food_lora/build_vision_dataset.py --labels build/cfn_subset/out/vis
 
 | 现象 | 处理 |
 |---|---|
-| `CUDA out of memory` | `PER_DEVICE_BATCH=1`、`MAX_SEQ_LENGTH=1536`（或 1024）；确认 `use_gradient_checkpointing="unsloth"`；关掉其他占用显存的单元格 |
+| `CUDA out of memory` | `PER_DEVICE_BATCH=1`、`MAX_SEQ_LENGTH=1536`（或 1024）；视觉模式先用 `1×8`（脚本会自动从 `2×4` 回退）并检查 `PREFLIGHT longest_answer_seq_lens` 是否截断答案；确认 `use_gradient_checkpointing="unsloth"`；关掉其他占用显存的单元格 |
 | 首次运行很慢 | T4 首次会编译 Mamba/Triton kernel，正常；之后快很多 |
 | Colab 断开 / 12 小时限制 | checkpoint 在 Drive；`RESUME=True` 后从「加载模型」重跑到训练；长任务用 Pro+（最多 24 小时） |
 | 安装后 import 报错 | 确认版本没被覆盖（`transformers==5.2.0`、`trl==0.22.2`）；必要时 Runtime → Restart session 后从安装重跑 |

@@ -43,6 +43,42 @@ class SampleScoringTests(unittest.TestCase):
         cls.prompts = prompts
         cls.foods = foods
 
+    def _vision_sample(self) -> dict:
+        dish = {
+            "name": "番茄炒蛋",
+            "category": "菜品",
+            "grams": 200,
+            "grams_range": [150, 250],
+            "calories": 180,
+            "calories_range": [140, 230],
+            "protein_g": 10.5,
+            "fat_g": 12.0,
+            "carbs_g": 8.0,
+            "sodium_mg": 600,
+            "confidence": 0.8,
+            "bbox": [0.1, 0.2, 0.5, 0.6],
+            "portion_label": "1份",
+            "units": [{"label": "份", "grams": 200}],
+            "assumptions": ["按家常做法估算"],
+        }
+        answer = {"dishes": [dish], "note": "单人份", "image_quality": "good"}
+        return {
+            "id": "vision:test.jpg",
+            "task": "vision",
+            "food": "番茄炒蛋",
+            "messages": [
+                {"role": "system", "content": self.prompts["systemPrompt"]},
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "请分析这张食物照片"},
+                        {"type": "image", "image": "C:/tmp/test.jpg"},
+                    ],
+                },
+                {"role": "assistant", "content": bd.compact_json(answer)},
+            ],
+        }
+
     def _sample(self, task: str) -> dict:
         food = self.by_name["米饭"]
         if task == "profile":
@@ -52,6 +88,8 @@ class SampleScoringTests(unittest.TestCase):
         rng = bd.random.Random(11)
         if task == "describe":
             return bd.build_describe(food, self.foods, self.prompts, rng, variant=0)
+        if task == "vision":
+            return self._vision_sample()
         return bd.build_followup(food, self.foods, self.by_name, self.prompts, rng, "change")
 
     def test_perfect_answer_scores_full_marks(self) -> None:
@@ -70,6 +108,14 @@ class SampleScoringTests(unittest.TestCase):
                 if task == "profile":
                     self.assertTrue(score["units_ok"], task)
                     self.assertTrue(score["portion_label_ok"], task)
+            elif task == "vision":
+                self.assertEqual(score["dish_name_match_rate"], 1.0)
+                self.assertTrue(score["dish_names_ok"])
+                self.assertTrue(score["dish_count_ok"])
+                self.assertEqual(score["dish_category_ok"], 1.0)
+                self.assertEqual(score["dish_grams_mae"], 0)
+                self.assertEqual(score["dish_calories_ape"], 0)
+                self.assertEqual(score["dish_calories_within_20"], 1.0)
             else:
                 self.assertTrue(score["item_names_ok"], task)
                 self.assertTrue(score["item_count_ok"], task)
@@ -121,11 +167,12 @@ class SampleScoringTests(unittest.TestCase):
         samples = [self._sample(task) for task in eu.TASKS]
         outputs = [sample["messages"][2]["content"] for sample in samples]
         scores, summary = eu.score_outputs(samples, outputs)
-        self.assertEqual(len(scores), 4)
-        self.assertEqual(summary["overall"]["n"], 4)
+        self.assertEqual(len(scores), 5)
+        self.assertEqual(summary["overall"]["n"], 5)
         self.assertEqual(summary["overall"]["json_ok_rate"], 1.0)
         self.assertEqual(summary["by_task"]["profile"]["units_ok_rate"], 1.0)
         self.assertEqual(summary["by_task"]["describe"]["item_names_ok_rate"], 1.0)
+        self.assertEqual(summary["by_task"]["vision"]["dish_name_match_rate"], 1.0)
         table = eu.to_markdown(summary)
         self.assertIn("| profile |", table)
         self.assertIn("| all |", table)
@@ -133,6 +180,74 @@ class SampleScoringTests(unittest.TestCase):
     def test_score_outputs_length_mismatch(self) -> None:
         with self.assertRaises(ValueError):
             eu.score_outputs([self._sample("profile")], [])
+
+    def test_vision_wrong_calories_and_category(self) -> None:
+        sample = self._vision_sample()
+        answer = json.loads(sample["messages"][2]["content"])
+        answer["dishes"][0]["calories"] = 270
+        answer["dishes"][0]["category"] = "主食"
+        score = eu.score_sample(sample, bd.compact_json(answer))
+        self.assertTrue(score["schema_ok"])
+        self.assertAlmostEqual(score["dish_calories_ape"], 0.5, places=2)
+        self.assertEqual(score["dish_calories_within_20"], 0.0)
+        self.assertEqual(score["dish_category_ok"], 0.0)
+        self.assertEqual(score["dish_name_match_rate"], 1.0)
+
+    def test_vision_renamed_and_extra_dishes(self) -> None:
+        sample = self._vision_sample()
+        answer = json.loads(sample["messages"][2]["content"])
+        answer["dishes"][0]["name"] = "西红柿炒鸡蛋"
+        score = eu.score_sample(sample, bd.compact_json(answer))
+        self.assertEqual(score["dish_name_match_rate"], 0.0)
+        self.assertEqual(score["dishes_missing"], 1)
+        self.assertFalse(score["dish_names_ok"])
+        self.assertTrue(score["dish_count_ok"])
+        self.assertIsNone(score["dish_grams_mae"])
+
+        answer = json.loads(sample["messages"][2]["content"])
+        extra = dict(answer["dishes"][0], name="米饭", category="主食")
+        answer["dishes"].append(extra)
+        score = eu.score_sample(sample, bd.compact_json(answer))
+        self.assertEqual(score["dishes_extra"], 1)
+        self.assertFalse(score["dish_count_ok"])
+        self.assertTrue(score["dish_names_ok"] is False)
+        self.assertEqual(score["dish_name_match_rate"], 1.0)
+
+    def test_vision_schema_optional_and_invalid_fields(self) -> None:
+        sample = self._vision_sample()
+        minimal = json.loads(sample["messages"][2]["content"])
+        for key in ("bbox", "units", "grams_range", "calories_range", "portion_label"):
+            minimal["dishes"][0].pop(key)
+        self.assertTrue(eu.schema_ok(minimal, "vision"))
+
+        bad_cases = [
+            lambda a: a.__setitem__("dishes", []),
+            lambda a: a["dishes"][0].__setitem__("category", "不存在的分类"),
+            lambda a: a["dishes"][0].__setitem__("protein_g", -1),
+            lambda a: a["dishes"][0].__setitem__("bbox", [0.1, 0.2, 0.0, 0.3]),
+            lambda a: a["dishes"][0].__setitem__("bbox", [0.1, 0.2, 0.5]),
+            lambda a: a["dishes"][0].__setitem__("grams_range", [300, 100]),
+            lambda a: a["dishes"][0].__setitem__("confidence", 1.5),
+            lambda a: a["dishes"][0].__setitem__("assumptions", "按家常做法"),
+        ]
+        for mutate in bad_cases:
+            answer = json.loads(sample["messages"][2]["content"])
+            mutate(answer)
+            self.assertFalse(eu.schema_ok(answer, "vision"), answer)
+        self.assertFalse(eu.schema_ok({"dishes": ["番茄炒蛋"]}, "vision"))
+
+    def test_vision_markdown(self) -> None:
+        samples = [self._vision_sample(), self._vision_sample()]
+        scores, summary = eu.score_outputs(
+            samples, [s["messages"][2]["content"] for s in samples]
+        )
+        self.assertEqual(len(scores), 2)
+        table = eu.to_markdown(summary)
+        self.assertIn("| vision |", table)
+        self.assertIn("| all | 2 |", table)
+        self.assertIn("dish name", table)
+        self.assertIn("100.0%", table)
+        self.assertEqual(summary["by_task"]["vision"]["dish_count_ok_rate"], 1.0)
 
 
 if __name__ == "__main__":
