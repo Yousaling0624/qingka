@@ -52,8 +52,17 @@ class FoodFixture(unittest.TestCase):
         cls.by_name = {food.name: food for food in cls.foods}
 
     def test_seed_counts(self) -> None:
-        self.assertEqual(len(self.foods), 540)
-        self.assertEqual(set(self.skipped), {"无糖可乐", "盐", "苏打水（无糖）", "气泡水"})
+        raw = json.loads(SEED_FOODS.read_text(encoding="utf-8"))
+        expected_skipped = {
+            item["name"]
+            for item in raw
+            if bd._finite(item.get("calories")) <= 0
+        }
+        self.assertGreater(len(raw), 0)
+        self.assertEqual(len(self.foods) + len(self.skipped), len(raw))
+        self.assertEqual(set(self.skipped), expected_skipped)
+        for name in ("无糖可乐", "盐", "苏打水（无糖）", "气泡水"):
+            self.assertIn(name, self.skipped)
 
     def test_profile_uses_first_unit_as_serving(self) -> None:
         # 全麦面包: 50 g = 2 片, first unit is 25 g per 片.
@@ -190,7 +199,12 @@ class EndToEndTests(unittest.TestCase):
             self.assertEqual(manifest, again)
 
             splits = manifest["splits"]
-            self.assertEqual(splits["train"]["count"] + splits["val"]["count"], 6 * 514)
+            foods, _ = bd.load_foods(SEED_FOODS)
+            expected_used = len(foods) - len(manifest["unseen_foods"])
+            self.assertEqual(
+                splits["train"]["count"] + splits["val"]["count"],
+                6 * expected_used,
+            )
             self.assertEqual(splits["val_unseen_foods"]["count"], 6 * len(manifest["unseen_foods"]))
             self.assertTrue(all(task in splits["val"]["by_task"] for task in ("profile", "estimate", "describe", "followup")))
 
