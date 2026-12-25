@@ -70,9 +70,8 @@ void main() {
     expect(find.text('Qwen3.5-2B'), findsOneWidget);
     expect(find.text('Qwen3.5-0.8B'), findsOneWidget);
     expect(find.text('Qwen3.5-2B · 轻卡微调'), findsOneWidget);
-    expect(find.text('约 2.0 GB'), findsOneWidget);
+    expect(find.text('约 2.0 GB'), findsNWidgets(2));
     expect(find.text('约 0.53 GB'), findsOneWidget);
-    expect(find.text('约 1.3 GB'), findsOneWidget);
     expect(find.text('推荐'), findsOneWidget);
     expect(find.text('支持拍照 / 营养表'), findsOneWidget);
     expect(find.text('仅文字'), findsNWidgets(2));
@@ -331,7 +330,7 @@ void main() {
     );
     addTearDown(service.dispose);
 
-    await _pumpScreen(tester, service);
+    await _pumpScreen(tester, service, size: const Size(360, 2200));
 
     expect(find.text('当前设备为 32 位架构，暂不支持本地模型推理'), findsOneWidget);
     final buttons = tester
@@ -341,12 +340,228 @@ void main() {
     expect(buttons.every((button) => button.onPressed == null), isTrue);
   });
 
+  testWidgets('accelerator defaults to GPU-first and switches to CPU only', (
+    tester,
+  ) async {
+    final runtime = FakeLocalRuntime()
+      ..activeDeviceValue = LocalModelDevice.gpu;
+    final store = FakeLocalStore(installed: {LocalModelTier.standard});
+    final service = makeLocalModelService(db, runtime: runtime, store: store);
+    addTearDown(service.dispose);
+    await service.complete(
+      tier: LocalModelTier.standard,
+      messages: const [LocalPromptMessage.user('米饭')],
+      maxTokens: 10,
+    );
+
+    await _pumpScreen(tester, service, size: const Size(360, 1800));
+
+    expect(service.state.accelerator, LocalModelAccelerator.auto);
+    expect(find.text('加速方式'), findsOneWidget);
+    expect(find.text('GPU 优先'), findsOneWidget);
+    expect(find.text('仅 CPU'), findsOneWidget);
+    expect(find.text('GPU 加速'), findsOneWidget);
+    expect(find.text('当前 2B 主力档 运行在 GPU'), findsOneWidget);
+    expect(
+      tester
+          .widget<AppSegmentedControl<LocalModelAccelerator>>(
+            find.byType(AppSegmentedControl<LocalModelAccelerator>),
+          )
+          .selected,
+      LocalModelAccelerator.auto,
+    );
+
+    await tester.tap(find.text('仅 CPU'));
+    await tester.pumpAndSettle();
+
+    expect(service.state.accelerator, LocalModelAccelerator.cpu);
+    expect(
+      await db.getSetting(SettingsKeys.localModelAccelerator),
+      LocalModelAccelerator.cpu.name,
+    );
+    expect(service.state.loadedTier, isNull);
+    expect(runtime.unloadCount, 1);
+    expect(find.text('GPU 加速'), findsNothing);
+    expect(find.textContaining('运行在'), findsNothing);
+    expect(
+      tester
+          .widget<AppSegmentedControl<LocalModelAccelerator>>(
+            find.byType(AppSegmentedControl<LocalModelAccelerator>),
+          )
+          .selected,
+      LocalModelAccelerator.cpu,
+    );
+  });
+
+  testWidgets('reports CPU fallback when the GPU could not be used', (
+    tester,
+  ) async {
+    final runtime = FakeLocalRuntime()
+      ..activeDeviceValue = LocalModelDevice.cpu
+      ..fellBackToCpuValue = true;
+    final store = FakeLocalStore(installed: {LocalModelTier.standard});
+    final service = makeLocalModelService(db, runtime: runtime, store: store);
+    addTearDown(service.dispose);
+    await service.complete(
+      tier: LocalModelTier.standard,
+      messages: const [LocalPromptMessage.user('米饭')],
+      maxTokens: 10,
+    );
+
+    await _pumpScreen(tester, service, size: const Size(360, 1800));
+
+    expect(find.text('CPU（GPU 已回退）'), findsOneWidget);
+    expect(find.text('当前 2B 主力档 运行在 CPU（GPU 不可用，已自动回退 CPU）'), findsOneWidget);
+  });
+
+  testWidgets('restores CPU-only accelerator on open', (tester) async {
+    await db.setSetting(
+      SettingsKeys.localModelAccelerator,
+      LocalModelAccelerator.cpu.name,
+    );
+    final store = FakeLocalStore(installed: {LocalModelTier.standard});
+    final service = makeLocalModelService(db, store: store);
+    addTearDown(service.dispose);
+
+    await _pumpScreen(tester, service);
+
+    expect(service.state.accelerator, LocalModelAccelerator.cpu);
+    expect(
+      tester
+          .widget<AppSegmentedControl<LocalModelAccelerator>>(
+            find.byType(AppSegmentedControl<LocalModelAccelerator>),
+          )
+          .selected,
+      LocalModelAccelerator.cpu,
+    );
+  });
+
+  testWidgets('accelerator tap during download explains it is ignored', (
+    tester,
+  ) async {
+    final store = FakeLocalStore()..downloadGate = Completer<void>();
+    final service = makeLocalModelService(db, store: store);
+    addTearDown(service.dispose);
+
+    await _pumpScreen(tester, service);
+    await tester.tap(find.text('下载并使用').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('开始下载'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(service.state.isDownloading, isTrue);
+
+    await tester.tap(find.text('仅 CPU'));
+    await tester.pump();
+    expect(find.text('模型下载中，请等待完成或取消后再切换加速方式'), findsOneWidget);
+    expect(service.state.accelerator, LocalModelAccelerator.auto);
+
+    await tester.tap(find.text('取消下载'));
+    await tester.pump();
+    store.downloadGate!.complete();
+    await tester.pumpAndSettle();
+    expect(service.state.isDownloading, isFalse);
+  });
+
+  testWidgets('accelerator tap while another operation runs explains it', (
+    tester,
+  ) async {
+    final unloadGate = Completer<void>();
+    final runtime = FakeLocalRuntime()
+      ..activeDeviceValue = LocalModelDevice.gpu
+      ..unloadGate = unloadGate;
+    final store = FakeLocalStore(installed: {LocalModelTier.standard});
+    final service = makeLocalModelService(db, runtime: runtime, store: store);
+    addTearDown(service.dispose);
+    await service.complete(
+      tier: LocalModelTier.standard,
+      messages: const [LocalPromptMessage.user('米饭')],
+      maxTokens: 10,
+    );
+
+    await _pumpScreen(tester, service);
+    await tester.tap(find.text('释放内存'));
+    await tester.pump();
+    expect(service.state.loadedTier, LocalModelTier.standard);
+
+    await tester.tap(find.text('仅 CPU'));
+    await tester.pump();
+    expect(find.text('请等待当前操作完成后再切换加速方式'), findsOneWidget);
+    expect(service.state.accelerator, LocalModelAccelerator.auto);
+
+    unloadGate.complete();
+    await tester.pumpAndSettle();
+    expect(service.state.loadedTier, isNull);
+    expect(runtime.unloadCount, 1);
+  });
+
+  testWidgets('shows CPU-only status labels when running without fallback', (
+    tester,
+  ) async {
+    await db.setSetting(
+      SettingsKeys.localModelAccelerator,
+      LocalModelAccelerator.cpu.name,
+    );
+    final runtime = FakeLocalRuntime()
+      ..activeDeviceValue = LocalModelDevice.cpu;
+    final store = FakeLocalStore(installed: {LocalModelTier.standard});
+    final service = makeLocalModelService(db, runtime: runtime, store: store);
+    addTearDown(service.dispose);
+    await service.complete(
+      tier: LocalModelTier.standard,
+      messages: const [LocalPromptMessage.user('米饭')],
+      maxTokens: 10,
+    );
+
+    await _pumpScreen(tester, service, size: const Size(360, 1800));
+
+    expect(find.text('CPU 推理'), findsOneWidget);
+    expect(find.text('当前 2B 主力档 运行在 CPU'), findsOneWidget);
+    expect(find.text('GPU 加速'), findsNothing);
+    expect(find.textContaining('已自动回退'), findsNothing);
+  });
+
   testWidgets('renders without overflow across sizes, scale and themes', (
     tester,
   ) async {
     final store = FakeLocalStore(installed: {LocalModelTier.standard});
     final service = makeLocalModelService(db, store: store);
     addTearDown(service.dispose);
+
+    final cases = <(Size, double, ThemeData)>[
+      (const Size(360, 640), 1.0, AppTheme.light()),
+      (const Size(360, 640), 1.5, AppTheme.light()),
+      (const Size(390, 844), 1.0, AppTheme.dark()),
+      (const Size(800, 1200), 1.0, AppTheme.light()),
+    ];
+    for (final (size, scale, theme) in cases) {
+      await _pumpScreen(
+        tester,
+        service,
+        size: size,
+        textScale: scale,
+        theme: theme,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -1400));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('renders loaded state without overflow across sizes and themes', (
+    tester,
+  ) async {
+    final runtime = FakeLocalRuntime()
+      ..activeDeviceValue = LocalModelDevice.gpu;
+    final store = FakeLocalStore(installed: {LocalModelTier.standard});
+    final service = makeLocalModelService(db, runtime: runtime, store: store);
+    addTearDown(service.dispose);
+    await service.complete(
+      tier: LocalModelTier.standard,
+      messages: const [LocalPromptMessage.user('米饭')],
+      maxTokens: 10,
+    );
 
     final cases = <(Size, double, ThemeData)>[
       (const Size(360, 640), 1.0, AppTheme.light()),

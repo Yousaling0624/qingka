@@ -1,21 +1,52 @@
 /// Local offline recognition model catalog and UI state.
 ///
-/// The app offers three GGUF tiers that run through llama.cpp on-device:
+/// The app offers three tiers that run on-device through `llamadart`:
 ///
-/// - [LocalModelTier.standard]: Qwen3.5-2B `UD-Q4_K_XL` plus its
+/// - [LocalModelTier.standard]: Qwen3.5-2B GGUF `UD-Q4_K_XL` plus its
 ///   `mmproj-F16` vision projector. Handles full meal descriptions, dish
 ///   estimates, food photos and packaged nutrition-label OCR.
-/// - [LocalModelTier.lite]: Qwen3.5-0.8B `UD-Q4_K_XL`, text-only and always
-///   non-thinking. Only handles short single-food phrases and dish estimates.
+/// - [LocalModelTier.lite]: Qwen3.5-0.8B GGUF `UD-Q4_K_XL`, text-only and
+///   always non-thinking. Only handles short single-food phrases and dish
+///   estimates.
 /// - [LocalModelTier.custom]: Qwen3.5-2B fine-tuned on QingKa Chinese-food
-///   text data, quantized to `Q4_K_M`, text-only (no vision projector).
-///   Handles multi-turn meal descriptions and dish estimates.
+///   text data, text-only (no vision projector). Handles multi-turn meal
+///   descriptions and dish estimates. Ships as a LiteRT-LM `.litertlm` bundle
+///   (GPU with CPU fallback on engine creation).
 ///
 /// Model files are downloaded on demand from Hugging Face into app-private
 /// storage; nothing is bundled in the APK.
 library;
 
 enum LocalModelTier { standard, lite, custom }
+
+/// Preferred execution device for local inference.
+///
+/// [auto] asks for GPU acceleration first and falls back to CPU when the
+/// device or runtime cannot use it. [cpu] skips GPU attempts entirely.
+enum LocalModelAccelerator { auto, cpu }
+
+extension LocalModelAcceleratorInfo on LocalModelAccelerator {
+  String get label => switch (this) {
+    LocalModelAccelerator.auto => 'GPU 优先',
+    LocalModelAccelerator.cpu => '仅 CPU',
+  };
+
+  String get description => switch (this) {
+    LocalModelAccelerator.auto => '优先用手机 GPU 加速推理（GGUF 走 Vulkan，.litertlm 走 LiteRT-LM GPU）；设备不支持或初始化失败时自动回退 CPU。',
+    LocalModelAccelerator.cpu => '始终用 CPU 推理，最稳妥但更慢、更耗电。',
+  };
+}
+
+/// Device actually running the loaded local model.
+enum LocalModelDevice { cpu, gpu, npu }
+
+extension LocalModelDeviceInfo on LocalModelDevice {
+  String get label => switch (this) {
+    LocalModelDevice.cpu => 'CPU',
+    LocalModelDevice.gpu => 'GPU',
+    LocalModelDevice.npu => 'NPU',
+  };
+}
 
 /// Preferred endpoint for downloading model files. The other endpoint is
 /// always kept as an automatic fallback.
@@ -67,7 +98,7 @@ extension LocalModelTierInfo on LocalModelTier {
   String get sizeLabel => switch (this) {
     LocalModelTier.standard => '约 2.0 GB',
     LocalModelTier.lite => '约 0.53 GB',
-    LocalModelTier.custom => '约 1.3 GB',
+    LocalModelTier.custom => '约 2.0 GB',
   };
 
   String get memoryHint => switch (this) {
@@ -154,9 +185,10 @@ class LocalModelSpec {
   int get totalBytes => files.fold(0, (sum, file) => sum + file.sizeBytes);
 }
 
-/// Pinned model files. Revisions, sizes and SHA-256 digests match the
-/// `unsloth` GGUF repositories; digests are verified by the downloader so a
-/// mirror cannot substitute different weights.
+/// Pinned model files. The standard and lite tiers track `unsloth` GGUF
+/// repositories; the custom tier is QingKa's fine-tuned LiteRT-LM GPU bundle.
+/// Digests are verified by the downloader so a mirror cannot substitute
+/// different weights.
 class LocalModelCatalog {
   const LocalModelCatalog._();
 
@@ -164,9 +196,9 @@ class LocalModelCatalog {
   static const _standardRevision = 'f6d5376be1edb4d416d56da11e5397a961aca8ae';
   static const _liteRepo = 'unsloth/Qwen3.5-0.8B-GGUF';
   static const _liteRevision = '6ab461498e2023f6e3c1baea90a8f0fe38ab64d0';
-  static const _customRepo = 'yousa0624/qingka-food-qwen35-2b-gguf';
-  static const _customRevision = 'a60f451739146c3410f8ca614ccb8683ac697922';
-  static const _customFileName = 'QingKa-Food-Qwen3.5-2B-Q4_K_M.gguf';
+  static const _customRepo = 'yousa0624/qingka-food-qwen35-2b-litertlm';
+  static const _customRevision = '04111b0fc4862fdbf46121e88143327a04442a63';
+  static const _customFileName = 'QingKa-Food-Qwen3.5-2B-GPU.litertlm';
 
   static String _hfUrl(String repo, String revision, String file) =>
       'https://huggingface.co/$repo/resolve/$revision/$file';
@@ -233,9 +265,9 @@ class LocalModelCatalog {
         fileName: _customFileName,
         url: _hfUrl(_customRepo, _customRevision, _customFileName),
         mirrorUrl: _mirrorUrl(_customRepo, _customRevision, _customFileName),
-        sizeBytes: 1285213376,
+        sizeBytes: 2045526016,
         sha256:
-            'fdfd196950363ea7c92d330a7a269cc839b683a559c8f7af4503afc577ac158c',
+            'ad81cbd01cf3912604d17dd6b5aca2a363e8a6304804c9e08eb6f0dfe58c20be',
       ),
     ],
   );
@@ -266,6 +298,9 @@ class LocalModelState {
     this.downloadError,
     this.loadError,
     this.downloadSource = LocalModelDownloadSource.domestic,
+    this.accelerator = LocalModelAccelerator.auto,
+    this.loadedDevice,
+    this.fellBackToCpu = false,
   });
 
   static const _sentinel = Object();
@@ -286,6 +321,16 @@ class LocalModelState {
 
   /// Preferred download endpoint; defaults to the domestic mirror.
   final LocalModelDownloadSource downloadSource;
+
+  /// Preferred inference device; defaults to GPU-first with CPU fallback.
+  final LocalModelAccelerator accelerator;
+
+  /// Device the currently loaded model actually runs on, or null when no
+  /// model is loaded.
+  final LocalModelDevice? loadedDevice;
+
+  /// True when GPU-first mode fell back to CPU for the loaded model.
+  final bool fellBackToCpu;
 
   bool get isDownloading => downloadingTier != null;
 
@@ -322,6 +367,9 @@ class LocalModelState {
     Object? downloadError = _sentinel,
     Object? loadError = _sentinel,
     LocalModelDownloadSource? downloadSource,
+    LocalModelAccelerator? accelerator,
+    Object? loadedDevice = _sentinel,
+    bool? fellBackToCpu,
   }) {
     return LocalModelState(
       initialized: initialized ?? this.initialized,
@@ -351,6 +399,11 @@ class LocalModelState {
           ? this.loadError
           : loadError as String?,
       downloadSource: downloadSource ?? this.downloadSource,
+      accelerator: accelerator ?? this.accelerator,
+      loadedDevice: identical(loadedDevice, _sentinel)
+          ? this.loadedDevice
+          : loadedDevice as LocalModelDevice?,
+      fellBackToCpu: fellBackToCpu ?? this.fellBackToCpu,
     );
   }
 }

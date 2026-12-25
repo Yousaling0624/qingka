@@ -211,4 +211,88 @@ void main() {
       expect(food.unitsJson, '[{"label":"个","grams":60.0}]');
     });
   });
+
+  group('AppDatabase.findFoodByNameLoose', () {
+    late AppDatabase db;
+
+    setUp(() {
+      db = AppDatabase.forTesting(NativeDatabase.memory());
+    });
+
+    tearDown(() => db.close());
+
+    Future<void> insertFood({
+      required String id,
+      required String name,
+      String category = '主食',
+      String source = 'chain',
+    }) {
+      return db.addCustomFood(
+        FoodsCompanion.insert(
+          id: id,
+          name: name,
+          category: category,
+          caloriesPer100g: 250,
+          proteinPer100g: 12,
+          fatPer100g: 12,
+          carbsPer100g: 20,
+          sodiumPer100g: 400,
+          defaultPortionGrams: const Value(220),
+          portionLabel: const Value('1个'),
+          unitsJson: const Value('[{"label":"个","grams":220}]'),
+          source: Value(source),
+        ),
+      );
+    }
+
+    test('resolves a bare dish name to its brand-prefixed chain row', () async {
+      await insertFood(id: 'bigmac', name: '麦当劳巨无霸');
+      await insertFood(id: 'bigmac-meal', name: '麦当劳巨无霸（套餐）', category: '套餐');
+
+      final food = await db.findFoodByNameLoose('巨无霸');
+
+      expect(food?.id, 'bigmac');
+    });
+
+    test('prefers the shortest plain row across brands', () async {
+      await insertFood(id: 'kfc', name: '肯德基香辣鸡腿堡');
+      await insertFood(id: 'wallace', name: '华莱士霸王香辣鸡腿堡');
+      await insertFood(id: 'kfc-meal', name: '肯德基香辣鸡腿堡（套餐）', category: '套餐');
+
+      expect((await db.findFoodByNameLoose('香辣鸡腿堡'))?.id, 'kfc');
+      expect((await db.findFoodByNameLoose('香辣 鸡腿堡'))?.id, 'kfc');
+      expect((await db.findFoodByNameLoose('鸡腿堡'))?.id, 'kfc');
+    });
+
+    test('falls back to a sized variant when no plain row exists', () async {
+      await insertFood(id: 'fries-l', name: '麦当劳薯条（大份）');
+
+      expect((await db.findFoodByNameLoose('薯条'))?.id, 'fries-l');
+    });
+
+    test('keeps exact matches and ignores user or AI rows', () async {
+      await insertFood(id: 'custom', name: '我的拿铁', source: 'custom');
+      await insertFood(id: 'ai', name: '自制约拿铁', source: 'ai');
+      await insertFood(id: 'chain', name: '星巴克拿铁', category: '饮品');
+
+      expect((await db.findFoodByNameLoose('我的拿铁'))?.id, 'custom');
+      expect((await db.findFoodByNameLoose('星巴克拿铁'))?.id, 'chain');
+      expect((await db.findFoodByNameLoose('拿铁'))?.id, 'chain');
+      expect(await db.findFoodByNameLoose('不存在的菜'), isNull);
+    });
+
+    test('ignores user rows when no bundled row matches', () async {
+      await insertFood(id: 'custom', name: '我的拿铁', source: 'custom');
+      await insertFood(id: 'ai', name: '自制约拿铁', source: 'ai');
+
+      expect(await db.findFoodByNameLoose('拿铁'), isNull);
+    });
+
+    test('matches ASCII brand prefixes case-insensitively', () async {
+      await insertFood(id: 'costco', name: 'Costco烤鸡', category: '肉蛋');
+
+      expect((await db.findFoodByNameLoose('costco烤鸡'))?.id, 'costco');
+      expect((await db.findFoodByNameLoose('Costco 烤鸡'))?.id, 'costco');
+    });
+  });
 }

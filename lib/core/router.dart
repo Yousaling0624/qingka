@@ -59,6 +59,9 @@ final routerProvider = Provider<GoRouter>((ref) {
               existing: extra.existing,
               prefill: extra.prefill,
               barcode: extra.barcode,
+              autoEstimate: extra.autoEstimate,
+              autoLabel: extra.autoLabel,
+              autoPhoto: extra.autoPhoto,
             );
           }
           return CustomFoodScreen(
