@@ -9,6 +9,9 @@
 | `build_dataset.py` | 从 `assets/seed_foods.json` 生成文本训练集（复用 `ai_service.dart` 的原始系统提示词） |
 | `build_vision_dataset.py` | 把「照片 + 菜品营养 CSV」转成视觉训练集（照片识别 JSON 契约） |
 | `auto_label.py` | 用强 VLM（OpenAI 兼容接口）预标注照片，输出 `vision_labels.auto.csv` + `review_queue.csv` + `raw/` |
+| `auto_label_colab.ipynb` | **Colab 一键自动标注笔记本**（抽 ChineseFoodNet 子集 → DeepSeek V4.1 Flash 标注 → 生成训练集 → 存 Drive） |
+| `fetch_chinesefoodnet.py` | 免 Kaggle 账号按类别从 ChineseFoodNet 抽取子集（HTTP Range 读 zip 索引，只下需要的图） |
+| `chinesefoodnet_classes.json` | ChineseFoodNet 208 类的编号 ↔ 中文/英文菜名对照表 |
 | `eval_utils.py` | 评测打分（JSON 合法率、schema、热量误差、菜名/单位/`meal_type` 等） |
 | `vision_labels.example.csv` | 视觉数据 CSV 模板 |
 | `test_*.py` | 上述脚本的单元测试（仅标准库） |
@@ -327,12 +330,12 @@ python tools/food_lora/auto_label.py \
   --model qwen --samples 1 --limit 20
 ```
 
-Windows PowerShell 用 `$env:FOOD_LABEL_API_KEY = "sk-..."` 设置环境变量。模型名、Base URL 与价格以服务商官网为准；`--extra-body '{"enable_thinking": false}'` 可传供应商自定义参数，`--response-format none` 可关掉 `response_format=json_object`。全量时保持 `--resume`：中断后重跑只补尚未完成或失败的调用（`raw/` 里成功且模型/Base URL 一致的记录直接复用）。
+Windows PowerShell 用 `$env:FOOD_LABEL_API_KEY = "sk-..."` 设置环境变量。模型名、Base URL 与价格以服务商官网为准；`--extra-body '{"enable_thinking": false}'` 可传供应商自定义参数（PowerShell 5.1 传单引号 JSON 会丢掉内层双引号，请改用 `--reasoning-effort none` 这类专用参数，或升级 PowerShell 7），`--reasoning-effort none|low|medium|high` 直接写入请求体 `reasoning_effort`，`--response-format none` 可关掉 `response_format=json_object`。全量时保持 `--resume`：中断后重跑只补尚未完成或失败的调用（`raw/` 里成功且模型、Base URL、提示词哈希都一致的记录直接复用；提示词哈希涵盖系统提示词、`--image-hints` 等，旧版本未写 `prompt_sha` 的缓存会重新调用一次）。
 
 OpenCode Go 网关示例（DeepSeek V4.1 Flash 1214）：
 
 - OpenCode Go 要求请求带自定义 `User-Agent`（脚本默认 `qingka-food-labeler/1.0`）和稳定的 `x-opencode-session` 头（用 `--session-id` 或环境变量 `FOOD_LABEL_SESSION_ID` 传入），否则会返回 `400 MissingSessionID`；模型列表里的 `chat-completions.base_url` 是 `https://opencode.ai/inference/go/openai/v1`，模型 ID 为 `deepseek-v4.1-flash`。
-- 该模型默认开启思考链（`reasoning_content` 计入 `max_tokens`），建议显式传 `--extra-body '{"reasoning_effort":"none"}'`（或 `thinking: {"type":"disabled"}`）关掉思考，并把 `--max-tokens` 提到 `3000`–`4000`，否则多道菜时容易在输出 JSON 中途被截断；想保留思考可改为 `"reasoning_effort":"low"` 并同步调大 `--max-tokens`。
+- 该模型默认开启思考链（`reasoning_content` 计入 `max_tokens`），建议显式传 `--reasoning-effort none`（等价于 `--extra-body '{"reasoning_effort":"none"}'` 或 `thinking: {"type":"disabled"}`，且 PowerShell 无需转义引号）关掉思考，并把 `--max-tokens` 提到 `3000`–`4000`，否则多道菜时容易在输出 JSON 中途被截断；想保留思考可改为 `"reasoning_effort":"low"` 并同步调大 `--max-tokens`。
 
 ```powershell
 $env:FOOD_LABEL_API_KEY = "你的 OpenCode Go token"
@@ -342,7 +345,7 @@ python tools/food_lora/auto_label.py `
   --base-url https://opencode.ai/inference/go/openai/v1 `
   --model deepseek-v4.1-flash `
   --session-id food-label-batch-1 `
-  --extra-body '{"reasoning_effort":"none"}' `
+  --reasoning-effort none `
   --max-tokens 4000 --samples 3 --limit 20 --resume
 ```
 
@@ -360,7 +363,42 @@ python tools/food_lora/auto_label.py `
 | `bbox_unreliable` | bbox 无法解析或各次不一致，已省略 |
 | `category_fallback` / `dish_dropped` / `all_dishes_dropped` | category 非法回退为「菜品」/ 某道菜未通过校验被丢弃 / 整张图没有可用行 |
 
-常用参数：`--aliases alias.json` 追加别名（`{"西红柿炒蛋": "番茄炒蛋"}`，内置少量常见别名）；`--no-name-hints` 不把 544 个规范菜名放进提示词（省 token，但命中规范名会变少）；`--no-nutrition-backfill` 不回填本地库营养；`--bbox-format xywh|xyxy` 强制教师坐标格式（默认 `auto` 会识别 0–1000 的 `xyxy`）；`--temperature`、`--concurrency`、`--min-confidence`、`--max-tokens`、`--timeout`、`--retries`。
+常用参数：`--aliases alias.json` 追加别名（`{"西红柿炒蛋": "番茄炒蛋"}`，内置少量常见别名）；`--no-name-hints` 不把 544 个规范菜名放进提示词（省 token，但命中规范名会变少）；`--no-nutrition-backfill` 不回填本地库营养；`--bbox-format xywh|xyxy` 强制教师坐标格式（默认 `auto` 会识别 0–1000 的 `xyxy`）；`--image-hints hints.json` 给每张图一条来源类名软提示（配合 `fetch_chinesefoodnet.py` 用）；`--user-agent` / `--session-id` / `--extra-headers` 自定义请求头（OpenCode Go 网关需要）；`--reasoning-effort none`（写入请求体 `reasoning_effort`）；`--temperature`、`--concurrency`、`--min-confidence`、`--max-tokens`、`--timeout`、`--retries`。`--resume` 只复用模型、Base URL 和提示词哈希（含 image hints）都一致的 `raw/` 缓存。
+
+### 从 ChineseFoodNet 抽子集（免 Kaggle 账号）与 Colab 运行
+
+ChineseFoodNet（208 类、185,628 张、Kaggle `yihfeng/chinesefoodnet`、压缩包 19.4 GB）的下载链接支持 HTTP Range；`fetch_chinesefoodnet.py` 只读 zip 末尾约 28 MB 的 ZIP64 中央目录拿到所有图片的字节偏移（缓存到 `index_cache.json`），再按类别合并连续区间精准抽取，不需要 Kaggle 账号 / `kaggle.json`，也不用下整包：
+
+```bash
+# 只抽能命中本地 seed_foods.json 的 59 个类别（营养可自动回填），每类 10 张
+python tools/food_lora/fetch_chinesefoodnet.py \
+  --out-dir build/cfn_subset --only-seed-matched --per-class 10
+
+# 指定类别：000 麻婆豆腐、005 酸辣土豆丝、071 宫保鸡丁、077 红烧肉
+python tools/food_lora/fetch_chinesefoodnet.py \
+  --out-dir build/cfn_subset --classes 0,5,71,77 --per-class 20
+```
+
+输出 `images/<类号>/<原文件名>.jpg`、`image_hints.json`（相对路径 → 中文类名，传给 `--image-hints` 作软提示：明确告诉教师原标签可能有错标、以画面为准，既提高菜名一致性也能顺手洗掉原数据集标签噪声）和 `fetch_report.json`。重跑同一个 `--out-dir` 时，**本次选中的类别目录会按当前抽样计划同步**：已存在的计划内图片跳过，不在计划内的旧图（比如把 `--per-class` 从 4 调到 10 后残留的旧样本）会被删除并记在 `images_removed`，避免旧图无提示混入标注；未选中的类别目录保留不动，但同样会写进 `image_hints.json`。208 类的编号对照见 `chinesefoodnet_classes.json`。注意该数据集主要用于学术研究，正式训练/发布前请自行确认许可。
+
+**推荐在 Colab 上跑完整链路**（机房带宽拉图与调用教师都快，不需要 GPU）：
+
+1. 在 Colab Secrets 配置 `OPENCODE_API_KEY` = OpenCode Go token（不必写进代码）。
+2. 打开 `tools/food_lora/auto_label_colab.ipynb` 点 **Run all**：拉仓库 → `fetch_chinesefoodnet.py` 抽子集 → `auto_label.py`（`deepseek-v4.1-flash`，`--extra-body '{"reasoning_effort":"none"}'`，`--samples 3`）→ 统计/复核队列 → `build_vision_dataset.py` → bbox 叠图抽查 → 打包到 Google Drive 的 `MyDrive/qingka_food_lora/`。之后在 `train_qwen35_food_lora.ipynb` 把 `MODE` 设为 `"vision"` 即可直接读这些 Drive 产物（自动查找 `out/vision_labels.auto.csv` 与 `images/`，也可用 `VISION_LABELS` / `VISION_IMAGES` 显式指定）。若脚本还没合进 `main`，把 notebook 里的 `REPO_REF` 设为对应分支或 commit。
+3. notebook 默认是试跑档（`ONLY_SEED_MATCHED = True`、`PER_CLASS = 4` ≈ 236 张、`LIMIT = 0`、约 700 次调用 15–20 分钟）；看复核队列和 bbox 叠图没问题后，把 `PER_CLASS` 调到 `10`–`20` 再 Run all 全量跑（改 `ONLY_SEED_MATCHED = False` 则抽全部 208 类）；`--resume` + Drive 上的 `raw/` 支持断线续跑。想让试跑更快校准，可临时设 `LIMIT = 40`（按类号目录排序，会集中在最前面几个类别）。
+
+本机手动串联等价命令（PowerShell，与 notebook 相同）：
+
+```powershell
+$env:FOOD_LABEL_API_KEY = "你的 OpenCode Go token"
+python tools/food_lora/fetch_chinesefoodnet.py --out-dir build/cfn_subset --only-seed-matched --per-class 10
+python tools/food_lora/auto_label.py --images-dir build/cfn_subset/images --out-dir build/cfn_subset/out `
+  --base-url https://opencode.ai/inference/go/openai/v1 --model deepseek-v4.1-flash `
+  --session-id qingka-cfn-001 --reasoning-effort none --max-tokens 4000 `
+  --image-hints build/cfn_subset/image_hints.json --samples 3 --concurrency 6 --resume
+python tools/food_lora/build_vision_dataset.py --labels build/cfn_subset/out/vision_labels.auto.csv `
+  --images-dir build/cfn_subset/images --out-dir build/cfn_subset/dataset --val-ratio 0.1
+```
 
 注意：
 
@@ -395,6 +433,19 @@ python tools/food_lora/auto_label.py `
 | 中文菜名被改写 | 数据已强制保留用户菜名；仍出现时补该菜名的 `describe`/`followup` 样本 |
 | 导出后效果变差 | 检查推理端 chat template（非思考模式、`<|im_end|>` 为 EOS）；vLLM 需支持 Qwen3.5 的版本 |
 | 提示词改了 | 重新跑 `build_dataset.py`（会重新从 `ai_service.dart` 提取并更新 `manifest.json` 的 `prompt_sha256`） |
+
+### GGUF 导出与接入 App「中餐定制 2B」档位
+
+把 LoRA 导出为 App 可直接一键下载的 `Q4_K_M` GGUF（纯文字档，无需 `mmproj`）时，实测踩过三个坑：
+
+1. **Unsloth 合并保存**：用 `FastVisionModel.from_pretrained(adapter_dir)` + `save_pretrained_merged`（`save_method="merged_16bit"`）合并保存后，先用 `AutoTokenizer.from_pretrained("unsloth/Qwen3.5-2B")` 重新 `save_pretrained` 一次合并目录，确保 chat template 干净。
+2. **`convert_hf_to_gguf.py` 的 transformers 冲突**：llama.cpp 的 `requirements-convert_hf_to_gguf.txt` 会装 `transformers==4.57.x`，它不认识 Qwen3.5 的 `Qwen3_5Tokenizer`，报 `ValueError: Tokenizer class ... does not exist`；而在训练环境里直接 `transformers==5.2.0` 又可能与系统 `huggingface_hub` 1.x 冲突。稳妥做法是用独立 venv（不动训练环境）：
+   ```bash
+   uv venv --system-site-packages --python "$(which python3)" /content/gguf_venv
+   uv pip install --python /content/gguf_venv/bin/python transformers gguf sentencepiece protobuf
+   /content/gguf_venv/bin/python /content/llama.cpp/convert_hf_to_gguf.py merged out-bf16.gguf --outtype bf16
+   ```
+3. **量化与发布**：cmake 编译 `llama-quantize` 时加 `-DGGML_NATIVE=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF`，只跑 `--target llama-quantize`，量化后算 SHA-256，连同精确字节数、固定 commit revision 写进 `lib/core/models/local_model.dart` 的 `LocalModelCatalog.custom`。App 的「中餐定制 2B」档是纯文字档（支持多轮一句话记录与菜名估算，`supportsVision = false`），下载时只需约 1.3 GB 单文件，不带 668 MB 视觉投影器。
 
 ---
 

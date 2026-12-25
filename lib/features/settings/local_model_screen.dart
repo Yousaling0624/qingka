@@ -140,7 +140,7 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
                     Text('不连 API 也能识别', style: t.text.cardTitle),
                     SizedBox(height: t.space.xxs),
                     Text(
-                      '本地模型在手机上离线运行，图片和文字不会上传。可在「AI 功能」切换云端 API / 本地模型；未配置 API Key 或云端请求失败时，会按当前档位能力自动回退（2B 支持拍照、营养表和文字，0.8B 仅支持文字单品）。',
+                      '本地模型在手机上离线运行，图片和文字不会上传。可在「AI 功能」切换云端 API / 本地模型；未配置 API Key 或云端请求失败时，会按当前档位能力自动回退（2B 主力档支持拍照、营养表和文字，0.8B 极速档仅文字单品，中餐定制档支持文字多轮记录）。',
                       style: t.text.caption.copyWith(height: 1.55),
                     ),
                   ],
@@ -227,7 +227,7 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
               SizedBox(height: t.space.sm),
               const _NoteLine(
                 icon: Icons.phone_android_rounded,
-                text: '首次识别会先载入模型，需要几秒；2B 主力档建议 6GB 以上内存，低配手机可选 0.8B 极速档（仅文字单品，不支持拍照或营养表 OCR）。',
+                text: '首次识别会先载入模型，需要几秒；2B 模型建议 6GB 以上内存，低配手机可选 0.8B 极速档（仅文字单品，不支持拍照或营养表 OCR）。',
               ),
               SizedBox(height: t.space.sm),
               const _NoteLine(
