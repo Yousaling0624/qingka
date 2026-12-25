@@ -98,7 +98,7 @@ Qwen3.5-2B 本身就是中文优先的模型，**不需要再训「中文语言�
 
 `build_dataset.py` 读取两个仓库内文件，**不依赖任何外部营养数据**：
 
-- `assets/seed_foods.json`：544 种食物（每 100g 的热量/蛋白/脂肪/碳水/钠 + 常见份量单位）。其中 4 种 0 热量食物（无糖可乐、盐、苏打水（无糖）、气泡水）被跳过，因为 App 的 `estimate`/`profile` 解析器要求 `calories > 0`。
+- `assets/seed_foods.json`：6907 种食物（每 100g 的热量/蛋白/脂肪/碳水/钠 + 常见份量单位，含 170+ 连锁餐饮/茶饮/便利店/包装品牌）。其中 107 种 0 热量食物（无糖茶饮、气泡水、水、盐等）被跳过，因为 App 的 `estimate`/`profile` 解析器要求 `calories > 0`。全量生成样本量较大，调试时可先用子集验证流程。
 - `lib/core/services/ai_service.dart`：直接抽取 `_systemPrompt` / `_estimatePrompt` / `_profilePrompt` / `_describePrompt` 四个系统提示词（单行 `static const _xxxPrompt = '''...''';` 格式），保证训练与 App 推理**逐字一致**。如果以后改了 Dart 提示词，重新生成数据集即可同步；提取失败会直接报错，不会悄悄用旧提示词。
 
 生成 4 类任务（全部是 App 现有的 JSON 契约）：

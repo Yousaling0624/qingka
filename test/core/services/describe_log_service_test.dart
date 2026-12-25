@@ -197,6 +197,33 @@ void main() {
       expect(item.fromLibrary, isTrue);
     });
 
+    test('resolves a bare dish name to a brand-prefixed chain row', () async {
+      await _insertFood(
+        db,
+        id: 'bigmac',
+        name: '麦当劳巨无霸',
+        category: '主食',
+        calories: 233,
+        protein: 12,
+        fat: 12,
+        carbs: 19,
+        sodium: 437,
+        portionGrams: 220,
+        portionLabel: '1个',
+        unitsJson: '[{"label":"个","grams":220}]',
+      );
+
+      final item = await service().matchLocal(
+        _aiFood('巨无霸', grams: 200, quantity: 1, unit: '个', calories: 999),
+      );
+
+      expect(item, isNotNull);
+      expect(item!.name, '麦当劳巨无霸');
+      expect(item.grams, 220);
+      expect(item.calories, closeTo(512.6, 0.001));
+      expect(item.fromLibrary, isTrue);
+    });
+
     test('returns null for an unknown dish or invalid input', () async {
       final svc = service();
       expect(await svc.matchLocal(_aiFood('不存在的菜', grams: 200)), isNull);

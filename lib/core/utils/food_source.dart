@@ -1,9 +1,9 @@
 /// Human-readable nutrition source metadata for foods.
 ///
 /// Stored `Foods.source` values are short machine keys (`curated`, `cnf`,
-/// `estimate`, `ai`, `custom`); the UI uses this mapping to label where the
-/// nutrition numbers come from instead of silently mixing estimates with
-/// reference data.
+/// `chain`, `estimate`, `ai`, `custom`, `barcode`); the UI uses this mapping
+/// to label where the nutrition numbers come from instead of silently mixing
+/// estimates with reference data.
 class FoodSourceInfo {
   const FoodSourceInfo({
     required this.label,
@@ -38,10 +38,16 @@ FoodSourceInfo foodSourceInfo(String source) {
       description: '按常见家常做法与份量整理的自建营养数据，每 100g 数值供参考',
       estimated: false,
     ),
+    'chain' => const FoodSourceInfo(
+      label: '连锁餐饮',
+      shortLabel: '连锁',
+      description: '整理自连锁品牌公开的营养信息，每 100g 数值供参考',
+      estimated: false,
+    ),
     'estimate' => const FoodSourceInfo(
       label: '份量估算',
       shortLabel: '估算',
-      description: '整餐或套餐按常见份量估算，实际营养随做法和份量变化',
+      description: '连锁菜品、整餐或套餐按常见配方与份量估算，实际营养随做法和份量变化',
       estimated: true,
     ),
     'ai' => const FoodSourceInfo(

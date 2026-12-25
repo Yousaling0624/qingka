@@ -11,6 +11,10 @@ void main() {
       expect(foodSourceInfo('curated').label, '精选食物库');
       expect(foodSourceInfo('curated').estimated, isFalse);
 
+      expect(foodSourceInfo('chain').label, '连锁餐饮');
+      expect(foodSourceInfo('chain').shortLabel, '连锁');
+      expect(foodSourceInfo('chain').estimated, isFalse);
+
       expect(foodSourceInfo('estimate').label, '份量估算');
       expect(foodSourceInfo('estimate').shortLabel, '估算');
       expect(foodSourceInfo('estimate').estimated, isTrue);
