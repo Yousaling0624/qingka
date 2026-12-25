@@ -19,6 +19,22 @@ const liteMultiItemMessage = '极速档一次只识别一个食物，请拆成�
 const textOnlyVisionUnsupportedMessage =
     '当前档位不支持拍照或营养表 OCR，请切换到「2B 主力档」或使用云端 API 识别';
 
+/// A picked local file handed to [LocalModelService.importLora].
+///
+/// Keeping this abstract lets the UI pass a `file_picker` `PlatformFile`
+/// stream, while tests feed in-memory bytes without platform channels.
+class LocalLoraImport {
+  const LocalLoraImport({
+    required this.name,
+    required this.openRead,
+    this.sizeBytes,
+  });
+
+  final String name;
+  final int? sizeBytes;
+  final Stream<List<int>> Function() openRead;
+}
+
 final _liteItemSeparator = RegExp(r'[、，,；;]|还有|以及|外加|另外|再加|和|跟|与|配');
 final _liteMultiQuantity = RegExp(
   r'([一二两三四五六七八九十半几\d]+)\s*'
@@ -119,6 +135,8 @@ class LocalModelService extends ChangeNotifier {
     var selected = LocalModelTier.standard;
     var source = LocalModelDownloadSource.domestic;
     var accelerator = LocalModelAccelerator.auto;
+    var loraEnabled = true;
+    var loraScale = LocalModelCatalog.loraDefaultScale;
     try {
       final raw = await _getDb().getSetting(SettingsKeys.localModelTier);
       selected = LocalModelTier.values.firstWhere(
@@ -146,9 +164,25 @@ class LocalModelService extends ChangeNotifier {
     } catch (_) {
       // GPU-first stays the default when the preference cannot be read.
     }
+    try {
+      final raw = await _getDb().getSetting(SettingsKeys.localModelLoraEnabled);
+      if (raw == 'false') loraEnabled = false;
+    } catch (_) {
+      // Enabled stays the default when the preference cannot be read.
+    }
+    try {
+      final raw = await _getDb().getSetting(SettingsKeys.localModelLoraScale);
+      final parsed = double.tryParse(raw ?? '');
+      if (parsed != null && parsed.isFinite) {
+        loraScale = _clampLoraScale(parsed);
+      }
+    } catch (_) {
+      // Default strength applies when the preference cannot be read.
+    }
 
     final support = _platform;
     final installed = <LocalModelTier>{};
+    LocalLoraAdapter? loraAdapter;
     if (support.supported) {
       for (final tier in LocalModelTier.values) {
         try {
@@ -158,6 +192,11 @@ class LocalModelService extends ChangeNotifier {
         } catch (_) {
           // A missing directory or plugin is treated as "not downloaded".
         }
+      }
+      try {
+        loraAdapter = await _store.locateLora();
+      } catch (_) {
+        // An unreadable adapter directory is treated as "not imported".
       }
     }
     if (_disposed || generation != _resetGeneration) return;
@@ -170,8 +209,174 @@ class LocalModelService extends ChangeNotifier {
         installedTiers: installed,
         downloadSource: source,
         accelerator: accelerator,
+        loraAdapter: loraAdapter,
+        loraEnabled: loraEnabled,
+        loraScale: loraScale,
       ),
     );
+  }
+
+  /// Imports (or replaces) the custom GGUF LoRA adapter. A successful import
+  /// enables it and releases the loaded model so the next request reloads
+  /// with the adapter applied.
+  Future<void> importLora(LocalLoraImport source) async {
+    await initialize();
+    if (!_state.supported) {
+      throw LocalModelException(_state.unsupportedReason ?? '当前设备不支持本地模型');
+    }
+    if (_state.downloadingTier != null) {
+      throw LocalModelException('模型下载中，请等待完成或取消后再导入 LoRA 适配器');
+    }
+    if (!source.name.toLowerCase().endsWith('.gguf')) {
+      throw LocalModelException(
+        '请选择 .gguf 格式的 GGUF LoRA 适配器；'
+        'PEFT safetensors 需先用 llama.cpp 的 convert_lora_to_gguf.py 转换',
+      );
+    }
+    await _exclusive(() async {
+      if (_state.downloadingTier != null) {
+        throw LocalModelException('模型下载中，请等待完成或取消后再导入 LoRA 适配器');
+      }
+      LocalLoraAdapter adapter;
+      try {
+        adapter = await _store.saveLora(
+          fileName: source.name,
+          openRead: source.openRead,
+          expectedBytes: source.sizeBytes,
+        );
+      } on LocalModelException {
+        rethrow;
+      } catch (error) {
+        throw LocalModelException(_describeLoraSaveError(error));
+      }
+      await _unloadLocked();
+      try {
+        await _getDb().setSetting(SettingsKeys.localModelLoraEnabled, 'true');
+        await _getDb().setSetting(
+          SettingsKeys.localModelLoraScale,
+          _state.loraScale.toStringAsFixed(2),
+        );
+      } catch (_) {
+        // Persistence is best-effort; the imported adapter stays active.
+      }
+      _update(
+        _state.copyWith(
+          loraAdapter: adapter,
+          loraEnabled: true,
+          loadError: null,
+        ),
+      );
+    });
+  }
+
+  /// Enables or disables the imported LoRA adapter. Reloads the model so the
+  /// change takes effect immediately on the next request.
+  Future<void> setLoraEnabled(bool enabled) async {
+    await initialize();
+    if (_state.loraAdapter == null) {
+      throw LocalModelException('尚未导入 LoRA 适配器');
+    }
+    if (_state.downloadingTier != null) {
+      throw LocalModelException('模型下载中，请等待完成或取消后再调整 LoRA 适配器');
+    }
+    await _exclusive(() async {
+      if (_state.downloadingTier != null) {
+        throw LocalModelException('模型下载中，请等待完成或取消后再调整 LoRA 适配器');
+      }
+      final previous = _state.loraEnabled;
+      if (previous == enabled) return;
+      _update(_state.copyWith(loraEnabled: enabled, loadError: null));
+      try {
+        await _getDb().setSetting(
+          SettingsKeys.localModelLoraEnabled,
+          enabled ? 'true' : 'false',
+        );
+      } catch (error) {
+        if (_state.loraEnabled == enabled) {
+          _update(_state.copyWith(loraEnabled: previous));
+        }
+        throw LocalModelException(_describeLoraSaveError(error));
+      }
+      await _unloadLocked();
+    });
+  }
+
+  /// Sets the LoRA adapter strength (clamped to the catalog range). Reloads
+  /// the model so llama.cpp applies the new scale.
+  Future<void> setLoraScale(double scale) async {
+    await initialize();
+    if (_state.loraAdapter == null) {
+      throw LocalModelException('尚未导入 LoRA 适配器');
+    }
+    if (_state.downloadingTier != null) {
+      throw LocalModelException('模型下载中，请等待完成或取消后再调整 LoRA 适配器');
+    }
+    final next = _clampLoraScale(scale);
+    await _exclusive(() async {
+      if (_state.downloadingTier != null) {
+        throw LocalModelException('模型下载中，请等待完成或取消后再调整 LoRA 适配器');
+      }
+      final previous = _state.loraScale;
+      if (previous == next) return;
+      _update(_state.copyWith(loraScale: next, loadError: null));
+      try {
+        await _getDb().setSetting(
+          SettingsKeys.localModelLoraScale,
+          next.toStringAsFixed(2),
+        );
+      } catch (error) {
+        if (_state.loraScale == next) {
+          _update(_state.copyWith(loraScale: previous));
+        }
+        throw LocalModelException(_describeLoraSaveError(error));
+      }
+      await _unloadLocked();
+    });
+  }
+
+  /// Removes the imported LoRA adapter and resets its preferences.
+  Future<void> removeLora() async {
+    await initialize();
+    if (_state.downloadingTier != null) {
+      throw LocalModelException('模型下载中，请等待完成或取消后再移除 LoRA 适配器');
+    }
+    await _exclusive(() async {
+      if (_state.downloadingTier != null) {
+        throw LocalModelException('模型下载中，请等待完成或取消后再移除 LoRA 适配器');
+      }
+      if (_state.loraAdapter == null) return;
+      await _unloadLocked();
+      await _store.removeLora();
+      try {
+        await _getDb().setSetting(SettingsKeys.localModelLoraEnabled, '');
+        await _getDb().setSetting(SettingsKeys.localModelLoraScale, '');
+      } catch (_) {
+        // The database may already be cleared.
+      }
+      _update(
+        _state.copyWith(
+          loraAdapter: null,
+          loraEnabled: true,
+          loraScale: LocalModelCatalog.loraDefaultScale,
+          loadError: null,
+        ),
+      );
+    });
+  }
+
+  static double _clampLoraScale(double scale) {
+    final clamped = scale
+        .clamp(LocalModelCatalog.loraMinScale, LocalModelCatalog.loraMaxScale)
+        .toDouble();
+    return (clamped * 100).round() / 100;
+  }
+
+  static String _describeLoraSaveError(Object error) {
+    final raw = error.toString().toLowerCase();
+    if (raw.contains('space') || raw.contains('enospc')) {
+      return '手机存储空间不足，无法保存 LoRA 适配器';
+    }
+    return '保存 LoRA 适配器失败，请检查文件是否可读后重试';
   }
 
   /// Switches between GPU-first (with CPU fallback) and CPU-only inference.
@@ -405,9 +610,16 @@ class LocalModelService extends ChangeNotifier {
       }
     }
     try {
+      await _store.removeLora();
+    } catch (_) {
+      // Best-effort cleanup; a leftover adapter is re-detected on restart.
+    }
+    try {
       await _getDb().setSetting(SettingsKeys.localModelTier, '');
       await _getDb().setSetting(SettingsKeys.localModelSource, '');
       await _getDb().setSetting(SettingsKeys.localModelAccelerator, '');
+      await _getDb().setSetting(SettingsKeys.localModelLoraEnabled, '');
+      await _getDb().setSetting(SettingsKeys.localModelLoraScale, '');
     } catch (_) {
       // The database may already be cleared.
     }
@@ -506,11 +718,16 @@ class LocalModelService extends ChangeNotifier {
     _update(_state.copyWith(loadingTier: tier, loadError: null));
     try {
       if (_runtime.isLoaded) await _runtime.unload();
+      final loraPath = tier.supportsCustomLora && _state.isLoraActive
+          ? _state.loraAdapter!.path
+          : null;
       await _runtime.load(
         tier: tier,
         modelPath: paths.modelPath,
         projectorPath: paths.projectorPath,
         accelerator: _state.accelerator,
+        loraPath: loraPath,
+        loraScale: _state.loraScale,
       );
       _update(
         _state.copyWith(

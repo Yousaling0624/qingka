@@ -257,6 +257,8 @@ void main() {
         makeSetting(key: SettingsKeys.remindersEnabled, value: 'true'),
         makeSetting(key: SettingsKeys.aiEngine, value: 'local'),
         makeSetting(key: SettingsKeys.localModelSource, value: 'huggingFace'),
+        makeSetting(key: SettingsKeys.localModelLoraEnabled, value: 'false'),
+        makeSetting(key: SettingsKeys.localModelLoraScale, value: '0.70'),
       ],
     );
     final remote = payload(
@@ -281,6 +283,8 @@ void main() {
     expect(values.keys, isNot(contains(SettingsKeys.remindersEnabled)));
     expect(values.keys, isNot(contains(SettingsKeys.aiEngine)));
     expect(values.keys, isNot(contains(SettingsKeys.localModelSource)));
+    expect(values.keys, isNot(contains(SettingsKeys.localModelLoraEnabled)));
+    expect(values.keys, isNot(contains(SettingsKeys.localModelLoraScale)));
     expect(values[SettingsKeys.preferencesAvoid], isNotNull);
     expect(values[SettingsKeys.aiModel], isNotNull);
   });
@@ -306,6 +310,14 @@ void main() {
       expect(SyncSettingsPolicy.isSyncable(SettingsKeys.aiEngine), isFalse);
       expect(
         SyncSettingsPolicy.isSyncable(SettingsKeys.localModelSource),
+        isFalse,
+      );
+      expect(
+        SyncSettingsPolicy.isSyncable(SettingsKeys.localModelLoraEnabled),
+        isFalse,
+      );
+      expect(
+        SyncSettingsPolicy.isSyncable(SettingsKeys.localModelLoraScale),
         isFalse,
       );
     },

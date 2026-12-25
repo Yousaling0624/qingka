@@ -17,6 +17,8 @@ class FakeLocalRuntime implements LocalModelRuntime {
   final List<String> loadedPaths = [];
   final List<String> projectorPaths = [];
   final List<LocalModelAccelerator> accelerators = [];
+  final List<String?> loraPaths = [];
+  final List<double> loraScales = [];
   final List<List<LocalPromptMessage>> prompts = [];
   final List<int> maxTokensUsed = [];
   final List<bool> jsonModes = [];
@@ -53,6 +55,8 @@ class FakeLocalRuntime implements LocalModelRuntime {
     required String modelPath,
     String? projectorPath,
     LocalModelAccelerator accelerator = LocalModelAccelerator.auto,
+    String? loraPath,
+    double loraScale = LocalModelCatalog.loraDefaultScale,
   }) async {
     loadCount++;
     accelerators.add(accelerator);
@@ -63,6 +67,8 @@ class FakeLocalRuntime implements LocalModelRuntime {
     loadedTiers.add(tier);
     loadedPaths.add(modelPath);
     projectorPaths.add(projectorPath ?? '');
+    loraPaths.add(loraPath);
+    loraScales.add(loraScale);
   }
 
   @override
@@ -131,6 +137,13 @@ class FakeLocalStore implements LocalModelStore {
   Object? downloadFailure;
   bool cancelOnProgress = false;
 
+  LocalLoraAdapter? lora;
+  int locateLoraCalls = 0;
+  int removeLoraCalls = 0;
+  final List<String> savedLoraNames = [];
+  final List<int?> savedLoraSizes = [];
+  Object? saveLoraFailure;
+
   @override
   Future<LocalModelPaths?> locate(LocalModelSpec spec) async {
     locateCalls.add(spec.tier);
@@ -174,6 +187,37 @@ class FakeLocalStore implements LocalModelStore {
   Future<void> remove(LocalModelSpec spec) async {
     removed.add(spec.tier);
     installed.remove(spec.tier);
+  }
+
+  @override
+  Future<LocalLoraAdapter?> locateLora() async {
+    locateLoraCalls++;
+    return lora;
+  }
+
+  @override
+  Future<LocalLoraAdapter> saveLora({
+    required String fileName,
+    required Stream<List<int>> Function() openRead,
+    int? expectedBytes,
+  }) async {
+    savedLoraNames.add(fileName);
+    savedLoraSizes.add(expectedBytes);
+    final failure = saveLoraFailure;
+    if (failure != null) throw failure;
+    final adapter = LocalLoraAdapter(
+      fileName: fileName,
+      path: '/models/lora/lora_adapter.gguf',
+      sizeBytes: expectedBytes ?? 1024,
+    );
+    lora = adapter;
+    return adapter;
+  }
+
+  @override
+  Future<void> removeLora() async {
+    removeLoraCalls++;
+    lora = null;
   }
 }
 

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:llamadart/llamadart.dart';
@@ -39,11 +40,29 @@ abstract class LocalModelStore {
   });
 
   Future<void> remove(LocalModelSpec spec);
+
+  /// Locates the imported custom GGUF LoRA adapter, if any.
+  Future<LocalLoraAdapter?> locateLora();
+
+  /// Copies a picked GGUF LoRA adapter into app-private storage, replacing any
+  /// previous adapter only after the new file passed validation.
+  Future<LocalLoraAdapter> saveLora({
+    required String fileName,
+    required Stream<List<int>> Function() openRead,
+    int? expectedBytes,
+  });
+
+  /// Deletes the imported LoRA adapter and its metadata from app storage.
+  Future<void> removeLora();
 }
 
 class LlamadartModelStore implements LocalModelStore {
   LlamadartModelStore({Future<Directory> Function()? directoryProvider})
     : _directoryProvider = directoryProvider ?? getApplicationSupportDirectory;
+
+  static const _loraDirName = 'lora';
+  static const _loraFileName = 'lora_adapter.gguf';
+  static const _loraMetaName = 'lora_adapter.json';
 
   final Future<Directory> Function() _directoryProvider;
   Future<DefaultModelDownloadManager>? _managerFuture;
@@ -199,6 +218,165 @@ class LlamadartModelStore implements LocalModelStore {
     }
     if (lastError != null) {
       throw LocalModelException('删除本地模型失败，请稍后重试');
+    }
+  }
+
+  Future<Directory> _loraDirectory() async {
+    final support = await _directoryProvider();
+    final directory = Directory(
+      '${support.path}${Platform.pathSeparator}local_models'
+      '${Platform.pathSeparator}$_loraDirName',
+    );
+    await directory.create(recursive: true);
+    return directory;
+  }
+
+  @override
+  Future<LocalLoraAdapter?> locateLora() async {
+    try {
+      final directory = await _loraDirectory();
+      final path = _loraPath(directory, _loraFileName);
+      final file = File(path);
+      if (!await file.exists()) return null;
+      final size = await file.length();
+      var fileName = _loraFileName;
+      try {
+        final meta = File(_loraPath(directory, _loraMetaName));
+        if (await meta.exists()) {
+          final decoded = jsonDecode(await meta.readAsString());
+          if (decoded is Map && decoded['fileName'] is String) {
+            final name = (decoded['fileName'] as String).trim();
+            if (name.isNotEmpty) fileName = name;
+          }
+        }
+      } catch (_) {
+        // Metadata only supplies the display name; fall back to the fixed one.
+      }
+      return LocalLoraAdapter(fileName: fileName, path: path, sizeBytes: size);
+    } catch (_) {
+      // A missing directory or unreadable metadata is treated as "no adapter".
+      return null;
+    }
+  }
+
+  @override
+  Future<LocalLoraAdapter> saveLora({
+    required String fileName,
+    required Stream<List<int>> Function() openRead,
+    int? expectedBytes,
+  }) async {
+    const maxBytes = LocalModelCatalog.loraMaxBytes;
+    if (expectedBytes != null && expectedBytes > maxBytes) {
+      throw LocalModelException(_loraTooLargeMessage);
+    }
+    if (expectedBytes == 0) {
+      throw LocalModelException(_loraEmptyMessage);
+    }
+
+    File? temp;
+    IOSink? sink;
+    try {
+      final directory = await _loraDirectory();
+      final target = File(_loraPath(directory, _loraFileName));
+      temp = File(_loraPath(directory, '$_loraFileName.tmp'));
+      final meta = File(_loraPath(directory, _loraMetaName));
+      if (await temp.exists()) await temp.delete();
+      sink = temp.openWrite();
+      var total = 0;
+      final magic = <int>[];
+      await for (final chunk in openRead()) {
+        if (chunk.isEmpty) continue;
+        if (magic.length < 4) {
+          for (final byte in chunk) {
+            if (magic.length >= 4) break;
+            magic.add(byte);
+          }
+        }
+        total += chunk.length;
+        if (total > maxBytes) {
+          throw LocalModelException(_loraTooLargeMessage);
+        }
+        sink.add(chunk);
+      }
+      await sink.flush();
+      await sink.close();
+      sink = null;
+
+      if (total == 0) {
+        throw LocalModelException(_loraEmptyMessage);
+      }
+      if (magic.length < 4 ||
+          magic[0] != 0x47 ||
+          magic[1] != 0x55 ||
+          magic[2] != 0x47 ||
+          magic[3] != 0x46) {
+        throw LocalModelException(_loraInvalidMessage);
+      }
+      if (await target.exists()) await target.delete();
+      await temp.rename(target.path);
+      temp = null;
+      try {
+        await meta.writeAsString(
+          jsonEncode({'fileName': fileName, 'sizeBytes': total}),
+        );
+      } catch (_) {
+        // Keep the adapter even if the display name cannot be cached.
+      }
+      return LocalLoraAdapter(
+        fileName: fileName,
+        path: target.path,
+        sizeBytes: total,
+      );
+    } on LocalModelException {
+      await _cleanupTemp(sink, temp);
+      rethrow;
+    } catch (error) {
+      await _cleanupTemp(sink, temp);
+      final raw = error.toString().toLowerCase();
+      if (raw.contains('no space') ||
+          raw.contains('space left') ||
+          raw.contains('enospc') ||
+          raw.contains('space')) {
+        throw LocalModelException('手机存储空间不足，无法保存 LoRA 适配器');
+      }
+      throw LocalModelException('保存 LoRA 适配器失败，请检查文件是否可读后重试');
+    }
+  }
+
+  @override
+  Future<void> removeLora() async {
+    try {
+      final directory = await _loraDirectory();
+      for (final name in [_loraFileName, '$_loraFileName.tmp', _loraMetaName]) {
+        final file = File(_loraPath(directory, name));
+        if (await file.exists()) await file.delete();
+      }
+    } catch (_) {
+      throw LocalModelException('删除 LoRA 适配器失败，请稍后重试');
+    }
+  }
+
+  static const _loraTooLargeMessage = 'LoRA 适配器过大（最大 1 GB），请换用更小的适配器';
+  static const _loraEmptyMessage = 'LoRA 适配器文件为空';
+  static const _loraInvalidMessage =
+      '文件不是有效的 GGUF 文件，请选择 llama.cpp 格式的 GGUF LoRA 适配器';
+
+  static String _loraPath(Directory directory, String name) =>
+      '${directory.path}${Platform.pathSeparator}$name';
+
+  static Future<void> _cleanupTemp(IOSink? sink, File? temp) async {
+    if (sink != null) {
+      try {
+        await sink.close();
+      } catch (_) {
+        // Ignore a broken sink; the temporary file is removed below.
+      }
+    }
+    if (temp == null) return;
+    try {
+      if (await temp.exists()) await temp.delete();
+    } catch (_) {
+      // Best-effort cleanup of the temporary adapter file.
     }
   }
 
