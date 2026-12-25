@@ -341,6 +341,41 @@ colab download -s qingka-vision /content/qingka_vision_run/artifacts.zip build/v
 - 仍错的 14/32 张里，一部分是银标与常用名的口径差异（`炒毛豆` vs `毛豆（熟）`、`清炒花菜` vs `炒花菜`、`韭菜炒鸡蛋` vs `韭菜炒蛋`），也有真实误判（`豉油鸡` vs `可乐鸡翅`、`啤酒鸭` vs `红烧鸡爪`、`土豆焖排骨` vs `大盘鸡`、`香菇蒸鸡饭` vs `黄焖鸡米饭`）；2 张多菜图（薯条+番茄酱、一图三菜）微调只认出主菜——配菜/多菜是下一步补数据的重点。`confidence` 均值 0.952，但菜名集合准确率 56%，**不能**把模型自报置信度当准确率用。
 - 产出：`artifacts.zip`（85.3 MiB）内含 `lora_adapter/`（`adapter_model.safetensors` 88.2 MiB，target 为视觉+语言层的 attention/MLP/linear 投影）、`eval_report.json`、`eval_predictions.jsonl`、`eval_predictions_base.jsonl`、`run_status.json`。仓库不提交二进制，只保存在 Kaggle kernel 输出与本机 `build/`（不入库）。
 
+### 视觉 LoRA 量化导出（Q4_K_M 主模型 + F16 mmproj，2026-12-26，Kaggle Notebook）
+
+视觉 LoRA 同时改了语言层（186 个模块）和视觉塔（96 个模块），不能走下方「在 App 中加载自定义 GGUF LoRA」（只支持纯文本、只叠加到 2B 主力档的 `UD-Q4_K_XL`），基座现有的 `mmproj-F16.gguf` 也不含 LoRA 改动。因此把 LoRA 合并回基座 HF 权重后重新导出整档 GGUF（与「中餐定制 2B」当年同一思路），单条 Kaggle Notebook 流程约 16 分钟（CPU 编译 llama.cpp 365 秒、合并/转换/量化约 3 分钟、冒烟约 6 分钟）：
+
+1. **直接 safetensors 合并（CPU，不加载模型 / PEFT）**：`snapshot_download` 拉 `unsloth/Qwen3.5-2B`（固定 revision `fffbc0d8711cf87df6d1f97938c5e50ef94aadc7`，与文本 LoRA 同一基座，单 shard 4,548,221,488 B），对 `adapter_model.safetensors`（SHA-256 `bc5fc80e6413b1d756b931657d48460da92221e80930e8d4cc569c67a8ded2cf`，92,524,784 B）里 282 对 `lora_A`/`lora_B`（186 语言 + 96 视觉，r=16、alpha=16、scale=1；基座 tensor 名 = 去掉 `base_model.model.` 前缀 + `.weight`）逐模块算 `W' = W + (B @ A) * alpha / r`，fp32 计算后转回原 dtype，存成单个 `model.safetensors`（4,548,221,488 B，632 个 tensor 与基座一致）。合并前后相对 L2 变化：`model.language_model.layers.0.linear_attn.in_proj_a` 0.824%、`model.visual.blocks.0.attn.qkv` 1.319%。282 个模块合并 13 秒。
+2. **llama.cpp 转换与量化**（固定 commit `0376b39f91ade6d482b3a863771cb18114c6fa9e`；`convert_hf_to_gguf.py` 已原生注册 `Qwen3_5ForConditionalGeneration` 的 qwen35 文本与 qwen3vl mmproj，无需打补丁）：
+   ```bash
+   python llama.cpp/convert_hf_to_gguf.py merged_16bit --outtype bf16 --outfile model-bf16.gguf         # 3,897,385,728 B（含 blk.24 nextn MTP 层）
+   python llama.cpp/convert_hf_to_gguf.py merged_16bit --mmproj --outtype f16 --outfile mmproj-f16.gguf # 668,226,592 B
+   llama.cpp/build/bin/llama-quantize model-bf16.gguf out/QingKa-Food-Vision-2B-Q4_K_M.gguf Q4_K_M       # 1,322,981,760 B（85 秒）
+   ```
+   未用 imatrix / Unsloth Dynamic（不是 `UD-Q4_K_XL`）：普通 `Q4_K_M`（16.0 BPW → 5.4 BPW）；mmproj 与 App 主力档一致用 `F16`。
+3. **产物**（Kaggle 私有 kernel `yousaling0624/qingka-vision-quant` v4 的输出 `out/`，仓库不提交二进制；`kaggle kernels output yousaling0624/qingka-vision-quant` 可取回，约 1.9 GB）：
+
+| 文件 | 字节数 | SHA-256 |
+|---|---:|---|
+| `QingKa-Food-Vision-2B-Q4_K_M.gguf` | 1,322,981,760 | `99f480ef36a36eeecc6a3ead514debb7c89d46caf35b1c714d5eaf4a3e936a91` |
+| `QingKa-Food-Vision-2B-mmproj-F16.gguf` | 668,226,592 | `005b1ab556993e8dfaf4cf9e620176c026ca07562d4e73bd4c7c03c8e31182e9` |
+
+   两次独立 kernel 运行（v2 与 v4）的字节数与 SHA-256 完全一致。**尚未发布到 Hugging Face，也未写入 `LocalModelCatalog`**：App 主力档仍是基座 `UD-Q4_K_XL` + `mmproj-F16`，接入视觉档需要另行托管文件并登记 revision / 大小 / SHA-256。本次量化导出的构建脚本放在本地 scratch `build/kaggle_vision/`（不入库），量化 kernel 通过 `kernel_sources` 挂载训练 kernel 输出里的 adapter。
+4. **冒烟验证（CPU，`llama-mtmd-cli`，`-c 4096 -n 896 --temp 0 --seed 3407`）**：加载上面两个 GGUF 跑 6 张验证集图片，每张 49–68 秒、6/6 正常退出；与同一 6 张图的微调 FP32（HF 评测脚本）对比：
+
+| 指标（6 张） | Q4_K_M + llama.cpp CPU | 微调 FP32（参考） |
+|---|---:|---:|
+| 严格 JSON / JSON / schema | 100% / 100% / 100% | 100% / 100% / 100% |
+| 菜品数一致 | 66.7% | 66.7% |
+| 菜名集合完全一致 | 50.0% | 66.7% |
+| 逐菜名匹配率 | 58.3% | 80.6% |
+| 热量 MAPE（仅匹配到菜名的菜品） | 14.7% | 5.9% |
+| 热量误差 ≤20% | 75.0% | 83.3% |
+| 克数 MAE | 82.5 g | 43.3 g |
+
+   逐张：番茄炒蛋（330 vs 微调 312 kcal）、回锅肉（858 vs 910）、剁椒鱼头（320 g / 432 kcal vs 420 g / 520 kcal）、薯条（518 vs 540）菜名与数值都贴近微调结果；小笼包被识别成「馄饨」（基座同样答「馄饨」，微调 FP32 答「小笼包」）、蒜蓉粉丝蒸虾被识别成「蒜蓉油焖大虾」（基座「蒜蓉蒸虾」，微调「蒜蓉粉丝蒸虾」）。6 张里 4 张菜名与微调一致，说明语言与视觉 LoRA 都带进了 GGUF；其余差异可能来自 Q4_K_M 量化误差和 llama.cpp 的图像预处理（评测脚本把宽度缩到 ≤512，`llama-mtmd-cli` 用自身分辨率策略），样本只有 6 张，不能当作全量指标。
+5. **踩坑：`llama-mtmd-cli` 不会传 `enable_thinking=false`**：该 commit 的单轮路径调用 `common_chat_format_single` 时不带 `chat_template_kwargs`，Qwen3.5 模板始终拿到 `enable_thinking=true`，模型先输出一长段思考再给 JSON（严格 JSON 0/6，第 6 张 896 token 耗尽被截断）；`-rea off` / `--chat-template-kwargs` 对它也不生效。冒烟时改用模型自带 `chat_template.jinja` 的副本（把 `enable_thinking is defined and enable_thinking is true` 条件强制为 `false`）通过 `--jinja --chat-template <文件内容>` 传入，输出即回到与微调一致的纯 JSON；GGUF 内嵌的仍是原版模板。App 本地运行时本来就用 `enableThinking: false`，不需要改 App。
+
 ### 照片从哪来
 
 - **自己拍/有明确授权的照片**最稳：同一道菜 30–100 张，覆盖不同餐馆做法、角度、光照、外卖盒/堂食盘；至少 20–50 道常见菜起步（盖饭/便当/面食套餐按 App 提示词合并成一条）。
