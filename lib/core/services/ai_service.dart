@@ -180,8 +180,26 @@ class AiService {
   String _localNotReadyMessage() =>
       '本地模型尚未就绪，请到「我的 → AI 功能 → 本地模型」下载模型，或切换到云端 API';
 
-  String _combineFallbackError(AiException cloud, AiException local) =>
-      '云端请求失败（${cloud.message}），本地模型回退也失败：${local.message}';
+  String _combineFallbackError(AiException cloud, AiException local) {
+    final fallbackTier = _localModel?.selectedTier;
+    final buffer = StringBuffer('云端请求失败（${cloud.message}）');
+    if (_isLocalVisionUnsupported(local) &&
+        fallbackTier != null &&
+        !fallbackTier.supportsVision) {
+      buffer.write(
+        '；当前本地回退档位「${fallbackTier.label}」不支持拍照，'
+        '可在「本地模型」切换到「2B 主力档」后回退',
+      );
+    } else {
+      buffer.write('，本地模型回退也失败：${local.message}');
+    }
+    return buffer.toString();
+  }
+
+  static bool _isLocalVisionUnsupported(AiException local) {
+    return local.message == liteVisionUnsupportedMessage ||
+        local.message == textOnlyVisionUnsupportedMessage;
+  }
 
   /// Runs a recognition request using the configured engine.
   ///
@@ -333,7 +351,7 @@ class AiService {
   Future<String> chatCompletion({
     required AiConfig config,
     required List<Map<String, dynamic>> messages,
-    double temperature = 0.2,
+    double? temperature = 0.2,
     int maxTokens = 700,
     bool jsonMode = false,
     bool visionRequest = false,
@@ -408,9 +426,10 @@ class AiService {
       final dataUrl = await _imageDataUrl(file);
       final content = await chatCompletion(
         config: config,
-        maxTokens: 700,
+        maxTokens: 1200,
         jsonMode: true,
         visionRequest: true,
+        timeout: const Duration(seconds: 90),
         messages: <Map<String, dynamic>>[
           {'role': 'system', 'content': _systemPrompt},
           {
@@ -491,10 +510,11 @@ class AiService {
       final dataUrl = await _imageDataUrl(file);
       final content = await chatCompletion(
         config: config,
-        maxTokens: 420,
+        maxTokens: 600,
         jsonMode: true,
         temperature: 0.05,
         visionRequest: true,
+        timeout: const Duration(seconds: 90),
         messages: <Map<String, dynamic>>[
           {'role': 'system', 'content': _labelPrompt},
           {
@@ -1083,17 +1103,25 @@ class AiService {
     required AiConfig config,
     required String baseUrl,
     required List<Map<String, dynamic>> messages,
-    required double temperature,
+    required double? temperature,
     required int maxTokens,
     required bool jsonMode,
     required bool visionRequest,
     required Duration timeout,
   }) async {
-    Future<Response<dynamic>> send(bool withJsonMode) {
+    var effectiveMaxTokens = maxTokens;
+    var effectiveTemperature = temperature;
+    var withJsonMode = jsonMode;
+    var useCompletionTokens = false;
+
+    Future<Response<dynamic>> send() {
       final body = <String, dynamic>{
         'model': config.model.trim(),
-        'temperature': temperature,
-        'max_tokens': maxTokens,
+        'temperature': ?effectiveTemperature,
+        if (useCompletionTokens)
+          'max_completion_tokens': effectiveMaxTokens
+        else
+          'max_tokens': effectiveMaxTokens,
         'messages': messages,
         if (withJsonMode) 'response_format': {'type': 'json_object'},
       };
@@ -1113,36 +1141,100 @@ class AiService {
           .timeout(timeout);
     }
 
-    Response<dynamic> response;
-    try {
-      response = await send(jsonMode);
-    } on DioException catch (e) {
-      if (visionRequest && _isVisionUnsupported(e)) {
-        throw AiException('当前模型不支持图片输入，请切换到支持视觉的模型');
-      }
-      if (jsonMode && e.response?.statusCode == 400) {
-        try {
-          response = await send(false);
-        } on DioException catch (retryError) {
-          if (visionRequest && _isVisionUnsupported(retryError)) {
-            throw AiException('当前模型不支持图片输入，请切换到支持视觉的模型');
-          }
-          throw AiException(_describeError(retryError));
-        } on TimeoutException {
-          throw AiException('请求超时，请检查网络或代理');
-        }
-      } else {
-        throw AiException(_describeError(e));
-      }
-    } on TimeoutException {
-      throw AiException('请求超时，请检查网络或代理');
-    }
+    // Retry independently for each rejected parameter (OpenAI reasoning models
+    // reject `temperature` and `max_tokens`, many third-party gateways reject
+    // `response_format`), plus one larger budget when reasoning tokens consume
+    // the cap and leave `content` empty or truncated.
+    var retriedJsonMode = false;
+    var retriedTemperature = false;
+    var retriedTokenParam = false;
+    var retriedBudget = false;
 
-    final status = response.statusCode;
-    if (status != null && (status < 200 || status >= 300)) {
-      throw AiException('请求失败（$status）');
+    while (true) {
+      final Response<dynamic> candidate;
+      try {
+        candidate = await send();
+      } on DioException catch (e) {
+        final text = '${e.response?.data ?? ''} ${e.message ?? ''}'
+            .toLowerCase();
+        final isParamError =
+            text.contains('response_format') || text.contains('json_object');
+        if (visionRequest && _isVisionUnsupported(e) && !isParamError) {
+          throw AiException('当前模型不支持图片输入，请切换到支持视觉的模型');
+        }
+        final status = e.response?.statusCode;
+        if (status == 400 || status == 422) {
+          if (withJsonMode &&
+              !retriedJsonMode &&
+              (text.contains('response_format') ||
+                  text.contains('json_object'))) {
+            withJsonMode = false;
+            retriedJsonMode = true;
+            continue;
+          }
+          if (effectiveTemperature != null &&
+              !retriedTemperature &&
+              text.contains('temperature')) {
+            // Reasoning models (o-series, gpt-5, deepseek-reasoner) only accept
+            // their default temperature; omit it rather than sending a value.
+            effectiveTemperature = null;
+            retriedTemperature = true;
+            continue;
+          }
+          if (!useCompletionTokens &&
+              !retriedTokenParam &&
+              text.contains('max_completion_tokens')) {
+            useCompletionTokens = true;
+            retriedTokenParam = true;
+            continue;
+          }
+        }
+        throw AiException(_describeError(e));
+      } on TimeoutException {
+        throw AiException('请求超时，请检查网络或代理');
+      }
+
+      final status = candidate.statusCode;
+      if (status != null && (status < 200 || status >= 300)) {
+        throw AiException('请求失败（$status）');
+      }
+      if (!retriedBudget &&
+          effectiveMaxTokens < 4096 &&
+          _isTruncatedOrEmptyCompletion(candidate.data)) {
+        retriedBudget = true;
+        effectiveMaxTokens = effectiveMaxTokens * 2 > 4096
+            ? 4096
+            : effectiveMaxTokens * 2;
+        continue;
+      }
+      return _extractContent(candidate.data, jsonMode: jsonMode);
     }
-    return _extractContent(response.data);
+  }
+
+  bool _isTruncatedOrEmptyCompletion(dynamic data) {
+    if (data is! Map) return false;
+    final choices = data['choices'];
+    if (choices is! List || choices.isEmpty) return false;
+    final first = choices.first;
+    if (first is! Map) return false;
+    final message = first['message'];
+    // When reasoning_content already carries a complete JSON answer, use it
+    // directly instead of spending a second request.
+    if (message is Map &&
+        message['content'] is String &&
+        decodeJsonObject(message['content'] as String) == null &&
+        message['reasoning_content'] is String &&
+        decodeJsonObject(message['reasoning_content'] as String) != null) {
+      return false;
+    }
+    if (first['finish_reason']?.toString() == 'length') return true;
+    if (message is Map) {
+      final content = message['content'];
+      if (content == null || (content is String && content.trim().isEmpty)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   bool _isVisionUnsupported(DioException e) {
@@ -1215,8 +1307,15 @@ class AiService {
     }
   }
 
-  String _extractContent(dynamic data) {
+  String _extractContent(dynamic data, {bool jsonMode = false}) {
     if (data is! Map) throw AiException('返回格式不是 JSON 对象');
+    if (data['error'] != null) {
+      final error = data['error'];
+      final detail = error is Map
+          ? (error['message'] ?? error['code'] ?? error).toString()
+          : error.toString();
+      throw AiException('模型返回错误：$detail');
+    }
     final choices = data['choices'];
     if (choices is! List || choices.isEmpty) {
       throw AiException('模型没有返回结果');
@@ -1225,15 +1324,34 @@ class AiService {
     if (first is! Map) throw AiException('模型返回格式不正确');
     final message = first['message'];
     final content = message is Map ? message['content'] : null;
-    if (content is String) return content;
-    if (content is List) {
+    var text = '';
+    if (content is String) {
+      text = content;
+    } else if (content is List) {
       final parts = <String>[];
       for (final part in content) {
         if (part is Map && part['text'] is String) {
           parts.add(part['text'] as String);
+        } else if (part is String) {
+          parts.add(part);
         }
       }
-      if (parts.isNotEmpty) return parts.join('\n');
+      if (parts.isNotEmpty) text = parts.join('\n');
+    }
+
+    if (jsonMode && decodeJsonObject(text) == null) {
+      // Reasoning models put thinking into `reasoning_content` when `content`
+      // is empty or an answer ends mid-stream; salvage a JSON block from it
+      // before giving up so callers don't lose a valid answer.
+      final reasoning = message is Map ? message['reasoning_content'] : null;
+      if (reasoning is String && decodeJsonObject(reasoning) != null) {
+        return reasoning;
+      }
+    }
+    if (text.trim().isNotEmpty) return text;
+    final finishReason = first['finish_reason']?.toString();
+    if (finishReason == 'length') {
+      throw AiException('模型输出达到长度上限被截断，未返回完整内容');
     }
     throw AiException('模型返回内容为空');
   }
@@ -1241,7 +1359,9 @@ class AiService {
   AiFoodResult _parseContent(String content) {
     final json = decodeJsonObject(content);
     if (json == null) {
-      throw AiException('模型没有返回可解析的 JSON');
+      throw AiException(
+        content.trim().isEmpty ? '模型没有返回内容，请检查模型是否支持图片识别' : '模型没有返回可解析的 JSON',
+      );
     }
     final rawDishes = json['dishes'];
     if (rawDishes is! List || rawDishes.isEmpty) {
@@ -1343,20 +1463,168 @@ class AiService {
   }
 
   static Map<String, dynamic>? decodeJsonObject(String content) {
-    var text = content.trim();
+    var text = _stripThinkingBlocks(content).trim();
+    if (text.isEmpty) return null;
     if (text.startsWith('```')) {
       text = text.replaceFirst(RegExp(r'^```[a-zA-Z]*\s*'), '');
       text = text.replaceFirst(RegExp(r'\s*```$'), '');
     }
-    final start = text.indexOf('{');
-    final end = text.lastIndexOf('}');
-    if (start < 0 || end <= start) return null;
+
+    // Collect `{` positions with their brace depth so outermost candidates are
+    // tried before nested `{` objects (e.g. a single item inside `dishes`).
+    final positions = <(int, int)>[]; // (index, depth)
+    var depth = 0;
+    var inString = false;
+    var escaped = false;
+    for (var i = 0; i < text.length; i++) {
+      final ch = text[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch == r'\') {
+          escaped = true;
+        } else if (ch == '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch == '"') {
+        inString = true;
+      } else if (ch == '{') {
+        positions.add((i, depth));
+        depth++;
+      } else if (ch == '}' && depth > 0) {
+        depth--;
+      }
+    }
+
+    for (var targetDepth = 0; positions.isNotEmpty; targetDepth++) {
+      var foundAnyAtDepth = false;
+      for (final (index, positionDepth) in positions) {
+        if (positionDepth != targetDepth) continue;
+        foundAnyAtDepth = true;
+        final candidate = _balancedObjectSubstring(text, index);
+        if (candidate != null) {
+          final decoded =
+              _tryDecodeObject(candidate) ??
+              _tryDecodeObject(_repairCommonJson(candidate));
+          if (decoded != null) return decoded;
+        }
+        // Also try closing a truncated JSON object at this position before
+        // descending into nested objects.
+        final repaired = _closeTruncatedJson(text.substring(index));
+        if (repaired != null) {
+          final decoded =
+              _tryDecodeObject(repaired) ??
+              _tryDecodeObject(_repairCommonJson(repaired));
+          if (decoded != null) return decoded;
+        }
+      }
+      if (!foundAnyAtDepth) break;
+    }
+    return null;
+  }
+
+  static String _stripThinkingBlocks(String content) {
+    var text = content.replaceAll(
+      RegExp(r'<think>[\s\S]*?</think>', caseSensitive: false),
+      '',
+    );
+    final lastClose = text.toLowerCase().lastIndexOf('</think>');
+    if (lastClose >= 0) {
+      text = text.substring(lastClose + '</think>'.length);
+    }
+    final openThink = text.toLowerCase().indexOf('<think>');
+    if (openThink >= 0) {
+      text = text.substring(0, openThink);
+    }
+    return text;
+  }
+
+  static Map<String, dynamic>? _tryDecodeObject(String source) {
     try {
-      final json = jsonDecode(text.substring(start, end + 1));
-      return json is Map<String, dynamic> ? json : null;
+      final decoded = jsonDecode(source);
+      if (decoded is Map<String, dynamic>) return decoded;
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
     } on FormatException {
       return null;
     }
+    return null;
+  }
+
+  /// Returns `source[start..end]` for the balanced `{...}` starting at [start]
+  /// (ignoring braces inside strings), or null if unbalanced.
+  static String? _balancedObjectSubstring(String source, int start) {
+    var depth = 0;
+    var inString = false;
+    var escaped = false;
+    for (var i = start; i < source.length; i++) {
+      final ch = source[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch == r'\') {
+          escaped = true;
+        } else if (ch == '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch == '"') {
+        inString = true;
+      } else if (ch == '{') {
+        depth++;
+      } else if (ch == '}') {
+        depth--;
+        if (depth == 0) return source.substring(start, i + 1);
+      }
+    }
+    return null;
+  }
+
+  static String _repairCommonJson(String source) {
+    var text = source.replaceAll(RegExp(r'//[^\n\r]*|/\*[\s\S]*?\*/'), '');
+    // Strip trailing commas before } or ].
+    text = text.replaceAllMapped(RegExp(r',\s*([}\]])'), (m) => m[1]!);
+    return text;
+  }
+
+  static String? _closeTruncatedJson(String source) {
+    final closers = <String>[];
+    var inString = false;
+    var escaped = false;
+    for (var i = 0; i < source.length; i++) {
+      final ch = source[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch == r'\') {
+          escaped = true;
+        } else if (ch == '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch == '"') {
+        inString = true;
+      } else if (ch == '{') {
+        closers.add('}');
+      } else if (ch == '[') {
+        closers.add(']');
+      } else if (ch == '}' || ch == ']') {
+        final match = ch == '}' ? '}' : ']';
+        final index = closers.lastIndexOf(match);
+        if (index < 0) return null;
+        closers.removeAt(index);
+      }
+    }
+    if (closers.isEmpty && !inString) return null;
+    var text = inString ? '$source"' : source;
+    // Strip a dangling key ("...") or trailing comma before closing.
+    text = text.replaceAll(RegExp(r',\s*"[^"\\]*"\s*$'), '');
+    text = text.replaceAll(RegExp(r'\s*,\s*$'), '');
+    text = text.replaceAll(RegExp(r':\s*$'), ':null');
+    return '$text${closers.reversed.join()}';
   }
 
   static num _num(dynamic value, num fallback) {
