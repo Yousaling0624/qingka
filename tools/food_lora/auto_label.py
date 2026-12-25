@@ -154,6 +154,9 @@ class LabelApiError(RuntimeError):
     """Raised when a teacher API call or its JSON payload fails."""
 
 
+DEFAULT_USER_AGENT = "qingka-food-labeler/1.0"
+
+
 @dataclass(frozen=True)
 class TeacherConfig:
     base_url: str
@@ -164,6 +167,8 @@ class TeacherConfig:
     response_format: str = "json_object"
     extra_body: dict[str, Any] | None = None
     retries: int = 2
+    user_agent: str = DEFAULT_USER_AGENT
+    extra_headers: dict[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -548,7 +553,14 @@ def _chat_completion(
     url = cfg.base_url.rstrip("/") + "/chat/completions"
     payload = build_payload(cfg, messages, temperature)
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": cfg.user_agent or DEFAULT_USER_AGENT,
+    }
+    for key, value in (cfg.extra_headers or {}).items():
+        if str(key).strip() and str(value):
+            headers[str(key).strip()] = str(value)
     if cfg.api_key:
         headers["Authorization"] = f"Bearer {cfg.api_key}"
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
@@ -1381,6 +1393,9 @@ def auto_label(
     extra_body: dict[str, Any] | None = None,
     min_confidence: float = 0.6,
     bbox_format: str = "auto",
+    user_agent: str = DEFAULT_USER_AGENT,
+    session_id: str = "",
+    extra_headers: dict[str, str] | None = None,
     quiet: bool = False,
 ) -> dict[str, Any]:
     """Run the full auto-labeling pipeline and return the report dict."""
@@ -1405,6 +1420,8 @@ def auto_label(
         raise ValueError("--bbox-format 只能是 auto / xywh / xyxy")
     if extra_body is not None and not isinstance(extra_body, dict):
         raise ValueError("--extra-body 应为 JSON 对象")
+    if extra_headers is not None and not isinstance(extra_headers, dict):
+        raise ValueError("extra_headers 应为字典")
     normalized_base = normalize_base_url(base_url)
     if not normalized_base.startswith(("http://", "https://")):
         raise ValueError(f"Base URL 无效（需要 http:// 或 https://）: {base_url!r}")
@@ -1436,6 +1453,12 @@ def auto_label(
     raw_dir = out_dir / "raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
 
+    headers = {str(k): str(v) for k, v in (extra_headers or {}).items()}
+    # Only attach x-opencode-session when explicitly requested; OpenCode Go's
+    # gateway rejects chat requests that omit it.
+    if session_id.strip():
+        headers["x-opencode-session"] = session_id.strip()
+
     cfg = TeacherConfig(
         base_url=normalized_base,
         model=str(model).strip(),
@@ -1445,6 +1468,8 @@ def auto_label(
         response_format=response_format,
         extra_body=extra_body,
         retries=max(0, retries),
+        user_agent=user_agent or DEFAULT_USER_AGENT,
+        extra_headers=headers,
     )
     system_prompt = prompts["systemPrompt"]
 
@@ -1566,6 +1591,11 @@ def auto_label(
             "nutrition_backfill": nutrition_backfill,
             "name_hints": name_hints,
             "min_confidence": min_confidence,
+            "user_agent": user_agent,
+            "extra_body": extra_body,
+            "has_session_header": any(
+                k.lower() == "x-opencode-session" for k in (cfg.extra_headers or {})
+            ),
         },
         "files": {
             "labels": labels_path.name,
@@ -1670,6 +1700,21 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default="auto",
         help="教师 bbox 坐标格式（auto 会识别 0-1000 的 xyxy）",
     )
+    parser.add_argument(
+        "--user-agent",
+        default=DEFAULT_USER_AGENT,
+        help=f"请求 User-Agent（默认 {DEFAULT_USER_AGENT}；部分网关会拒绝 Python-urllib 默认 UA）",
+    )
+    parser.add_argument(
+        "--session-id",
+        default=os.environ.get("FOOD_LABEL_SESSION_ID", ""),
+        help="会话 ID，作为 x-opencode-session 头发送（OpenCode Go 网关必需）",
+    )
+    parser.add_argument(
+        "--extra-headers",
+        default="",
+        help='附加请求头 JSON，例如 \'{"x-opencode-session": "label-batch-1"}\'',
+    )
     parser.add_argument("--quiet", action="store_true", help="不打印进度")
     return parser.parse_args(argv)
 
@@ -1682,6 +1727,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             extra_body = json.loads(args.extra_body)
             if not isinstance(extra_body, dict):
                 raise ValueError("--extra-body 应为 JSON 对象")
+        extra_headers = None
+        if args.extra_headers.strip():
+            extra_headers = json.loads(args.extra_headers)
+            if not isinstance(extra_headers, dict):
+                raise ValueError("--extra-headers 应为 JSON 对象")
         api_key = os.environ.get(args.api_key_env, "") if args.api_key_env else ""
         auto_label(
             images_dir=args.images_dir,
@@ -1707,6 +1757,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             extra_body=extra_body,
             min_confidence=args.min_confidence,
             bbox_format=args.bbox_format,
+            user_agent=args.user_agent,
+            session_id=args.session_id,
+            extra_headers=extra_headers,
             quiet=args.quiet,
         )
     except (bd.DatasetError, ValueError, OSError, LabelApiError) as exc:

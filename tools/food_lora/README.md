@@ -293,6 +293,23 @@ python tools/food_lora/auto_label.py \
 
 Windows PowerShell 用 `$env:FOOD_LABEL_API_KEY = "sk-..."` 设置环境变量。模型名、Base URL 与价格以服务商官网为准；`--extra-body '{"enable_thinking": false}'` 可传供应商自定义参数，`--response-format none` 可关掉 `response_format=json_object`。全量时保持 `--resume`：中断后重跑只补尚未完成或失败的调用（`raw/` 里成功且模型/Base URL 一致的记录直接复用）。
 
+OpenCode Go 网关示例（DeepSeek V4.1 Flash 1214）：
+
+- OpenCode Go 要求请求带自定义 `User-Agent`（脚本默认 `qingka-food-labeler/1.0`）和稳定的 `x-opencode-session` 头（用 `--session-id` 或环境变量 `FOOD_LABEL_SESSION_ID` 传入），否则会返回 `400 MissingSessionID`；模型列表里的 `chat-completions.base_url` 是 `https://opencode.ai/inference/go/openai/v1`，模型 ID 为 `deepseek-v4.1-flash`。
+- 该模型默认开启思考链（`reasoning_content` 计入 `max_tokens`），建议显式传 `--extra-body '{"reasoning_effort":"none"}'`（或 `thinking: {"type":"disabled"}`）关掉思考，并把 `--max-tokens` 提到 `3000`–`4000`，否则多道菜时容易在输出 JSON 中途被截断；想保留思考可改为 `"reasoning_effort":"low"` 并同步调大 `--max-tokens`。
+
+```powershell
+$env:FOOD_LABEL_API_KEY = "你的 OpenCode Go token"
+python tools/food_lora/auto_label.py `
+  --images-dir data/vision_images `
+  --out-dir build/food_lora_auto `
+  --base-url https://opencode.ai/inference/go/openai/v1 `
+  --model deepseek-v4.1-flash `
+  --session-id food-label-batch-1 `
+  --extra-body '{"reasoning_effort":"none"}' `
+  --max-tokens 4000 --samples 3 --limit 20 --resume
+```
+
 复核队列的 `flags`（`;` 分隔）：
 
 | flag | 含义 |
