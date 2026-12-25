@@ -55,6 +55,8 @@ abstract class LocalModelRuntime {
     required String modelPath,
     String? projectorPath,
     LocalModelAccelerator accelerator = LocalModelAccelerator.auto,
+    String? loraPath,
+    double loraScale = LocalModelCatalog.loraDefaultScale,
   });
 
   Future<String> complete({
@@ -103,19 +105,29 @@ abstract class LocalInferenceEngine {
 ///
 /// GGUF files run through llama.cpp and `.litertlm` bundles through LiteRT-LM.
 /// With [LocalModelAccelerator.auto] both try the GPU first: GGUF requests
-/// Vulkan on Android and retries the CPU when the GPU cannot load; LiteRT-LM
-/// starts on its GPU delegate and the runtime itself retries the CPU when the
-/// delegate fails. [LocalModelAccelerator.cpu] skips GPU paths entirely.
+/// Vulkan on Android, then OpenCL (the only usable GPU path on Adreno devices,
+/// where llama.cpp refuses its proprietary Vulkan driver), and finally the
+/// CPU when no GPU backend can load; LiteRT-LM starts on its GPU delegate and
+/// the runtime itself retries the CPU when the delegate fails.
+/// [LocalModelAccelerator.cpu] skips GPU paths entirely.
 ///
 /// Thinking stays disabled for every tier: the 0.8B tier is explicitly
 /// non-thinking, and the 2B tiers get faster, more stable JSON for
 /// recognition when they answer directly. Recognition prompts are short, so a
 /// compact context keeps memory bounded on phones.
 class LlamaLocalRuntime implements LocalModelRuntime {
-  LlamaLocalRuntime({LocalInferenceEngine Function()? engineFactory})
-    : _engineFactory = engineFactory ?? _LlamaEngineAdapter.new;
+  LlamaLocalRuntime({
+    LocalInferenceEngine Function()? engineFactory,
+    bool? isAndroid,
+  }) : _engineFactory = engineFactory ?? _LlamaEngineAdapter.new,
+       _isAndroid = isAndroid ?? Platform.isAndroid;
 
   final LocalInferenceEngine Function() _engineFactory;
+
+  /// Whether the GGUF GPU path should also try llama.cpp's OpenCL backend.
+  /// Android's Qualcomm/Imagination Vulkan drivers are refused by llamadart,
+  /// and Adreno GPUs run through OpenCL instead (except Adreno 750).
+  final bool _isAndroid;
 
   LocalInferenceEngine? _engine;
   LocalModelTier? _tier;
@@ -125,6 +137,8 @@ class LlamaLocalRuntime implements LocalModelRuntime {
   LocalModelAccelerator _accelerator = LocalModelAccelerator.auto;
   String? _modelPath;
   String? _projectorPath;
+  String? _loraPath;
+  double _loraScale = LocalModelCatalog.loraDefaultScale;
   bool _isLiteRtLm = false;
 
   @override
@@ -145,11 +159,15 @@ class LlamaLocalRuntime implements LocalModelRuntime {
     required String modelPath,
     String? projectorPath,
     LocalModelAccelerator accelerator = LocalModelAccelerator.auto,
+    String? loraPath,
+    double loraScale = LocalModelCatalog.loraDefaultScale,
   }) async {
     await unload();
     _accelerator = accelerator;
     _modelPath = modelPath;
     _projectorPath = projectorPath;
+    _loraPath = loraPath;
+    _loraScale = loraScale;
     _isLiteRtLm = _looksLikeLiteRtLm(modelPath);
     final threads = _threadCount();
 
@@ -165,7 +183,9 @@ class LlamaLocalRuntime implements LocalModelRuntime {
         _adopt(engine, tier, device: LocalModelDevice.cpu, fellBack: false);
         await _syncActiveDevice(engine, allowGpuFallback: false);
       } catch (error) {
-        throw LocalModelException(_describeLoadError(error));
+        throw LocalModelException(
+          _describeLoadError(error, loraPath: _loraPath),
+        );
       }
       return;
     }
@@ -189,20 +209,30 @@ class LlamaLocalRuntime implements LocalModelRuntime {
       return;
     }
 
-    // GGUF: try the GPU backend (Vulkan on Android) before falling back.
-    try {
-      final engine = await _openEngine(
-        tier: tier,
-        modelPath: modelPath,
-        projectorPath: projectorPath,
-        device: ComputeDevice.gpu,
-        threads: threads,
-      );
-      _adopt(engine, tier, device: LocalModelDevice.gpu, fellBack: false);
-      await _syncActiveDevice(engine, allowGpuFallback: false);
-      return;
-    } catch (_) {
-      // No usable GPU backend or the driver refused it; retry on the CPU.
+    // GGUF: try the GPU backend before falling back. On Android, try Vulkan
+    // first for Mali/other GPUs and then OpenCL, since llama.cpp refuses
+    // Vulkan on Qualcomm Adreno and Imagination PowerVR drivers while Adreno
+    // GPUs (except Adreno 750) run through OpenCL.
+    final gpuBackends = <GpuBackend?>[
+      if (_isAndroid) GpuBackend.vulkan else null,
+      if (_isAndroid) GpuBackend.opencl,
+    ];
+    for (final backend in gpuBackends) {
+      try {
+        final engine = await _openEngine(
+          tier: tier,
+          modelPath: modelPath,
+          projectorPath: projectorPath,
+          device: ComputeDevice.gpu,
+          threads: threads,
+          preferredBackend: backend,
+        );
+        _adopt(engine, tier, device: LocalModelDevice.gpu, fellBack: false);
+        await _syncActiveDevice(engine, allowGpuFallback: false);
+        return;
+      } catch (_) {
+        // No usable GPU backend or the driver refused it; try the next path.
+      }
     }
     try {
       final engine = await _openEngine(
@@ -215,7 +245,7 @@ class LlamaLocalRuntime implements LocalModelRuntime {
       _adopt(engine, tier, device: LocalModelDevice.cpu, fellBack: true);
       await _syncActiveDevice(engine, allowGpuFallback: false);
     } catch (error) {
-      throw LocalModelException(_describeLoadError(error));
+      throw LocalModelException(_describeLoadError(error, loraPath: _loraPath));
     }
   }
 
@@ -319,9 +349,20 @@ class LlamaLocalRuntime implements LocalModelRuntime {
     required String? projectorPath,
     required ComputeDevice device,
     required int threads,
+    GpuBackend? preferredBackend,
   }) async {
     final engine = _engineFactory();
     try {
+      // Only llama.cpp takes custom GGUF LoRA adapters here; LiteRT-LM bundles
+      // already merge their fine-tune and reject non-default runtime LoRAs.
+      final loras = !_isLiteRtLm && _loraPath != null
+          ? [
+              LoraAdapterConfig.source(
+                ModelSource.path(_loraPath!),
+                scale: _loraScale,
+              ),
+            ]
+          : const <LoraAdapterConfig>[];
       await engine.load(
         model: LlamaModel(
           ModelSource.path(modelPath),
@@ -338,8 +379,10 @@ class LlamaLocalRuntime implements LocalModelRuntime {
             : LlamaCppModelParams(
                 contextSize: tier.contextSize,
                 device: device,
+                preferredBackend: preferredBackend ?? GpuBackend.auto,
                 numberOfThreads: threads,
                 numberOfThreadsBatch: threads,
+                loras: loras,
               ),
       );
       return engine;
@@ -360,10 +403,14 @@ class LlamaLocalRuntime implements LocalModelRuntime {
       throw LocalModelException('本地模型尚未加载');
     }
     final projectorPath = _projectorPath;
+    final loraPath = _loraPath;
+    final loraScale = _loraScale;
     await unload();
     _accelerator = LocalModelAccelerator.auto;
     _modelPath = modelPath;
     _projectorPath = projectorPath;
+    _loraPath = loraPath;
+    _loraScale = loraScale;
     _isLiteRtLm = false;
     final engine = await _openEngine(
       tier: tier,
@@ -415,6 +462,8 @@ class LlamaLocalRuntime implements LocalModelRuntime {
     _accelerator = LocalModelAccelerator.auto;
     _modelPath = null;
     _projectorPath = null;
+    _loraPath = null;
+    _loraScale = LocalModelCatalog.loraDefaultScale;
     _isLiteRtLm = false;
     if (engine == null) return;
     try {
@@ -442,9 +491,9 @@ class LlamaLocalRuntime implements LocalModelRuntime {
     return 4;
   }
 
-  static String _describeLoadError(Object error) {
+  static String _describeLoadError(Object error, {String? loraPath}) {
     final raw = error is LlamaException ? error.message : error.toString();
-    return _friendlyError('加载本地模型失败', raw);
+    return _friendlyError('加载本地模型失败', raw, loraPath: loraPath);
   }
 
   static String _describeInferenceError(Object error) {
@@ -452,8 +501,21 @@ class LlamaLocalRuntime implements LocalModelRuntime {
     return _friendlyError('本地模型推理失败', raw);
   }
 
-  static String _friendlyError(String prefix, String raw) {
+  static String _friendlyError(String prefix, String raw, {String? loraPath}) {
     final lower = raw.toLowerCase();
+    final mentionsLora =
+        loraPath != null &&
+        (lower.contains('lora') ||
+            lower.contains('adapter') ||
+            raw.contains(loraPath));
+    if (mentionsLora &&
+        (lower.contains('no such file') || lower.contains('not found'))) {
+      return 'LoRA 适配器文件缺失，请重新导入';
+    }
+    if (mentionsLora) {
+      final detail = raw.length > 160 ? '${raw.substring(0, 160)}…' : raw;
+      return 'LoRA 适配器加载失败，请确认它基于同一 2B 基座导出（$detail）';
+    }
     if (lower.contains('out of memory') ||
         lower.contains('failed to allocate') ||
         lower.contains('cannot allocate') ||

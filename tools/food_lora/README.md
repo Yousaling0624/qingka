@@ -547,6 +547,25 @@ python tools/food_lora/build_vision_dataset.py --labels build/cfn_subset/out/vis
    ```
 3. **量化与发布**：cmake 编译 `llama-quantize` 时加 `-DGGML_NATIVE=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF`，只跑 `--target llama-quantize`，量化后算 SHA-256，连同精确字节数、固定 commit revision 固定发布（目前 App 的「中餐定制 2B」档指向下方 LiteRT-LM GPU 包，GGUF 仅作备选）。App 的纯文字档支持多轮一句话记录与菜名估算（`supportsVision = false`），不带视觉投影器。
 
+### 在 App 中加载自定义 GGUF LoRA（2B 主力档）
+
+除了把 LoRA 合并成「中餐定制 2B」档位，App 的「我的 → AI 功能 → 本地模型 → LoRA 微调」还支持直接导入 llama.cpp 格式的 GGUF LoRA 适配器（`.gguf`），载入「2B 主力档」时叠加：
+
+- 入口只接受 `.gguf`（校验 GGUF 文件头，最大 1 GB）；PEFT 的 `lora_adapter/`（safetensors）需先转成 GGUF LoRA：
+
+  ```bash
+  git clone https://github.com/ggml-org/llama.cpp
+  python llama.cpp/convert_lora_to_gguf.py /content/qingka_food_lora/lora_adapter \
+    --base /path/to/Qwen3.5-2B \
+    --outtype f16 \
+    --outfile qingka-food-lora.gguf
+  ```
+
+  `--base` 指向训练所用的同一基座（`unsloth/Qwen3.5-2B` 的本地 HF 目录或可访问的仓库 ID），`--outtype` 可按需用 `f16` / `bf16` / `q8_0`。转换脚本的 transformers 版本若与训练环境冲突，参考上方「GGUF 导出」第 2 条用独立 venv。
+- App 内只把适配器叠加到「2B 主力档」（GGUF `UD-Q4_K_XL`），可启用/停用、调整强度（0.1–1.5×，默认 1.0×）；每次调整会释放已载入模型，下次请求按新设置重新载入。中餐定制档（`.litertlm`）与 0.8B 极速档不会应用自定义 LoRA。
+- 只支持纯文本 LoRA；视觉 LoRA 的视觉层/投影器权重不能通过 llama.cpp 的文本 LoRA 应用到 GGUF 主模型，需要合并后重新导出为档位。
+- 适配器文件复制到 App 私有目录（`local_models/lora/lora_adapter.gguf`），不进入备份/WebDAV 同步，清空本机数据时一并删除。
+
 ### LiteRT-LM GPU 包（`.litertlm`）导出与发布
 
 App「中餐定制 2B」档现已改为 LiteRT-LM `.litertlm` 单文件（约 2.0 GB），由社区 [`john-rocky/hf-to-litertlm`](https://github.com/john-rocky/hf-to-litertlm) 的 Qwen3.5 GPU composite 配方把同一个 LoRA 合并模型转换而来：`litert-torch` 固定在 `65aafa499fb696587c7e9abfc9ee15c5a87eda84`（`litert_lm_builder.py` 取自 `fe5c2bd87e53b0c99b1dfef9a55ca68b7022a096`），使用 `qwen35_gpu_composite_int8.json`（通道级对称 int8，`in_proj_a` / `in_proj_b` 保留浮点）、`qwen35_2b_gpu_composite.pbtext` 元数据（4K 上下文，stop token 248044 / 248046）与 `official.pbtext`（`LiteRT-LM@771b06e1` 的 `models/qwen3_5/LlmMetadataProto.pbtext`）。整套转换在 Colab CPU 运行时（12.7 GB RAM）即可完成，不需要 GPU。实测踩坑：

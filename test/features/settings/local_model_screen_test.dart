@@ -12,9 +12,21 @@ import 'package:qingka/core/services/local_model_runtime.dart';
 import 'package:qingka/core/services/local_model_service.dart';
 import 'package:qingka/core/theme/app_theme.dart';
 import 'package:qingka/core/widgets/bento.dart';
+import 'package:qingka/core/widgets/common.dart';
 import 'package:qingka/features/settings/local_model_screen.dart';
 
 import '../../support/local_model_fakes.dart';
+
+LocalLoraImport _loraImport({
+  String name = 'qingka-food-lora.gguf',
+  int sizeBytes = 2048,
+}) {
+  return LocalLoraImport(
+    name: name,
+    sizeBytes: sizeBytes,
+    openRead: () => Stream<List<int>>.value(const [0x47, 0x55, 0x47, 0x46]),
+  );
+}
 
 Future<void> _pumpScreen(
   WidgetTester tester,
@@ -544,6 +556,138 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -1400));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('shows the LoRA section with an import action', (tester) async {
+    final store = FakeLocalStore();
+    final service = makeLocalModelService(db, store: store);
+    addTearDown(service.dispose);
+
+    await _pumpScreen(tester, service, size: const Size(360, 2000));
+
+    expect(find.text('LoRA 微调'), findsOneWidget);
+    expect(find.textContaining('GGUF LoRA 适配器'), findsWidgets);
+    expect(find.widgetWithText(PillButton, '导入 LoRA 文件'), findsOneWidget);
+    expect(find.widgetWithText(PillButton, '移除'), findsNothing);
+    expect(find.byType(Slider), findsNothing);
+  });
+
+  testWidgets('shows an imported LoRA with toggle, strength and remove', (
+    tester,
+  ) async {
+    final store = FakeLocalStore(installed: {LocalModelTier.standard});
+    final service = makeLocalModelService(db, store: store);
+    addTearDown(service.dispose);
+    await service.importLora(_loraImport());
+
+    await _pumpScreen(tester, service, size: const Size(360, 2000));
+
+    expect(find.text('qingka-food-lora.gguf'), findsOneWidget);
+    expect(find.textContaining('仅用于 2B 主力档'), findsOneWidget);
+    expect(find.text('×1.0'), findsOneWidget);
+    expect(find.byType(Slider), findsOneWidget);
+    expect(find.byType(FeatureSwitch), findsOneWidget);
+    expect(find.widgetWithText(PillButton, '更换文件'), findsOneWidget);
+    expect(find.widgetWithText(PillButton, '移除'), findsOneWidget);
+    expect(find.text('下次载入 2B 主力档时生效；调整强度会重新载入模型。'), findsOneWidget);
+
+    await tester.tap(find.byType(FeatureSwitch));
+    await tester.pumpAndSettle();
+    expect(service.state.loraEnabled, isFalse);
+    expect(await db.getSetting(SettingsKeys.localModelLoraEnabled), 'false');
+    expect(find.text('已停用，2B 主力档会按原始基座运行。'), findsOneWidget);
+
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    slider.onChangeEnd!(0.6);
+    await tester.pumpAndSettle();
+    expect(service.state.loraScale, 0.6);
+    expect(await db.getSetting(SettingsKeys.localModelLoraScale), '0.60');
+    expect(find.text('×0.6'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(PillButton, '移除'));
+    await tester.pumpAndSettle();
+    expect(find.text('移除 LoRA 适配器？'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '移除'));
+    await tester.pumpAndSettle();
+
+    expect(service.state.loraAdapter, isNull);
+    expect(store.removeLoraCalls, 1);
+    expect(find.widgetWithText(PillButton, '导入 LoRA 文件'), findsOneWidget);
+  });
+
+  testWidgets('explains that LoRA only applies to the 2B tier', (tester) async {
+    final store = FakeLocalStore(installed: {LocalModelTier.custom});
+    final service = makeLocalModelService(db, store: store);
+    addTearDown(service.dispose);
+    await service.importLora(_loraImport());
+    await service.selectTier(LocalModelTier.custom);
+
+    await _pumpScreen(tester, service, size: const Size(360, 2000));
+
+    expect(find.text('当前档位「中餐定制 2B」不会应用 LoRA；切换到 2B 主力档后生效。'), findsOneWidget);
+  });
+
+  testWidgets('loaded 2B tier shows the applied LoRA chip and status', (
+    tester,
+  ) async {
+    final runtime = FakeLocalRuntime()
+      ..activeDeviceValue = LocalModelDevice.gpu;
+    final store = FakeLocalStore(installed: {LocalModelTier.standard});
+    final service = makeLocalModelService(db, runtime: runtime, store: store);
+    addTearDown(service.dispose);
+    await service.importLora(_loraImport());
+    await service.complete(
+      tier: LocalModelTier.standard,
+      messages: const [LocalPromptMessage.user('米饭')],
+      maxTokens: 10,
+    );
+
+    await _pumpScreen(tester, service, size: const Size(360, 2200));
+
+    expect(find.text('当前 2B 主力档已应用 LoRA（×1.0）。'), findsOneWidget);
+    expect(find.text('LoRA ×1.0'), findsOneWidget);
+    expect(runtime.loraPaths.single, '/models/lora/lora_adapter.gguf');
+  });
+
+  testWidgets('renders LoRA state without overflow across sizes and themes', (
+    tester,
+  ) async {
+    final runtime = FakeLocalRuntime()
+      ..activeDeviceValue = LocalModelDevice.gpu;
+    final store = FakeLocalStore(installed: {LocalModelTier.standard});
+    final service = makeLocalModelService(db, runtime: runtime, store: store);
+    addTearDown(service.dispose);
+    await service.importLora(
+      _loraImport(
+        name: 'a-very-long-qingka-chinese-food-lora-adapter-filename-for-overflow-check.gguf',
+        sizeBytes: 88 * 1024 * 1024,
+      ),
+    );
+    await service.complete(
+      tier: LocalModelTier.standard,
+      messages: const [LocalPromptMessage.user('米饭')],
+      maxTokens: 10,
+    );
+
+    final cases = <(Size, double, ThemeData)>[
+      (const Size(360, 640), 1.0, AppTheme.light()),
+      (const Size(360, 640), 1.5, AppTheme.light()),
+      (const Size(390, 844), 1.0, AppTheme.dark()),
+      (const Size(800, 1200), 1.0, AppTheme.light()),
+    ];
+    for (final (size, scale, theme) in cases) {
+      await _pumpScreen(
+        tester,
+        service,
+        size: size,
+        textScale: scale,
+        theme: theme,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -1700));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     }
