@@ -193,6 +193,27 @@ void main() {
       find.text('当前使用云端 API 识别；本地 0.8B 极速档不支持拍照，云端请求失败时无法回退。'),
       findsOneWidget,
     );
+
+    await db.setSetting(
+      SettingsKeys.localModelTier,
+      LocalModelTier.custom.name,
+    );
+    final custom = makeLocalModelService(
+      db,
+      store: FakeLocalStore(installed: {LocalModelTier.custom}),
+    );
+    addTearDown(custom.dispose);
+    await custom.initialize();
+    await _pumpPhotoPicker(
+      tester,
+      db: db,
+      localService: custom,
+      config: _cloudConfig,
+    );
+    expect(
+      find.text('当前使用云端 API 识别；本地「中餐定制 2B」不支持拍照，云端请求失败时无法回退。'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('photo picker explains local mode and not-ready state', (
