@@ -356,7 +356,7 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
               SizedBox(height: t.space.sm),
               const _NoteLine(
                 icon: Icons.speed_rounded,
-                text: '默认优先 GPU 加速：Android 上 GGUF 走 Vulkan，.litertlm 走 LiteRT-LM GPU；设备不支持或初始化失败时自动回退 CPU。遇到发热、闪退或输出异常可切换「仅 CPU」。',
+                text: '默认优先 GPU 加速：Android 上 GGUF 先试 Vulkan、再试 OpenCL（Adreno 等拒绝 Vulkan 的 GPU 走 OpenCL），.litertlm 走 LiteRT-LM GPU；设备不支持或初始化失败时自动回退 CPU。遇到发热、闪退或输出异常可切换「仅 CPU」。',
               ),
               SizedBox(height: t.space.sm),
               const _NoteLine(

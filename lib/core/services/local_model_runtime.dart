@@ -105,19 +105,29 @@ abstract class LocalInferenceEngine {
 ///
 /// GGUF files run through llama.cpp and `.litertlm` bundles through LiteRT-LM.
 /// With [LocalModelAccelerator.auto] both try the GPU first: GGUF requests
-/// Vulkan on Android and retries the CPU when the GPU cannot load; LiteRT-LM
-/// starts on its GPU delegate and the runtime itself retries the CPU when the
-/// delegate fails. [LocalModelAccelerator.cpu] skips GPU paths entirely.
+/// Vulkan on Android, then OpenCL (the only usable GPU path on Adreno devices,
+/// where llama.cpp refuses its proprietary Vulkan driver), and finally the
+/// CPU when no GPU backend can load; LiteRT-LM starts on its GPU delegate and
+/// the runtime itself retries the CPU when the delegate fails.
+/// [LocalModelAccelerator.cpu] skips GPU paths entirely.
 ///
 /// Thinking stays disabled for every tier: the 0.8B tier is explicitly
 /// non-thinking, and the 2B tiers get faster, more stable JSON for
 /// recognition when they answer directly. Recognition prompts are short, so a
 /// compact context keeps memory bounded on phones.
 class LlamaLocalRuntime implements LocalModelRuntime {
-  LlamaLocalRuntime({LocalInferenceEngine Function()? engineFactory})
-    : _engineFactory = engineFactory ?? _LlamaEngineAdapter.new;
+  LlamaLocalRuntime({
+    LocalInferenceEngine Function()? engineFactory,
+    bool? isAndroid,
+  }) : _engineFactory = engineFactory ?? _LlamaEngineAdapter.new,
+       _isAndroid = isAndroid ?? Platform.isAndroid;
 
   final LocalInferenceEngine Function() _engineFactory;
+
+  /// Whether the GGUF GPU path should also try llama.cpp's OpenCL backend.
+  /// Android's Qualcomm/Imagination Vulkan drivers are refused by llamadart,
+  /// and Adreno GPUs run through OpenCL instead (except Adreno 750).
+  final bool _isAndroid;
 
   LocalInferenceEngine? _engine;
   LocalModelTier? _tier;
@@ -199,20 +209,30 @@ class LlamaLocalRuntime implements LocalModelRuntime {
       return;
     }
 
-    // GGUF: try the GPU backend (Vulkan on Android) before falling back.
-    try {
-      final engine = await _openEngine(
-        tier: tier,
-        modelPath: modelPath,
-        projectorPath: projectorPath,
-        device: ComputeDevice.gpu,
-        threads: threads,
-      );
-      _adopt(engine, tier, device: LocalModelDevice.gpu, fellBack: false);
-      await _syncActiveDevice(engine, allowGpuFallback: false);
-      return;
-    } catch (_) {
-      // No usable GPU backend or the driver refused it; retry on the CPU.
+    // GGUF: try the GPU backend before falling back. On Android, try Vulkan
+    // first for Mali/other GPUs and then OpenCL, since llama.cpp refuses
+    // Vulkan on Qualcomm Adreno and Imagination PowerVR drivers while Adreno
+    // GPUs (except Adreno 750) run through OpenCL.
+    final gpuBackends = <GpuBackend?>[
+      if (_isAndroid) GpuBackend.vulkan else null,
+      if (_isAndroid) GpuBackend.opencl,
+    ];
+    for (final backend in gpuBackends) {
+      try {
+        final engine = await _openEngine(
+          tier: tier,
+          modelPath: modelPath,
+          projectorPath: projectorPath,
+          device: ComputeDevice.gpu,
+          threads: threads,
+          preferredBackend: backend,
+        );
+        _adopt(engine, tier, device: LocalModelDevice.gpu, fellBack: false);
+        await _syncActiveDevice(engine, allowGpuFallback: false);
+        return;
+      } catch (_) {
+        // No usable GPU backend or the driver refused it; try the next path.
+      }
     }
     try {
       final engine = await _openEngine(
@@ -329,6 +349,7 @@ class LlamaLocalRuntime implements LocalModelRuntime {
     required String? projectorPath,
     required ComputeDevice device,
     required int threads,
+    GpuBackend? preferredBackend,
   }) async {
     final engine = _engineFactory();
     try {
@@ -358,6 +379,7 @@ class LlamaLocalRuntime implements LocalModelRuntime {
             : LlamaCppModelParams(
                 contextSize: tier.contextSize,
                 device: device,
+                preferredBackend: preferredBackend ?? GpuBackend.auto,
                 numberOfThreads: threads,
                 numberOfThreadsBatch: threads,
                 loras: loras,
