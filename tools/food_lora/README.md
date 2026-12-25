@@ -315,7 +315,7 @@ colab download -s qingka-vision /content/qingka_vision_run/artifacts.zip build/v
 
 ### 首轮视觉 LoRA 真实结果（2026-12-25，Kaggle Notebook T4，r=16, 3 epoch）
 
-- **数据**：ChineseFoodNet 208 类 × 10 张 = 2080 张 → `deepseek-v4.1-flash` 每图 3 次采样自动预标注（6240/6240 次调用成功，2185 个菜品草稿、864 个命中 `assets/seed_foods.json` 按克数回填营养、1 张判为非食物）→ `build_vision_dataset.py --review-queue ... --exclude-flags ...` 整图排除 88 张，最终 **1991 张图 / 2097 个菜品**（train 1792、val 199，val 覆盖 131 类）。标签是教师**银标**，不要当人工金标。
+- **数据**：ChineseFoodNet 208 类 × 10 张 = 2080 张 → `deepseek-v4.1-flash` 每图 3 次采样自动预标注（6240/6240 次调用成功，2185 个菜品草稿、864 个命中当日的 `assets/seed_foods.json`（当时 544 种）按克数回填营养、1 张判为非食物）→ `build_vision_dataset.py --review-queue ... --exclude-flags ...` 整图排除 88 张，最终 **1991 张图 / 2097 个菜品**（train 1792、val 199，val 覆盖 131 类）。标签是教师**银标**，不要当人工金标。
 - **训练**：`train_remote_vision.py` 在 Kaggle Notebook 的 2×T4 节点上跑（Unsloth 实际用 1 张 T4），672 步（batch 2×4、3 epoch），**97.9 分钟**（约 8.8 秒/步，Unsloth 自动切 float32），`train_loss=0.6685`，峰值显存 **12.32 GB / 14.6 GB**，全程未 OOM；预检最长样本 1634 tokens（`MAX_SEQ_LENGTH=2048`，截断 0）。装环境、拉图与生成 VM 路径 jsonl 都在同一 kernel 开头的 wrapper 里完成。
 - **评测**：从验证集固定种子随机抽 32 张（29 个类别），贪心解码（`max_new_tokens=896`），微调后与 `disable_adapter()` 基座各跑同一批：
 
