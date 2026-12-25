@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/models/local_model.dart';
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
 import '../../core/services/ai_service.dart';
@@ -227,6 +228,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final configAsync = ref.watch(aiConfigProvider);
+    final local = ref.watch(localModelProvider);
     if (configAsync.hasValue) {
       _load(configAsync.value!);
     }
@@ -396,8 +398,42 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
             icon: Icons.warning_amber_rounded,
           ),
         ],
+        SizedBox(height: t.space.xl),
+        const AppSectionTitle(
+          title: '本地离线识别',
+          subtitle: '没有 API Key 时在本机运行，图片和文字不上传',
+        ),
+        SettingsGroup(
+          children: [
+            SettingsTile(
+              icon: Icons.offline_bolt_rounded,
+              iconColor: t.featureAi,
+              title: '本地模型',
+              subtitle: _localSubtitle(local),
+              onTap: () => context.push('/settings/ai/local'),
+            ),
+          ],
+        ),
       ],
     );
+  }
+
+  String _localSubtitle(LocalModelState local) {
+    if (!local.supported) {
+      return local.unsupportedReason ?? '当前设备不支持本地模型';
+    }
+    if (local.isDownloading) {
+      final tier = local.downloadingTier!;
+      return '正在下载 ${tier.label} ${(local.downloadFraction * 100).floor()}%';
+    }
+    if (local.isReady) {
+      return '${local.selectedTier.label} 已就绪 · 未配置 API Key 时自动使用';
+    }
+    if (local.installedTiers.isNotEmpty) {
+      final tier = local.installedTiers.first;
+      return '${tier.label} 已下载 · 设为当前后可用于离线识别';
+    }
+    return '下载 2B 主力档或 0.8B 极速档，离线也能识别';
   }
 }
 

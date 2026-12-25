@@ -49,6 +49,7 @@ void main() {
     await db.setSetting(SettingsKeys.webdavUsername, 'alice');
     await db.setSetting(SettingsKeys.webdavEnabled, 'true');
     await db.setSetting(SettingsKeys.aiModel, 'deepseek-chat');
+    await db.setSetting(SettingsKeys.localModelTier, 'lite');
 
     final data = await service.exportData();
     final keys = {
@@ -60,12 +61,14 @@ void main() {
     expect(keys, isNot(contains(SettingsKeys.webdavUrl)));
     expect(keys, isNot(contains(SettingsKeys.webdavUsername)));
     expect(keys, isNot(contains(SettingsKeys.webdavEnabled)));
+    expect(keys, isNot(contains(SettingsKeys.localModelTier)));
   });
 
   test('import preserves local WebDAV settings', () async {
     await db.setSetting(SettingsKeys.webdavUrl, 'https://dav.example.com');
     await db.setSetting(SettingsKeys.webdavUsername, 'alice');
     await db.setSetting(SettingsKeys.aiModel, 'old-model');
+    await db.setSetting(SettingsKeys.localModelTier, 'lite');
 
     final backup = await service.exportData();
     // Simulate an older backup that still carried WebDAV keys plus a new AI.
@@ -77,6 +80,7 @@ void main() {
       'value': 'https://evil.example',
     });
     settings.add({'key': 'webdav.username', 'value': 'mallory'});
+    settings.add({'key': SettingsKeys.localModelTier, 'value': 'standard'});
 
     await service.importFromJson(jsonEncode(backup));
 
@@ -86,5 +90,6 @@ void main() {
       'https://dav.example.com',
     );
     expect(await db.getSetting(SettingsKeys.webdavUsername), 'alice');
+    expect(await db.getSetting(SettingsKeys.localModelTier), 'lite');
   });
 }

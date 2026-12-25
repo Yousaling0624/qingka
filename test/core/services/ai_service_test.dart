@@ -1,9 +1,17 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qingka/core/db/app_database.dart';
 import 'package:qingka/core/models/food_units.dart';
+import 'package:qingka/core/models/local_model.dart';
 import 'package:qingka/core/models/models.dart';
 import 'package:qingka/core/services/ai_service.dart';
+import 'package:qingka/core/services/local_model_runtime.dart';
+import 'package:qingka/core/services/local_model_service.dart';
+
+import '../../support/local_model_fakes.dart';
 
 void main() {
   group('normalizeAiBaseUrl', () {
@@ -415,6 +423,384 @@ void main() {
           config: noKey.copyWith(enabled: false),
         ),
         throwsA(isA<AiException>()),
+      );
+    });
+  });
+
+  group('parseNutritionLabel', () {
+    test('converts kJ to kcal and fills per-serving values from units', () {
+      const content =
+          '{"name":"苏打饼干","category":"零食","serving_grams":30,'
+          '"serving_label":"1小包","units":[{"label":"包","grams":30}],'
+          '"energy_kj":2000,"protein_g":8,"fat_g":20,"carbs_g":60,'
+          '"sodium_mg":400,"confidence":0.8,"assumptions":["按每100g换算"]}';
+
+      final estimate = AiService.parseNutritionLabel(content, local: true);
+
+      const expectedKcal = 2000 / 4.184;
+      expect(estimate.name, '苏打饼干');
+      expect(estimate.grams, 30);
+      expect(estimate.portionLabel, '1小包');
+      expect(estimate.units, const [FoodUnit(label: '包', grams: 30)]);
+      expect(estimate.caloriesPer100g, closeTo(expectedKcal, 0.001));
+      expect(estimate.calories, closeTo(expectedKcal * 0.3, 0.001));
+      expect(estimate.proteinPer100g, closeTo(8, 0.001));
+      expect(estimate.fatPer100g, closeTo(20, 0.001));
+      expect(estimate.carbsPer100g, closeTo(60, 0.001));
+      expect(estimate.sodiumPer100g, closeTo(400, 0.001));
+      expect(estimate.confidence, 0.8);
+      expect(estimate.assumptions, ['按每100g换算']);
+      expect(estimate.local, isTrue);
+    });
+
+    test('defaults to 100g when no serving is given', () {
+      final estimate = AiService.parseNutritionLabel(
+        '{"calories":500,"protein_g":5,"fat_g":20,"carbs_g":60}',
+      );
+
+      expect(estimate.name, '包装食品');
+      expect(estimate.grams, 100);
+      expect(estimate.portionLabel, '100 g');
+      expect(estimate.units, isEmpty);
+      expect(estimate.calories, 500);
+      expect(estimate.caloriesPer100g, 500);
+      expect(estimate.category, isNull);
+      expect(estimate.local, isFalse);
+    });
+
+    test('uses the first unit as serving and falls back to 1份', () {
+      final estimate = AiService.parseNutritionLabel(
+        '{"calories":420,"serving_grams":999,"units":[{"label":"个","grams":25}]}',
+      );
+
+      expect(estimate.grams, 25);
+      expect(estimate.portionLabel, '1个');
+      expect(estimate.calories, closeTo(105, 0.001));
+      expect(estimate.caloriesPer100g, closeTo(420, 0.001));
+    });
+
+    test('rejects malformed content and missing calories', () {
+      expect(
+        () => AiService.parseNutritionLabel('不是 JSON'),
+        throwsA(isA<AiException>()),
+      );
+      expect(
+        () => AiService.parseNutritionLabel(
+          '{"calories":0,"assumptions":["未识别到营养成分表"]}',
+        ),
+        throwsA(isA<AiException>()),
+      );
+      expect(
+        () => AiService.parseNutritionLabel('{"protein_g":5}'),
+        throwsA(isA<AiException>()),
+      );
+    });
+  });
+
+  group('local model recognition', () {
+    const noKey = AiConfig(
+      baseUrl: 'https://example.com/v1',
+      model: 'test-model',
+      apiKey: '',
+      enabled: true,
+    );
+
+    late AppDatabase db;
+    late Directory tempDir;
+    late String imagePath;
+
+    setUp(() async {
+      db = AppDatabase.forTesting(NativeDatabase.memory());
+      tempDir = Directory.systemTemp.createTempSync('qingka_local_ai_');
+      imagePath = '${tempDir.path}${Platform.pathSeparator}food.jpg';
+      File(imagePath).writeAsBytesSync(const [1, 2, 3]);
+    });
+
+    tearDown(() async {
+      await db.close();
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+    });
+
+    Future<({AiService ai, LocalModelService local, FakeLocalRuntime runtime})>
+    setup({
+      LocalModelTier tier = LocalModelTier.standard,
+      String? Function(LocalModelTier, List<LocalPromptMessage>)? response,
+    }) async {
+      final runtime = FakeLocalRuntime();
+      if (response != null) {
+        runtime.onComplete = (t, messages) async =>
+            response(t, messages) ?? '{}';
+      }
+      final store = FakeLocalStore(installed: {tier});
+      final local = makeLocalModelService(db, runtime: runtime, store: store);
+      await db.setSetting(SettingsKeys.localModelTier, tier.name);
+      await local.initialize();
+      // Selecting a tier is persisted above; initialize already read it.
+      return (ai: AiService(localModel: local), local: local, runtime: runtime);
+    }
+
+    test(
+      'canRecognize prefers cloud, then local, and respects flags',
+      () async {
+        final noLocal = AiService();
+        expect(await noLocal.canRecognize(noKey), isFalse);
+
+        final built = await setup();
+        expect(await built.ai.canRecognize(noKey), isTrue);
+        expect(
+          await built.ai.canRecognize(noKey.copyWith(enabled: false)),
+          isFalse,
+        );
+        expect(
+          await built.ai.canRecognize(
+            noKey.copyWith(apiKey: 'sk-test', baseUrl: ''),
+          ),
+          isFalse,
+        );
+        expect(built.runtime.prompts, isEmpty);
+        built.local.dispose();
+      },
+    );
+
+    test('describeMeal uses the standard local model with draft context', () async {
+      final built = await setup(
+        response: (tier, messages) {
+          expect(messages.first.text, contains('当前待记录清单'));
+          expect(messages.first.text, contains('只输出一个 JSON 对象'));
+          expect(messages.last.text, contains('米饭和番茄炒蛋'));
+          return '{"items":[{"name":"米饭","quantity":1,"unit":"碗","grams":150,"calories":174,"protein_g":3.9,"fat_g":0.45,"carbs_g":38.85,"sodium_mg":3,"category":"主食"}],"reply":"已记下 1 碗米饭。"}';
+        },
+      );
+
+      final result = await built.ai.describeMeal(
+        message: '米饭和番茄炒蛋',
+        draft: const [],
+        config: noKey,
+      );
+
+      expect(result.local, isTrue);
+      expect(result.mock, isFalse);
+      expect(result.items, hasLength(1));
+      expect(result.items.single.name, '米饭');
+      expect(result.reply, '已记下 1 碗米饭。');
+      expect(built.runtime.maxTokensUsed, [900]);
+      expect(built.runtime.jsonModes, [true]);
+      built.local.dispose();
+    });
+
+    test('lite describeMeal accepts one short item and rejects scope', () async {
+      var response =
+          '{"items":[{"name":"苹果","quantity":1,"unit":"个","grams":200,"calories":104,"protein_g":0.5,"fat_g":0.3,"carbs_g":27,"sodium_mg":2,"category":"水果","confidence":0.8}],"meal_type":null,"reply":"已记下 1 个苹果。"}';
+      final built = await setup(
+        tier: LocalModelTier.lite,
+        response: (tier, messages) => response,
+      );
+      expect(built.runtime.loadedTier, isNull);
+
+      final ok = await built.ai.describeMeal(
+        message: '一个苹果',
+        draft: const [],
+        config: noKey,
+      );
+      expect(ok.local, isTrue);
+      expect(ok.mock, isFalse);
+      expect(ok.items.single.name, '苹果');
+      expect(built.runtime.prompts.single.first.text, contains('只识别这一项食物'));
+      expect(built.runtime.maxTokensUsed, [260]);
+      expect(built.runtime.loadedTier, LocalModelTier.lite);
+
+      await expectLater(
+        built.ai.describeMeal(
+          message: '一碗米饭两个鸡蛋',
+          draft: const [],
+          config: noKey,
+        ),
+        throwsA(
+          isA<AiException>().having(
+            (e) => e.message,
+            'message',
+            liteMultiItemMessage,
+          ),
+        ),
+      );
+      await expectLater(
+        built.ai.describeMeal(
+          message: '米饭',
+          draft: const [
+            AiFoodItem(
+              name: '米饭',
+              grams: 150,
+              calories: 174,
+              proteinG: 0,
+              fatG: 0,
+              carbsG: 0,
+              sodiumMg: 0,
+            ),
+          ],
+          config: noKey,
+        ),
+        throwsA(
+          isA<AiException>().having(
+            (e) => e.message,
+            'message',
+            contains('多轮修改'),
+          ),
+        ),
+      );
+      expect(built.runtime.prompts, hasLength(1));
+
+      response = '{"items":[{"name":"米饭","grams":150,"calories":174},{"name":"鸡蛋","grams":50,"calories":72}],"reply":"两项"}';
+      await expectLater(
+        built.ai.describeMeal(message: '米饭', draft: const [], config: noKey),
+        throwsA(
+          isA<AiException>().having(
+            (e) => e.message,
+            'message',
+            liteMultiItemMessage,
+          ),
+        ),
+      );
+      built.local.dispose();
+    });
+
+    test('analyzeImage uses the local vision model and marks result', () async {
+      final built = await setup(
+        response: (tier, messages) {
+          expect(messages.first.text, contains('营养估算助手'));
+          expect(messages.last.imagePath, imagePath);
+          return '{"dishes":[{"name":"宫保鸡丁","category":"菜品","grams":220,"calories":440,"protein_g":33,"fat_g":26.4,"carbs_g":17.6,"sodium_mg":1540,"confidence":0.72}],"note":"ok","image_quality":"good"}';
+        },
+      );
+
+      final result = await built.ai.analyzeImage(
+        path: imagePath,
+        config: noKey,
+      );
+
+      expect(result.local, isTrue);
+      expect(result.mock, isFalse);
+      expect(result.items.single.name, '宫保鸡丁');
+      expect(result.note, 'ok');
+      expect(built.runtime.maxTokensUsed, [700]);
+      expect(built.runtime.loadedPaths, ['/models/Qwen3.5-2B-UD-Q4_K_XL.gguf']);
+      built.local.dispose();
+    });
+
+    test('lite rejects photo recognition before inference', () async {
+      final built = await setup(tier: LocalModelTier.lite);
+
+      await expectLater(
+        built.ai.analyzeImage(path: imagePath, config: noKey),
+        throwsA(
+          isA<AiException>().having(
+            (e) => e.message,
+            'message',
+            liteVisionUnsupportedMessage,
+          ),
+        ),
+      );
+      await expectLater(
+        built.ai.analyzeNutritionLabel(path: imagePath, config: noKey),
+        throwsA(
+          isA<AiException>().having(
+            (e) => e.message,
+            'message',
+            liteVisionUnsupportedMessage,
+          ),
+        ),
+      );
+      expect(built.runtime.prompts, isEmpty);
+      built.local.dispose();
+    });
+
+    test('analyzeImage keeps the demo result without cloud or local', () async {
+      final result = await AiService().analyzeImage(
+        path: imagePath,
+        config: noKey,
+      );
+      expect(result.mock, isTrue);
+      expect(result.local, isFalse);
+    });
+
+    test('analyzeNutritionLabel reads labels with the local model', () async {
+      final built = await setup(
+        response: (tier, messages) {
+          expect(messages.first.text, contains('营养成分表'));
+          expect(messages.last.imagePath, imagePath);
+          return '{"name":"苏打饼干","category":"零食","serving_grams":30,"serving_label":"1小包","units":[{"label":"包","grams":30}],"energy_kj":2000,"protein_g":8,"fat_g":20,"carbs_g":60,"sodium_mg":400,"confidence":0.8}';
+        },
+      );
+
+      final estimate = await built.ai.analyzeNutritionLabel(
+        path: imagePath,
+        config: noKey,
+      );
+
+      expect(estimate.local, isTrue);
+      expect(estimate.name, '苏打饼干');
+      expect(estimate.grams, 30);
+      expect(estimate.caloriesPer100g, closeTo(2000 / 4.184, 0.001));
+      expect(estimate.proteinPer100g, closeTo(8, 0.001));
+      expect(built.runtime.maxTokensUsed, [420]);
+      built.local.dispose();
+    });
+
+    test('analyzeNutritionLabel explains when no model is available', () async {
+      await expectLater(
+        AiService().analyzeNutritionLabel(path: imagePath, config: noKey),
+        throwsA(
+          isA<AiException>().having(
+            (e) => e.message,
+            'message',
+            contains('拍营养表需要配置 API Key'),
+          ),
+        ),
+      );
+    });
+
+    test('estimateDish and estimateDishProfile run locally', () async {
+      var profile = false;
+      final built = await setup(
+        response: (tier, messages) {
+          if (messages.first.text.contains('份量估算助手')) {
+            profile = true;
+            return '{"name":"小笼汤包","category":"主食","grams":25,"portion_label":"1个","units":[{"label":"个","grams":25}],"calories":55,"protein_g":3,"fat_g":2.5,"carbs_g":5,"sodium_mg":120,"confidence":0.7}';
+          }
+          return '{"name":"番茄炒蛋","category":"菜品","grams":200,"calories":270,"protein_g":12.4,"fat_g":19.6,"carbs_g":11.2,"sodium_mg":680,"confidence":0.7}';
+        },
+      );
+
+      final dish = await built.ai.estimateDish(
+        name: '番茄炒蛋',
+        grams: 200,
+        config: noKey,
+      );
+      expect(dish.assumptions, contains('本地模型估算'));
+      expect(dish.calories, 270);
+
+      final estimate = await built.ai.estimateDishProfile(
+        name: '小笼汤包',
+        config: noKey,
+      );
+      expect(profile, isTrue);
+      expect(estimate.local, isTrue);
+      expect(estimate.assumptions, contains('本地模型估算'));
+      expect(estimate.grams, 25);
+      expect(estimate.caloriesPer100g, closeTo(220, 0.001));
+      expect(built.runtime.maxTokensUsed, [400, 500]);
+      built.local.dispose();
+    });
+
+    test('estimateDish reports a clear error with no cloud or local', () async {
+      await expectLater(
+        AiService().estimateDish(name: '番茄炒蛋', grams: 200, config: noKey),
+        throwsA(
+          isA<AiException>().having(
+            (e) => e.message,
+            'message',
+            '请先配置 API Key 或下载本地模型',
+          ),
+        ),
       );
     });
   });

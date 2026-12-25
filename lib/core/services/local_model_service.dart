@@ -1,0 +1,460 @@
+import 'dart:async';
+import 'dart:ffi';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:llamadart/llamadart.dart' show ModelDownloadCancelToken;
+
+import '../db/app_database.dart';
+import '../models/local_model.dart';
+import '../models/models.dart';
+import 'local_model_runtime.dart';
+import 'local_model_store.dart';
+
+/// Human-readable reason the lite tier rejects a request.
+const liteVisionUnsupportedMessage =
+    '极速档 0.8B 仅支持单个食物的文字识别，不支持拍照或营养表 OCR；请切换到 2B 主力档或配置 API Key';
+
+const liteMultiItemMessage = '极速档一次只识别一个食物，请拆成多次记录，或切换到 2B 主力档';
+
+final _liteItemSeparator = RegExp(r'[、，,；;]|还有|以及|外加|另外|再加|和|跟|与|配');
+final _liteMultiQuantity = RegExp(
+  r'([一二两三四五六七八九十半几\d]+)\s*'
+  r'(个|碗|杯|份|片|根|块|只|袋|盒|瓶|勺|串|盘|碟|条|颗|粒|枚|听|罐|克|千克|g|kg|ml|毫升)'
+  r'[^，。,.；;]*'
+  r'([一二两三四五六七八九十半几\d]+)\s*'
+  r'(个|碗|杯|份|片|根|块|只|袋|盒|瓶|勺|串|盘|碟|条|颗|粒|枚|听|罐|克|千克|g|kg|ml|毫升)',
+);
+
+/// Returns a reason when [message] is outside the 0.8B lite tier's scope.
+///
+/// The lite tier is deliberately limited to one short food phrase with no
+/// follow-up edits. Rejecting before inference keeps the promise of fast,
+/// low-memory behavior and avoids tiny models mangling multi-item requests.
+String? liteDescribeIssue(String message, List<AiFoodItem> draft) {
+  if (draft.isNotEmpty) {
+    return '极速档不支持多轮修改，请先点「重来」只记录一个食物，或切换到 2B 主力档';
+  }
+  final text = message.trim();
+  if (text.length > 24) {
+    return '极速档只支持简短的单品描述，请拆成多次记录，或切换到 2B 主力档';
+  }
+  final normalized = text.replaceAll('和牛', '');
+  if (_liteItemSeparator.hasMatch(normalized) ||
+      _liteMultiQuantity.hasMatch(normalized)) {
+    return liteMultiItemMessage;
+  }
+  return null;
+}
+
+/// Whether the current device/ABI has a bundled llama.cpp runtime.
+class LocalModelPlatformSupport {
+  const LocalModelPlatformSupport({required this.supported, this.reason});
+
+  final bool supported;
+  final String? reason;
+
+  factory LocalModelPlatformSupport.current() {
+    if (kIsWeb) {
+      return const LocalModelPlatformSupport(
+        supported: false,
+        reason: '网页端不支持本地模型推理',
+      );
+    }
+    if (Platform.isAndroid) {
+      final abi = Abi.current();
+      if (abi == Abi.androidArm64 || abi == Abi.androidX64) {
+        return const LocalModelPlatformSupport(supported: true);
+      }
+      return const LocalModelPlatformSupport(
+        supported: false,
+        reason: '当前设备为 32 位架构，暂不支持本地模型推理；可配置 API Key 使用云端识别',
+      );
+    }
+    // Desktop and iOS targets are supported for development and future
+    // platforms; the shipping app currently targets Android.
+    return const LocalModelPlatformSupport(supported: true);
+  }
+}
+
+/// Owns the local model catalog state: download, install detection, lazy
+/// loading and serialized inference.
+///
+/// Only one model is loaded at a time to bound memory. Recognition calls are
+/// queued on [_queue] because llama.cpp contexts cannot generate concurrently.
+class LocalModelService extends ChangeNotifier {
+  LocalModelService({
+    required this._getDb,
+    LocalModelRuntime? runtime,
+    LocalModelStore? store,
+    LocalModelPlatformSupport? platform,
+  }) : _runtime = runtime ?? LlamaLocalRuntime(),
+       _store = store ?? LlamadartModelStore(),
+       _platform = platform ?? LocalModelPlatformSupport.current();
+
+  final AppDatabase Function() _getDb;
+  final LocalModelRuntime _runtime;
+  final LocalModelStore _store;
+  final LocalModelPlatformSupport _platform;
+
+  LocalModelState _state = const LocalModelState();
+  Future<void>? _initFuture;
+  ModelDownloadCancelToken? _downloadToken;
+  Future<void> _queue = Future<void>.value();
+  bool _disposed = false;
+
+  LocalModelState get state => _state;
+
+  LocalModelTier get selectedTier => _state.selectedTier;
+
+  bool get isReady => _state.isReady;
+
+  Future<void> initialize() => _initFuture ??= _initialize();
+
+  Future<void> _initialize() async {
+    var selected = LocalModelTier.standard;
+    try {
+      final raw = await _getDb().getSetting(SettingsKeys.localModelTier);
+      selected = LocalModelTier.values.firstWhere(
+        (tier) => tier.name == raw,
+        orElse: () => LocalModelTier.standard,
+      );
+    } catch (_) {
+      // Reading the preference is best-effort; default to the 2B tier.
+    }
+
+    final support = _platform;
+    final installed = <LocalModelTier>{};
+    if (support.supported) {
+      for (final tier in LocalModelTier.values) {
+        try {
+          if (await _store.locate(LocalModelCatalog.of(tier)) != null) {
+            installed.add(tier);
+          }
+        } catch (_) {
+          // A missing directory or plugin is treated as "not downloaded".
+        }
+      }
+    }
+    _update(
+      _state.copyWith(
+        initialized: true,
+        supported: support.supported,
+        unsupportedReason: support.reason,
+        selectedTier: selected,
+        installedTiers: installed,
+      ),
+    );
+  }
+
+  Future<void> selectTier(LocalModelTier tier) async {
+    await initialize();
+    if (!_state.supported) {
+      throw LocalModelException(_state.unsupportedReason ?? '当前设备不支持本地模型');
+    }
+    if (_state.downloadingTier != null) {
+      throw LocalModelException('模型下载中，请等待完成或取消后再切换档位');
+    }
+    if (_state.selectedTier == tier) return;
+    await _getDb().setSetting(SettingsKeys.localModelTier, tier.name);
+    _update(_state.copyWith(selectedTier: tier, loadError: null));
+    if (_state.loadedTier != null && _state.loadedTier != tier) {
+      await unload();
+    }
+  }
+
+  /// Downloads [tier] and selects it once complete. If another tier is
+  /// currently selected it keeps working while this download runs.
+  Future<void> download(LocalModelTier tier) async {
+    await initialize();
+    if (!_state.supported) {
+      throw LocalModelException(_state.unsupportedReason ?? '当前设备不支持本地模型');
+    }
+    if (_state.downloadingTier != null) {
+      throw LocalModelException('已有模型正在下载，请等待完成或取消');
+    }
+    if (_state.isInstalled(tier)) {
+      if (_state.selectedTier != tier) await selectTier(tier);
+      return;
+    }
+
+    final spec = LocalModelCatalog.of(tier);
+    final token = ModelDownloadCancelToken();
+    _downloadToken = token;
+    _update(
+      _state.copyWith(
+        downloadingTier: tier,
+        downloadProgress: 0,
+        downloadReceivedBytes: 0,
+        downloadTotalBytes: spec.totalBytes,
+        downloadError: null,
+      ),
+    );
+
+    try {
+      await _store.download(
+        spec,
+        cancelToken: token,
+        onProgress: (received, total) {
+          if (_disposed || !identical(_downloadToken, token)) return;
+          final fraction = total > 0
+              ? (received / total).clamp(0.0, 1.0).toDouble()
+              : 0.0;
+          _update(
+            _state.copyWith(
+              downloadProgress: fraction,
+              downloadReceivedBytes: received,
+              downloadTotalBytes: total,
+            ),
+          );
+        },
+      );
+      if (token.isCancelled) throw const LocalModelDownloadCancelled();
+      if (_disposed || !identical(_downloadToken, token)) return;
+
+      try {
+        await _getDb().setSetting(SettingsKeys.localModelTier, tier.name);
+      } catch (_) {
+        // Selection still updates in memory; persistence retries on next tap.
+      }
+      _update(
+        _state.copyWith(
+          selectedTier: tier,
+          installedTiers: {..._state.installedTiers, tier},
+          downloadingTier: null,
+          downloadProgress: 1,
+          downloadReceivedBytes: spec.totalBytes,
+          downloadTotalBytes: spec.totalBytes,
+          downloadError: null,
+          loadError: null,
+        ),
+      );
+      if (_state.loadedTier != null && _state.loadedTier != tier) {
+        await unload();
+      }
+    } on LocalModelDownloadCancelled {
+      if (identical(_downloadToken, token)) {
+        _update(
+          _state.copyWith(
+            downloadingTier: null,
+            downloadProgress: 0,
+            downloadReceivedBytes: 0,
+            downloadError: null,
+          ),
+        );
+      }
+    } on LocalModelException catch (error) {
+      if (identical(_downloadToken, token)) {
+        _update(
+          _state.copyWith(downloadingTier: null, downloadError: error.message),
+        );
+      }
+      rethrow;
+    } catch (error) {
+      final message = _describeDownloadError(error);
+      if (identical(_downloadToken, token)) {
+        _update(_state.copyWith(downloadingTier: null, downloadError: message));
+      }
+      throw LocalModelException(message);
+    } finally {
+      if (identical(_downloadToken, token)) _downloadToken = null;
+    }
+  }
+
+  void cancelDownload() {
+    _downloadToken?.cancel();
+  }
+
+  Future<void> deleteTier(LocalModelTier tier) async {
+    await initialize();
+    if (_state.downloadingTier == tier) {
+      throw LocalModelException('请先取消正在进行的下载');
+    }
+    if (_state.loadedTier == tier) {
+      await unload();
+    }
+    await _store.remove(LocalModelCatalog.of(tier));
+    final installed = {..._state.installedTiers}..remove(tier);
+    _update(
+      _state.copyWith(
+        installedTiers: installed,
+        downloadError: null,
+        loadError: null,
+      ),
+    );
+  }
+
+  Future<void> unload() async {
+    await _exclusive(() async {
+      if (_state.loadedTier == null && !_runtime.isLoaded) return;
+      try {
+        await _runtime.unload();
+      } catch (_) {
+        // Releasing memory is best-effort.
+      }
+      _update(_state.copyWith(loadedTier: null, loadError: null));
+    });
+  }
+
+  /// Cancels any download, unloads the model and removes every tier. Used by
+  /// "清空本机数据".
+  Future<void> resetAll() async {
+    final token = _downloadToken;
+    _downloadToken = null;
+    token?.cancel();
+    await _exclusive(() async {
+      try {
+        await _runtime.unload();
+      } catch (_) {
+        // Best-effort cleanup.
+      }
+    });
+    for (final tier in LocalModelTier.values) {
+      try {
+        await _store.remove(LocalModelCatalog.of(tier));
+      } catch (_) {
+        // Best-effort cleanup; the remaining tier is re-detected on restart.
+      }
+    }
+    try {
+      await _getDb().setSetting(SettingsKeys.localModelTier, '');
+    } catch (_) {
+      // The database may already be cleared.
+    }
+    _update(
+      LocalModelState(
+        initialized: true,
+        supported: _platform.supported,
+        unsupportedReason: _platform.reason,
+      ),
+    );
+  }
+
+  /// Runs [messages] on [tier], loading the model on demand.
+  Future<String> complete({
+    required LocalModelTier tier,
+    required List<LocalPromptMessage> messages,
+    required int maxTokens,
+    double temperature = 0.1,
+    bool jsonMode = true,
+  }) async {
+    await initialize();
+    if (!_state.supported) {
+      throw LocalModelException(_state.unsupportedReason ?? '当前设备不支持本地模型');
+    }
+    final needsVision = messages.any((message) => message.imagePath != null);
+    if (needsVision && !tier.supportsVision) {
+      throw LocalModelException(liteVisionUnsupportedMessage);
+    }
+    if (!_state.isInstalled(tier)) {
+      throw LocalModelException(
+        '本地模型尚未下载，请到「我的 → AI 功能 → 本地模型」下载 ${tier.label}',
+      );
+    }
+    final paths = await _store.locate(LocalModelCatalog.of(tier));
+    if (paths == null) {
+      throw LocalModelException('本地模型文件不完整，请重新下载 ${tier.label}');
+    }
+
+    return _exclusive(() async {
+      await _ensureLoadedLocked(tier, paths);
+      try {
+        return await _runtime.complete(
+          tier: tier,
+          messages: messages,
+          maxTokens: maxTokens,
+          temperature: temperature,
+          jsonMode: jsonMode,
+        );
+      } on LocalModelException {
+        rethrow;
+      } catch (error) {
+        throw LocalModelException(_describeInferenceError(error));
+      }
+    });
+  }
+
+  Future<void> _ensureLoadedLocked(
+    LocalModelTier tier,
+    LocalModelPaths paths,
+  ) async {
+    if (_state.loadedTier == tier && _runtime.isLoaded) return;
+    _update(_state.copyWith(loadingTier: tier, loadError: null));
+    try {
+      if (_runtime.isLoaded) await _runtime.unload();
+      await _runtime.load(
+        tier: tier,
+        modelPath: paths.modelPath,
+        projectorPath: paths.projectorPath,
+      );
+      _update(
+        _state.copyWith(loadedTier: tier, loadingTier: null, loadError: null),
+      );
+    } on LocalModelException catch (error) {
+      _update(
+        _state.copyWith(
+          loadedTier: null,
+          loadingTier: null,
+          loadError: error.message,
+        ),
+      );
+      rethrow;
+    } catch (error) {
+      final message = _describeInferenceError(error);
+      _update(
+        _state.copyWith(
+          loadedTier: null,
+          loadingTier: null,
+          loadError: message,
+        ),
+      );
+      throw LocalModelException(message);
+    }
+  }
+
+  Future<T> _exclusive<T>(Future<T> Function() action) {
+    final completer = Completer<void>();
+    final previous = _queue;
+    _queue = completer.future;
+    return previous.then((_) => action()).whenComplete(completer.complete);
+  }
+
+  void _update(LocalModelState next) {
+    if (_disposed) return;
+    _state = next;
+    notifyListeners();
+  }
+
+  static String _describeDownloadError(Object error) {
+    if (error is LocalModelException) return error.message;
+    final raw = error.toString().toLowerCase();
+    if (raw.contains('space')) return '手机存储空间不足，无法下载本地模型';
+    if (raw.contains('timeout') || raw.contains('timed out')) {
+      return '下载超时，请检查网络后重试';
+    }
+    return '模型下载失败，请检查网络后重试';
+  }
+
+  static String _describeInferenceError(Object error) {
+    if (error is LocalModelException) return error.message;
+    final raw = error.toString();
+    final lower = raw.toLowerCase();
+    if (lower.contains('out of memory') ||
+        lower.contains('failed to allocate') ||
+        lower.contains('bad_alloc')) {
+      return '本地模型内存不足，请关闭其他应用，或切换到 0.8B 极速档';
+    }
+    final detail = raw.length > 160 ? '${raw.substring(0, 160)}…' : raw;
+    return '本地模型推理失败：$detail';
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    final token = _downloadToken;
+    _downloadToken = null;
+    token?.cancel();
+    unawaited(_runtime.dispose());
+    super.dispose();
+  }
+}

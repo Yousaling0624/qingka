@@ -13,6 +13,7 @@ class SettingsKeys {
   static const aiTargetsSignature = 'ai.targets.signature';
   static const aiTargetsCache = 'ai.targets.cache';
   static const aiTargetsUpdatedAt = 'ai.targets.updatedAt';
+  static const localModelTier = 'ai.local.tier';
   static const trendAdviceCachePrefix = 'ai.trendAdvice.cache.';
   static const trendAdviceAttemptPrefix = 'ai.trendAdvice.attempt.';
   static const fastingEnabled = 'fasting.enabled';
@@ -457,6 +458,7 @@ class FoodEstimate {
     this.units = const [],
     this.confidence = 0.6,
     this.assumptions = const [],
+    this.local = false,
   });
 
   final String name;
@@ -474,6 +476,26 @@ class FoodEstimate {
   final double confidence;
   final List<String> assumptions;
 
+  /// Whether this estimate came from the on-device model.
+  final bool local;
+
+  FoodEstimate copyWith({List<String>? assumptions, bool? local}) =>
+      FoodEstimate(
+        name: name,
+        grams: grams,
+        calories: calories,
+        proteinG: proteinG,
+        fatG: fatG,
+        carbsG: carbsG,
+        sodiumMg: sodiumMg,
+        category: category,
+        portionLabel: portionLabel,
+        units: units,
+        confidence: confidence,
+        assumptions: assumptions ?? this.assumptions,
+        local: local ?? this.local,
+      );
+
   double get _per100 => grams <= 0 ? 0 : 100 / grams;
 
   double get caloriesPer100g => calories * _per100;
@@ -489,12 +511,16 @@ class AiFoodResult {
     this.note,
     this.imageQuality,
     this.mock = false,
+    this.local = false,
   });
 
   final List<AiFoodItem> items;
   final String? note;
   final String? imageQuality;
   final bool mock;
+
+  /// Whether the result came from the on-device model.
+  final bool local;
 
   double get totalCalories =>
       items.fold(0.0, (sum, item) => sum + item.calories);
@@ -508,6 +534,7 @@ class AiDescribeResult {
     this.mealType,
     this.note,
     this.mock = false,
+    this.local = false,
   });
 
   /// Complete updated draft list after applying the user's latest message.
@@ -522,6 +549,9 @@ class AiDescribeResult {
 
   final String? note;
   final bool mock;
+
+  /// Whether the result came from the on-device model.
+  final bool local;
 
   double get totalCalories =>
       items.fold(0.0, (sum, item) => sum + item.calories);
