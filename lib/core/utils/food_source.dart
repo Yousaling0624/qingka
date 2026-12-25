@@ -65,7 +65,8 @@ FoodSourceInfo foodSourceInfo(String source) {
     'barcode' => const FoodSourceInfo(
       label: '条码营养库',
       shortLabel: '条码',
-      description: '来自 Open Food Facts 商品条码库，每 100g 数值供参考，可按包装营养成分表微调',
+      description:
+          '来自 Open Food Facts、国家营养标签库与追溯平台等公开条码库，每 100g 数值供参考，可按包装营养成分表微调',
       estimated: false,
     ),
     _ => const FoodSourceInfo(

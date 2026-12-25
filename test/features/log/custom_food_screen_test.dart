@@ -89,6 +89,8 @@ void main() {
     String? barcode,
     Food? prefill,
     bool autoEstimate = false,
+    bool autoLabel = false,
+    bool autoPhoto = false,
   }) {
     final router = GoRouter(
       initialLocation: '/',
@@ -111,6 +113,8 @@ void main() {
             barcode: barcode,
             prefill: prefill,
             autoEstimate: autoEstimate,
+            autoLabel: autoLabel,
+            autoPhoto: autoPhoto,
           ),
         ),
       ],
@@ -139,6 +143,8 @@ void main() {
     String? barcode,
     Food? prefill,
     bool autoEstimate = false,
+    bool autoLabel = false,
+    bool autoPhoto = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -154,6 +160,8 @@ void main() {
         barcode: barcode,
         prefill: prefill,
         autoEstimate: autoEstimate,
+        autoLabel: autoLabel,
+        autoPhoto: autoPhoto,
       ),
     );
     await tester.pumpAndSettle();
@@ -326,6 +334,86 @@ void main() {
     expect(bound.caloriesPer100g, 40);
   });
 
+  testWidgets('new barcode-bound food may save with zero calories', (
+    tester,
+  ) async {
+    final now = DateTime(2026, 12, 25);
+    final water = Food(
+      id: 'barcode-6978193750023',
+      name: '天际峰 天然水',
+      pinyin: '',
+      category: '饮品',
+      caloriesPer100g: 0,
+      proteinPer100g: 0,
+      fatPer100g: 0,
+      carbsPer100g: 0,
+      sodiumPer100g: 0,
+      defaultPortionGrams: 550,
+      portionLabel: '1瓶',
+      unitsJson: '[{"label":"瓶","grams":550}]',
+      source: 'barcode',
+      isCustom: false,
+      createdAt: now,
+      updatedAt: now,
+    );
+    await openForm(tester, null, prefill: water, barcode: '6978193750023');
+    expect(_text(tester, 0), '天际峰 天然水');
+
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('打开表单'), findsOneWidget);
+    final bound = await db.getFoodById('barcode-6978193750023');
+    expect(bound, isNotNull);
+    expect(bound!.name, '天际峰 天然水');
+    expect(bound.caloriesPer100g, 0);
+    expect(bound.defaultPortionGrams, 550);
+    expect(bound.portionLabel, '1瓶');
+  });
+
+  testWidgets('editing a saved zero-calorie barcode food is allowed', (
+    tester,
+  ) async {
+    await _insertFood(
+      db,
+      id: 'barcode-6978193750023',
+      name: '天际峰 天然水',
+      category: '饮品',
+      calories: 0,
+      protein: 0,
+      fat: 0,
+      carbs: 0,
+      sodium: 0,
+      portionGrams: 550,
+      portionLabel: '1瓶',
+      unitsJson: '[{"label":"瓶","grams":550}]',
+      source: 'barcode',
+      isCustom: false,
+    );
+    final existing = await db.getFoodById('barcode-6978193750023');
+
+    await openForm(tester, existing);
+    await tester.enterText(_field(5), '10');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('打开表单'), findsOneWidget);
+    final updated = await db.getFoodById('barcode-6978193750023');
+    expect(updated!.caloriesPer100g, 0);
+    expect(updated.sodiumPer100g, 10);
+  });
+
+  testWidgets('manual custom food still rejects zero calories', (tester) async {
+    await openForm(tester, null);
+
+    await tester.enterText(_field(0), '白开水');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('每 100g 热量不能为 0'), findsOneWidget);
+    expect(await db.findFoodByName('白开水'), isNull);
+  });
+
   testWidgets(
     'autoEstimate fills nutrition for barcode item without nutrition',
     (tester) async {
@@ -373,6 +461,26 @@ void main() {
       expect(_text(tester, 0), '奥利奥夹心饼干');
     },
   );
+
+  testWidgets('autoLabel opens the label photo sheet for a new barcode', (
+    tester,
+  ) async {
+    await openForm(tester, null, barcode: '6978193750023', autoLabel: true);
+
+    expect(find.textContaining('拍下包装上的「营养成分表」'), findsOneWidget);
+    expect(find.text('从相册选择'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('autoPhoto opens the photo add sheet for a new barcode', (
+    tester,
+  ) async {
+    await openForm(tester, null, barcode: '6978193750023', autoPhoto: true);
+
+    expect(find.text('拍照添加食物'), findsOneWidget);
+    expect(find.text('从相册选择'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('AI one-tap fill reuses the local library serving', (
     tester,
