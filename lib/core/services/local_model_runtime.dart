@@ -64,8 +64,8 @@ abstract class LocalModelRuntime {
 
 /// llama.cpp GGUF runtime backed by `llamadart`.
 ///
-/// Both tiers always run on CPU with thinking disabled: the 0.8B tier is
-/// explicitly non-thinking, and the 2B tier gets much faster, more stable JSON
+/// All tiers always run on CPU with thinking disabled: the 0.8B tier is
+/// explicitly non-thinking, and the 2B tiers get much faster, more stable JSON
 /// for recognition when it answers directly. Recognition prompts are short,
 /// so a compact context keeps RAM bounded on phones.
 class LlamaLocalRuntime implements LocalModelRuntime {
@@ -141,7 +141,7 @@ class LlamaLocalRuntime implements LocalModelRuntime {
           penalty: 1.05,
         ),
         // Qwen3.5 templates only open a think block when this is true. Keep it
-        // off for both tiers so recognition returns JSON directly.
+        // off for all tiers so recognition returns JSON directly.
         enableThinking: false,
         responseFormat: jsonMode ? const {'type': 'json_object'} : null,
       );

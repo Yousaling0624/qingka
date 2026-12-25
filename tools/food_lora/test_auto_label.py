@@ -717,9 +717,11 @@ class AutoLabelUnitTests(unittest.TestCase):
             # CLI parsing and header wiring via main()
             cli_out = root / "out_cli"
             seen_headers: dict[str, str] = {}
+            seen_extra_body: list[dict] = []
 
             def cli_completion(cfg, messages, temperature):
                 seen_headers.update(cfg.extra_headers or {})
+                seen_extra_body.append(dict(cfg.extra_body or {}))
                 return json.dumps(
                     {"dishes": [gongbao(250, 500)]}, ensure_ascii=False
                 )
@@ -742,6 +744,10 @@ class AutoLabelUnitTests(unittest.TestCase):
                 "1",
                 "--session-id",
                 "cli-session-1",
+                "--extra-body",
+                '{"thinking": {"type": "disabled"}}',
+                "--reasoning-effort",
+                "none",
                 "--extra-headers",
                 '{"X-Custom": "yes"}',
                 "--quiet",
@@ -757,11 +763,58 @@ class AutoLabelUnitTests(unittest.TestCase):
                 self.assertEqual(al.main(argv), 0)
             self.assertEqual(seen_headers["x-opencode-session"], "cli-session-1")
             self.assertEqual(seen_headers["X-Custom"], "yes")
+            self.assertEqual(
+                seen_extra_body[-1],
+                {"thinking": {"type": "disabled"}, "reasoning_effort": "none"},
+            )
             report_cli = json.loads(
                 (cli_out / "auto_label_report.json").read_text(encoding="utf-8")
             )
             self.assertEqual(report_cli["images_total"], 1)
             self.assertTrue(report_cli["options"]["has_session_header"])
+            self.assertEqual(
+                report_cli["options"]["extra_body"]["reasoning_effort"], "none"
+            )
+
+            # image_hints: passed into user text and isolated from old prompt cache
+            hints_out = root / "out_hints"
+            seen_texts: list[str] = []
+
+            def hint_completion(cfg, messages, temperature):
+                seen_texts.append(messages[1]["content"][0]["text"])
+                return json.dumps(
+                    {"dishes": [gongbao(250, 500)]}, ensure_ascii=False
+                )
+
+            hint_common = dict(
+                images_dir=images_dir,
+                out_dir=hints_out,
+                base_url="http://127.0.0.1:8000/v1",
+                model="fake-teacher",
+                samples=1,
+                retries=0,
+                seed_foods_path=SEED_FOODS,
+                ai_service_path=AI_SERVICE,
+                image_hints={"a.jpg": "宫保鸡丁"},
+                quiet=True,
+            )
+            with mock.patch.object(
+                al, "_chat_completion", side_effect=hint_completion
+            ):
+                al.auto_label(**hint_common)
+                hinted = [t for t in seen_texts if "原始分类标签为" in t]
+                self.assertEqual(len(hinted), 1)
+                self.assertIn("原始分类标签为「宫保鸡丁」", hinted[0])
+                n_after_first = len(seen_texts)
+
+                # Resume with the same prompt reuses cache; change hints -> re-calls
+                al.auto_label(**{**hint_common, "resume": True})
+                self.assertEqual(len(seen_texts), n_after_first)
+                al.auto_label(
+                    **{**hint_common, "resume": True, "image_hints": {"a.jpg": "红烧肉"}},
+                )
+                self.assertEqual(len(seen_texts), n_after_first + 1)
+                self.assertIn("原始分类标签为「红烧肉」", seen_texts[-1])
 
 
 if __name__ == "__main__":
