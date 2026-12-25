@@ -32,7 +32,7 @@ extension LocalModelAcceleratorInfo on LocalModelAccelerator {
   };
 
   String get description => switch (this) {
-    LocalModelAccelerator.auto => '优先用手机 GPU 加速推理（GGUF 走 Vulkan，.litertlm 走 LiteRT-LM GPU）；设备不支持或初始化失败时自动回退 CPU。',
+    LocalModelAccelerator.auto => '优先用手机 GPU 加速推理（Android GGUF 先试 Vulkan、再试 OpenCL，.litertlm 走 LiteRT-LM GPU）；设备不支持或初始化失败时自动回退 CPU。',
     LocalModelAccelerator.cpu => '始终用 CPU 推理，最稳妥但更慢、更耗电。',
   };
 }

@@ -102,9 +102,10 @@ flutter:
         - asset: assets/fonts/Manrope-700.ttf
           weight: 700
 
-# 本地推理运行时：llama.cpp 负责 .gguf（GPU 不可用或 Vulkan 被拒时回退 CPU），
-# LiteRT-LM 负责 .litertlm（GPU 优先，失败回退 CPU）。不打包 OpenCL 模块；
-# windows-arm64 / macos-x86_64 没有 LiteRT-LM 原生库，只选 llama.cpp。
+# 本地推理运行时：llama.cpp 负责 .gguf（Android 先试 Vulkan，再试 OpenCL 以覆盖
+# 拒绝专有 Vulkan 驱动的 Adreno GPU，均不可用时回退 CPU），LiteRT-LM 负责
+# .litertlm（GPU 优先，失败回退 CPU）；windows-arm64 / macos-x86_64 没有
+# LiteRT-LM 原生库，只选 llama.cpp。
 hooks:
   user_defines:
     llamadart:
@@ -137,6 +138,7 @@ hooks:
           android-arm64:
             - cpu
             - vulkan
+            - opencl
           android-x64:
             - cpu
           linux-x64:

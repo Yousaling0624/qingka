@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart'
     show
         ComputeDevice,
+        GpuBackend,
         LlamaCppModelParams,
         LlamaModel,
         LiteRtLmModelParams,
@@ -12,14 +13,17 @@ import 'package:qingka/core/services/local_model_runtime.dart';
 class _FakeEngine implements LocalInferenceEngine {
   _FakeEngine({
     Map<ComputeDevice, Object>? loadFailures,
+    Map<GpuBackend?, Object>? backendFailures,
     this.reportAfterLoad,
     this.reportAfterComplete,
     this.completeFailures = 0,
     this.emptyCompletions = 0,
     this.failingCompletionsAfterReport = 0,
-  }) : loadFailures = loadFailures ?? const {};
+  }) : loadFailures = loadFailures ?? const {},
+       backendFailures = backendFailures ?? const {};
 
   final Map<ComputeDevice, Object> loadFailures;
+  final Map<GpuBackend?, Object> backendFailures;
   final LocalEngineReport? reportAfterLoad;
   final LocalEngineReport? reportAfterComplete;
   int completeFailures;
@@ -39,7 +43,10 @@ class _FakeEngine implements LocalInferenceEngine {
     required ModelParams params,
   }) async {
     loadParams.add(params);
-    final failure = loadFailures[params.device];
+    final backend = params is LlamaCppModelParams
+        ? params.preferredBackend
+        : null;
+    final failure = backendFailures[backend] ?? loadFailures[params.device];
     if (failure != null) throw failure;
     _report = reportAfterLoad;
   }
@@ -117,10 +124,119 @@ void main() {
       expect(engines, hasLength(2));
       expect(engines[0].loadParams.single, isA<LlamaCppModelParams>());
       expect(engines[0].loadParams.single.device, ComputeDevice.gpu);
+      expect(
+        (engines[0].loadParams.single as LlamaCppModelParams).preferredBackend,
+        GpuBackend.auto,
+      );
       expect(engines[0].disposed, isTrue);
       expect(engines[1].loadParams.single.device, ComputeDevice.cpu);
       expect(runtime.isLoaded, isTrue);
       expect(runtime.activeDevice, LocalModelDevice.cpu);
+      expect(runtime.fellBackToCpu, isTrue);
+    });
+
+    test('Android GGUF tries Vulkan then OpenCL before CPU', () async {
+      final engines = <_FakeEngine>[];
+      final runtime = LlamaLocalRuntime(
+        isAndroid: true,
+        engineFactory: () {
+          final engine = engines.isEmpty
+              ? _FakeEngine(
+                  backendFailures: {
+                    GpuBackend.vulkan: Exception('vulkan refused'),
+                  },
+                )
+              : _FakeEngine(
+                  reportAfterLoad: const LocalEngineReport(
+                    device: LocalModelDevice.gpu,
+                  ),
+                );
+          engines.add(engine);
+          return engine;
+        },
+      );
+
+      await runtime.load(
+        tier: LocalModelTier.standard,
+        modelPath: '/models/Qwen3.5-2B.gguf',
+      );
+
+      expect(engines, hasLength(2));
+      final vulkan = engines[0].loadParams.single as LlamaCppModelParams;
+      expect(vulkan.device, ComputeDevice.gpu);
+      expect(vulkan.preferredBackend, GpuBackend.vulkan);
+      expect(engines[0].disposed, isTrue);
+      final opencl = engines[1].loadParams.single as LlamaCppModelParams;
+      expect(opencl.device, ComputeDevice.gpu);
+      expect(opencl.preferredBackend, GpuBackend.opencl);
+      expect(runtime.activeDevice, LocalModelDevice.gpu);
+      expect(runtime.fellBackToCpu, isFalse);
+    });
+
+    test(
+      'Android GGUF falls back to CPU when Vulkan and OpenCL fail',
+      () async {
+        final engines = <_FakeEngine>[];
+        final runtime = LlamaLocalRuntime(
+          isAndroid: true,
+          engineFactory: () {
+            final engine = engines.length < 2
+                ? _FakeEngine(
+                    backendFailures: {
+                      (engines.isEmpty ? GpuBackend.vulkan : GpuBackend.opencl):
+                          Exception('gpu refused'),
+                    },
+                  )
+                : _FakeEngine(
+                    reportAfterLoad: const LocalEngineReport(
+                      device: LocalModelDevice.cpu,
+                    ),
+                  );
+            engines.add(engine);
+            return engine;
+          },
+        );
+
+        await runtime.load(
+          tier: LocalModelTier.standard,
+          modelPath: '/models/Qwen3.5-2B.gguf',
+        );
+
+        expect(engines, hasLength(3));
+        expect(engines[2].loadParams.single.device, ComputeDevice.cpu);
+        expect(runtime.activeDevice, LocalModelDevice.cpu);
+        expect(runtime.fellBackToCpu, isTrue);
+      },
+    );
+
+    test('non-Android GGUF does not try OpenCL', () async {
+      final engines = <_FakeEngine>[];
+      final runtime = LlamaLocalRuntime(
+        isAndroid: false,
+        engineFactory: () {
+          final engine = engines.isEmpty
+              ? _FakeEngine(
+                  loadFailures: {
+                    ComputeDevice.gpu: Exception('metal unavailable'),
+                  },
+                )
+              : _FakeEngine(
+                  reportAfterLoad: const LocalEngineReport(
+                    device: LocalModelDevice.cpu,
+                  ),
+                );
+          engines.add(engine);
+          return engine;
+        },
+      );
+
+      await runtime.load(
+        tier: LocalModelTier.standard,
+        modelPath: '/models/Qwen3.5-2B.gguf',
+      );
+
+      expect(engines, hasLength(2));
+      expect(engines[1].loadParams.single.device, ComputeDevice.cpu);
       expect(runtime.fellBackToCpu, isTrue);
     });
 
