@@ -5,13 +5,14 @@
 | 文件 | 用途 |
 |---|---|
 | `train_qwen35_food_lora.ipynb` | **Colab 训练笔记本**（安装 → 数据 → 训练 → 评测 → 导出 → 推理） |
+| `train_remote.py` | 无笔记本的 CLI 训练脚本（参数同笔记本，仅 warmup 用固定 5 步而非比例 3%；在 VM 内打印 `[QK]` 进度并保存评测报告，已在 T4 实测跑通） |
 | `build_dataset.py` | 从 `assets/seed_foods.json` 生成文本训练集（复用 `ai_service.dart` 的原始系统提示词） |
 | `build_vision_dataset.py` | 把「照片 + 菜品营养 CSV」转成视觉训练集（照片识别 JSON 契约） |
 | `eval_utils.py` | 评测打分（JSON 合法率、schema、热量误差、菜名/单位/`meal_type` 等） |
 | `vision_labels.example.csv` | 视觉数据 CSV 模板 |
 | `test_*.py` | 上述脚本的单元测试（仅标准库） |
 
-> 本目录的 Python 代码已在本机通过单元测试与数据集自检；**训练本身没有在本机执行**（本机只有 6GB 显存的 RTX 4050，目标环境是 Colab 的 T4/L4/A100）。笔记本的安装命令和训练参数来自 Unsloth 官方 Qwen3.5-2B notebook（2026-12），但请以第一次实际运行的结果为准。
+> 本目录的 Python 代码已通过单元测试（`python -m unittest discover -s tools/food_lora`）；**已在 Colab 免费版 T4 上完整跑通过首轮训练与评测**（结果见第 5 节「首轮真实训练结果」），其中 text 模式由 `tools/food_lora/train_remote.py` 通过 Colab CLI 在 T4 上实测完成。
 
 ---
 
@@ -24,8 +25,8 @@ Qwen3.5-2B 本身就是中文优先的模型，**不需要再训「中文语言�
 | 解决什么 | `describe` 一句话记录、`estimate` 菜名+克数、`profile` 一份的量；严格 JSON、单位换算、增删改 | 照片 → `{"dishes":[...]}`：菜名、份量、营养、bbox |
 | 需要数据 | 不需要图片；`seed_foods.json` 540 种食物自动生成约 2.8k 样本 | 需要带标注的中餐照片（CSV，见第 8 节） |
 | 模型能力 | 冻结视觉层，只训语言层 | `finetune_vision_layers=True`，视觉+语言一起训 |
-| 显存 | 16-bit LoRA 约 5GB（T4 16GB 可跑） | 同样约 5GB 起；图片分辨率越高越吃显存 |
-| 训练时间（估） | T4 约 2–4 小时；L4 约 1–1.5 小时；A100 约 30–45 分钟 | 取决于图片数量，1k–2k 张约 2–4 小时（T4） |
+| 显存 | T4 实测峰值 11.24GB（float32 训练 + 梯度卸载）；T4 16GB 可跑 | 约 5GB 起；图片分辨率越高越吃显存 |
+| 训练时间 | **T4 实测 69.9 分钟**（2.8k × 3 epoch，float32）；L4 / A100 支持 bf16 会更快 | 取决于图片数量，1k–2k 张约 2–4 小时（T4，估） |
 
 **预期管理**：
 
@@ -62,18 +63,24 @@ Qwen3.5-2B 本身就是中文优先的模型，**不需要再训「中文语言�
 - GPU 池随时间变化：常见 **T4 16GB、L4、G4、A100、H100**；具体给哪张卡「视可用性而定」，付费用户优先级更高，但不保证。
 - 免费版一般最长 12 小时；Pro+ 在 CU 足够时可连续执行最多 24 小时；空闲超时和 VM 最长寿命没有公开固定值。
 - 免费版禁止绕过 Notebook UI 的非交互用法（SSH、远程桌面、分布式 worker 等）；付费方案解除这些限制。
-- **Colab 运行时会随时被回收**：所有产物必须写到 Google Drive 或 Hugging Face Hub。本笔记本默认把 checkpoint、adapter、评测报告写到 Drive。
+- **Colab 运行时会随时被回收**：所有产物必须写到 Google Drive 或 Hugging Face Hub。本笔记本默认把 checkpoint、adapter、评测报告写到 Drive。用 CLI 跑时不挂 Drive 的话，务必在训练结束立刻 `colab download` 拉回本机（本轮就是这样做的）。
+
+补充实测经验（2026-12-25）：
+
+- **免费版 T4 其实跑完了一次完整的非交互训练**：用 `uv tool install google-colab-cli` 安装后登录，运行 `colab new -s qingka-t4 --gpu T4` → `colab exec -s qingka-t4 --timeout 0 -f tools/food_lora/train_remote.py`，全程约 82 分钟无中断。注意官方 FAQ 对免费版绕过 Notebook UI 的非交互使用有限制条款（本轮 `colab usage` 在余额 0 CU 的免费账号上显示 `Usage rate: 1.32/hr`，其口径以 Google 为准），稳妥起见长跑建议用笔记本界面或付费版。
+- **Windows 上用 Colab CLI 的坑**：官方 README 写不支持 Windows（本机实测可跑），但终端是 GBK 编码时，遇到 Unsloth 的 🦥 emoji 会抛 `UnicodeEncodeError: 'gbk' codec can't encode` 让本地客户端断开（远端任务不受影响，只是本地收不到输出）。解决：设 `PYTHONIOENCODING=utf-8`（PowerShell：`$env:PYTHONIOENCODING='utf-8'`）；Git Bash 用户下载 `/content/...` 路径前还要加 `MSYS_NO_PATHCONV=1`，否则 `/content` 会被转成 `C:/Program Files/Git/content`。
+- **`google-colab-cli` 的 `--timeout` 是「无输出超时」**：默认 30 秒静默就断开连接，长时间编译/训练时务必传 `--timeout 0`。
 
 ### 选哪张卡
 
 | GPU | 显存 | 2B 16-bit LoRA | 说明 |
 |---|---|---|---|
-| T4 | 16GB | 可以（约 5GB + 激活） | 免费版常见；不支持 bf16，Unsloth 自动用 fp16；首次编译 kernel 较慢 |
+| T4 | 16GB | 可以 | 免费版常见；T4 不支持 bf16，实测 Unsloth 对 Qwen3.5 自动回退 **float32** 训练（峰值显存约 11.2GB）；`unsloth install-kernels` 会跳过 flash_attn（需 sm80+），装 causal_conv1d + mamba_ssm |
 | L4 | 24GB | 很舒服 | Pro 常见；Ada 架构，比 T4 快 2–3 倍 |
-| A100 | 40GB | 很快 | 估算训练 30–45 分钟；CU 消耗也更高 |
+| A100 | 40GB | 很快 | 支持 bf16；预计 20–30 分钟（估算值）；CU 消耗更高 |
 | H100 / G4 | — | 可用 | 视可用性，2B 没必要刻意追 |
 
-**时间估算**（文本模式：2,776 条 × 3 epoch ≈ 8,300 样本，平均约 1,000 tokens，有效 batch 8）：T4 约 2–4 小时；L4 约 1–1.5 小时；A100 约 30–45 分钟。评测（10 条/任务 × 4 任务 × 2 个模型）另加约 10–25 分钟（T4）。实际以日志里的 `it/s` 为准。
+**实测**（2026-12-25，免费版 Colab T4，float32 训练，2,776 条 × 3 epoch = 1,041 步，有效 batch 8，torch 2.8.0 / transformers 5.2.0 / unsloth 2026.12.16）：训练耗时 **69.9 分钟**（约 15 步/分钟），峰值显存 **11.24GB**；微调后与基座各评 40 条（4 任务 × 10）耗时约 10 分钟，全程（含装包和下载模型）约 82 分钟。L4 / A100 支持 bf16，通常会更快（A100 预计 20–30 分钟级别，估算值）。
 
 ### 在中国大陆使用 Colab 的现实问题
 
@@ -186,7 +193,36 @@ val_unseen_foods: 156 条（26 种食物）
 - **再看行为**：`items exact`、`meal_type`、`name`、`unit` 应明显高于基座；这是 LoRA 最可靠的收益。
 - **最后看营养**：`kcal MAPE` 在 `profile`/`estimate` 上应明显低于基座（库内食物是记忆题）；`val_unseen_foods.jsonl` 上的数值误差不会太好，属于正常泛化水平。
 - **别只看 loss**：loss 低不等于 JSON 合法；以 `eval_report.json` 为准。
-- 本机只能验证脚本与评测逻辑（`python -m unittest discover -s tools/food_lora`）；真实数值需要你在 Colab 跑一次得到。
+
+### 首轮真实训练结果（2026-12-25，T4 免费版，text 模式，r=16, 3 epoch）
+
+验证集每任务抽 10 条、共 40 条（同一批样本，贪心解码 `max_new_tokens=384`）：
+
+| 指标（全体 40 条） | 基座 Qwen3.5-2B | 微调后 |
+|---|---:|---:|
+| 严格 JSON | 50% | **100%** |
+| JSON 可解析 / schema 合规 | 50% / 50% | **100% / 100%** |
+| 热量 MAPE（profile/estimate） | 76.1% | **20.8%** |
+| 热量误差 ≤20%（profile/estimate） | 40% | **80%** |
+| 菜名保留 | 100% | **100%** |
+| 单位一致（unit） | 10% | 60%（describe/followup 为 100%，profile 为 60%） |
+| 清单菜品完全一致 / meal_type 一致 | —（基座 describe 解析全失败） | **100% / 100%** |
+
+分任务（微调后）：`estimate` 热量 MAPE **8.5%**（90% 在 ±20% 内）、`describe` 清单菜品 100% 对、菜品热量 MAPE 11.3%、`followup` 增删改后清单 100% 对；`profile` 是弱项——MAPE 33.2%，`units` 对齐 60%，主要是「几克的单位到底叫份还是个/段」（如 寿司 预测 100g/1份 vs 种子库 25g/1个）记住了常见规格但没完全背下库里的 544 个单位。基座在 `describe`/`followup` 上 strict JSON 为 0%，因为会把 `"quantity": "半碗"`（字符串而非数值）和 `"]]"]` 这类括号写错——App 提示词明确禁止，基座不听。
+
+未见过食物泛化（`val_unseen_foods` 每任务抽 10 条、共 40 条，这 26 种菜名训练期完全没见过；`kcal MAPE` 受小热量基数影响极大，两者均值都被「无糖乌龙茶」这类 3 千卡/5 千卡样本放大，更应看 100% 的 JSON 与清单准确率）：
+
+| 指标（unseen 40 条） | 基座 | 微调后 |
+|---|---:|---:|
+| 严格 JSON / schema 合规 | 60% / 52.5% | **100% / 100%** |
+| `estimate` 热量误差 ≤20% | 30% | **70%** |
+| `describe`/`followup` 清单菜品完全一致 | 50%（仅统计解析成功的 10 条中的 5 条） | **100%** |
+| 清单内菜品热量误差 ≤20%（匹配项） | 0% | **51.7%** |
+| `meal_type` 正确 | 75% | **100%** |
+
+也就是说：**对没见过的菜名，模型学到的主要是「严格按 App 契约输出 + 不瞎改菜名 + 合理给家常份量」，热量数值只能当粗略常识估算**（56 个菜品级误差中位数约 19.6%，82% 在 ±50% 内）。在轻卡里，库内食物的精确热量本来就由本地库兜底；陌生菜靠模型估算正是这套 LoRA 最实用的落点。
+
+若要进一步压低 `profile` 单位对齐误差：可在 `build_dataset.py` 中给 `profile` 增加「直接背住 units[0]」的显式训练（加大 profile 占比），或对库内 544 种食物继续靠 App 的 `DescribeLogService.matchLocal` 本地库覆盖（已命中的食物本来就不吃模型营养值）。
 
 ---
 
