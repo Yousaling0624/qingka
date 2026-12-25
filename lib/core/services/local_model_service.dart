@@ -118,6 +118,7 @@ class LocalModelService extends ChangeNotifier {
     final generation = _resetGeneration;
     var selected = LocalModelTier.standard;
     var source = LocalModelDownloadSource.domestic;
+    var accelerator = LocalModelAccelerator.auto;
     try {
       final raw = await _getDb().getSetting(SettingsKeys.localModelTier);
       selected = LocalModelTier.values.firstWhere(
@@ -135,6 +136,15 @@ class LocalModelService extends ChangeNotifier {
       );
     } catch (_) {
       // Default to the domestic mirror when the preference cannot be read.
+    }
+    try {
+      final raw = await _getDb().getSetting(SettingsKeys.localModelAccelerator);
+      accelerator = LocalModelAccelerator.values.firstWhere(
+        (item) => item.name == raw,
+        orElse: () => LocalModelAccelerator.auto,
+      );
+    } catch (_) {
+      // GPU-first stays the default when the preference cannot be read.
     }
 
     final support = _platform;
@@ -159,8 +169,41 @@ class LocalModelService extends ChangeNotifier {
         selectedTier: selected,
         installedTiers: installed,
         downloadSource: source,
+        accelerator: accelerator,
       ),
     );
+  }
+
+  /// Switches between GPU-first (with CPU fallback) and CPU-only inference.
+  /// A loaded model is released so the next request reloads with the new
+  /// accelerator preference.
+  Future<void> setAccelerator(LocalModelAccelerator accelerator) async {
+    await initialize();
+    if (_state.downloadingTier != null) {
+      throw LocalModelException('模型下载中，请等待完成或取消后再切换加速方式');
+    }
+    // Queue behind any in-flight load or generation so a model loaded with the
+    // previous preference is released before the new one takes effect.
+    await _exclusive(() async {
+      if (_state.downloadingTier != null) {
+        throw LocalModelException('模型下载中，请等待完成或取消后再切换加速方式');
+      }
+      final previous = _state.accelerator;
+      if (previous == accelerator) return;
+      _update(_state.copyWith(accelerator: accelerator, loadError: null));
+      try {
+        await _getDb().setSetting(
+          SettingsKeys.localModelAccelerator,
+          accelerator.name,
+        );
+      } catch (_) {
+        if (_state.accelerator == accelerator) {
+          _update(_state.copyWith(accelerator: previous));
+        }
+        rethrow;
+      }
+      await _unloadLocked();
+    });
   }
 
   /// Switches the preferred download endpoint. The other endpoint remains an
@@ -321,16 +364,23 @@ class LocalModelService extends ChangeNotifier {
     );
   }
 
-  Future<void> unload() async {
-    await _exclusive(() async {
-      if (_state.loadedTier == null && !_runtime.isLoaded) return;
-      try {
-        await _runtime.unload();
-      } catch (_) {
-        // Releasing memory is best-effort.
-      }
-      _update(_state.copyWith(loadedTier: null, loadError: null));
-    });
+  Future<void> unload() => _exclusive(_unloadLocked);
+
+  Future<void> _unloadLocked() async {
+    if (_state.loadedTier == null && !_runtime.isLoaded) return;
+    try {
+      await _runtime.unload();
+    } catch (_) {
+      // Releasing memory is best-effort.
+    }
+    _update(
+      _state.copyWith(
+        loadedTier: null,
+        loadedDevice: null,
+        fellBackToCpu: false,
+        loadError: null,
+      ),
+    );
   }
 
   /// Cancels any download, unloads the model and removes every tier. Used by
@@ -357,6 +407,7 @@ class LocalModelService extends ChangeNotifier {
     try {
       await _getDb().setSetting(SettingsKeys.localModelTier, '');
       await _getDb().setSetting(SettingsKeys.localModelSource, '');
+      await _getDb().setSetting(SettingsKeys.localModelAccelerator, '');
     } catch (_) {
       // The database may already be cleared.
     }
@@ -416,8 +467,35 @@ class LocalModelService extends ChangeNotifier {
         rethrow;
       } catch (error) {
         throw LocalModelException(_describeInferenceError(error));
+      } finally {
+        // Sync even on failure: the runtime may have reloaded on CPU (GGUF)
+        // or fallen back during LiteRT-LM engine creation before throwing.
+        _syncRuntimeDevice();
       }
     });
+  }
+
+  /// Mirrors the runtime's active device after a load or first generation,
+  /// which is when LiteRT-LM can report a GPU -> CPU fallback.
+  void _syncRuntimeDevice() {
+    if (_state.loadedTier == null) return;
+    if (!_runtime.isLoaded) {
+      // A failed GPU decode retry can unload the engine without reloading.
+      _update(
+        _state.copyWith(
+          loadedTier: null,
+          loadedDevice: null,
+          fellBackToCpu: false,
+        ),
+      );
+      return;
+    }
+    final device = _runtime.activeDevice;
+    final fellBack = _runtime.fellBackToCpu;
+    if (_state.loadedDevice == device && _state.fellBackToCpu == fellBack) {
+      return;
+    }
+    _update(_state.copyWith(loadedDevice: device, fellBackToCpu: fellBack));
   }
 
   Future<void> _ensureLoadedLocked(
@@ -432,14 +510,23 @@ class LocalModelService extends ChangeNotifier {
         tier: tier,
         modelPath: paths.modelPath,
         projectorPath: paths.projectorPath,
+        accelerator: _state.accelerator,
       );
       _update(
-        _state.copyWith(loadedTier: tier, loadingTier: null, loadError: null),
+        _state.copyWith(
+          loadedTier: tier,
+          loadedDevice: _runtime.activeDevice,
+          fellBackToCpu: _runtime.fellBackToCpu,
+          loadingTier: null,
+          loadError: null,
+        ),
       );
     } on LocalModelException catch (error) {
       _update(
         _state.copyWith(
           loadedTier: null,
+          loadedDevice: null,
+          fellBackToCpu: false,
           loadingTier: null,
           loadError: error.message,
         ),
@@ -450,6 +537,8 @@ class LocalModelService extends ChangeNotifier {
       _update(
         _state.copyWith(
           loadedTier: null,
+          loadedDevice: null,
+          fellBackToCpu: false,
           loadingTier: null,
           loadError: message,
         ),

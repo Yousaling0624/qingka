@@ -12,9 +12,11 @@ class FakeLocalRuntime implements LocalModelRuntime {
   LocalModelTier? tier;
   int loadCount = 0;
   int unloadCount = 0;
+  Completer<void>? unloadGate;
   final List<LocalModelTier> loadedTiers = [];
   final List<String> loadedPaths = [];
   final List<String> projectorPaths = [];
+  final List<LocalModelAccelerator> accelerators = [];
   final List<List<LocalPromptMessage>> prompts = [];
   final List<int> maxTokensUsed = [];
   final List<bool> jsonModes = [];
@@ -26,6 +28,13 @@ class FakeLocalRuntime implements LocalModelRuntime {
   FakeRuntimeFailure? loadFailure;
   FakeRuntimeFailure? completeFailure;
 
+  /// Device reported as active after [load] (and optionally after a
+  /// completion via [activeDeviceAfterComplete]).
+  LocalModelDevice? activeDeviceValue;
+  bool fellBackToCpuValue = false;
+  LocalModelDevice? activeDeviceAfterComplete;
+  bool? fellBackToCpuAfterComplete;
+
   @override
   bool get isLoaded => loaded;
 
@@ -33,12 +42,20 @@ class FakeLocalRuntime implements LocalModelRuntime {
   LocalModelTier? get loadedTier => tier;
 
   @override
+  LocalModelDevice? get activeDevice => activeDeviceValue;
+
+  @override
+  bool get fellBackToCpu => fellBackToCpuValue;
+
+  @override
   Future<void> load({
     required LocalModelTier tier,
     required String modelPath,
     String? projectorPath,
+    LocalModelAccelerator accelerator = LocalModelAccelerator.auto,
   }) async {
     loadCount++;
+    accelerators.add(accelerator);
     final failure = loadFailure;
     if (failure != null) throw failure;
     loaded = true;
@@ -62,21 +79,33 @@ class FakeLocalRuntime implements LocalModelRuntime {
     final failure = completeFailure;
     if (failure != null) throw failure;
     final handler = onComplete;
-    if (handler != null) return handler(tier, messages);
-    return '{}';
+    final result = handler == null ? '{}' : await handler(tier, messages);
+    if (activeDeviceAfterComplete != null) {
+      activeDeviceValue = activeDeviceAfterComplete;
+    }
+    if (fellBackToCpuAfterComplete != null) {
+      fellBackToCpuValue = fellBackToCpuAfterComplete!;
+    }
+    return result;
   }
 
   @override
   Future<void> unload() async {
+    final gate = unloadGate;
+    if (gate != null) await gate.future;
     unloadCount++;
     loaded = false;
     tier = null;
+    activeDeviceValue = null;
+    fellBackToCpuValue = false;
   }
 
   @override
   Future<void> dispose() async {
     loaded = false;
     tier = null;
+    activeDeviceValue = null;
+    fellBackToCpuValue = false;
   }
 }
 

@@ -16,6 +16,7 @@ class SettingsKeys {
   static const aiEngine = 'ai.engine';
   static const localModelTier = 'ai.local.tier';
   static const localModelSource = 'ai.local.source';
+  static const localModelAccelerator = 'ai.local.accelerator';
   static const trendAdviceCachePrefix = 'ai.trendAdvice.cache.';
   static const trendAdviceAttemptPrefix = 'ai.trendAdvice.attempt.';
   static const fastingEnabled = 'fasting.enabled';

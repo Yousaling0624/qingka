@@ -159,6 +159,252 @@ void main() {
       service.dispose();
     });
 
+    test(
+      'accelerator defaults to GPU-first, is passed to runtime and persists',
+      () async {
+        final runtime = FakeLocalRuntime()
+          ..activeDeviceValue = LocalModelDevice.gpu;
+        final store = FakeLocalStore(installed: {LocalModelTier.standard});
+        final service = makeLocalModelService(
+          db,
+          runtime: runtime,
+          store: store,
+        );
+
+        await service.complete(
+          tier: LocalModelTier.standard,
+          messages: const [LocalPromptMessage.user('米饭')],
+          maxTokens: 10,
+        );
+        expect(service.state.accelerator, LocalModelAccelerator.auto);
+        expect(runtime.accelerators, [LocalModelAccelerator.auto]);
+        expect(service.state.loadedDevice, LocalModelDevice.gpu);
+        expect(service.state.fellBackToCpu, isFalse);
+
+        await service.setAccelerator(LocalModelAccelerator.cpu);
+        expect(service.state.accelerator, LocalModelAccelerator.cpu);
+        expect(service.state.loadedTier, isNull);
+        expect(service.state.loadedDevice, isNull);
+        expect(runtime.unloadCount, 1);
+        expect(
+          await db.getSetting(SettingsKeys.localModelAccelerator),
+          LocalModelAccelerator.cpu.name,
+        );
+
+        runtime.activeDeviceValue = LocalModelDevice.cpu;
+        await service.complete(
+          tier: LocalModelTier.standard,
+          messages: const [LocalPromptMessage.user('米饭')],
+          maxTokens: 10,
+        );
+        expect(runtime.accelerators, [
+          LocalModelAccelerator.auto,
+          LocalModelAccelerator.cpu,
+        ]);
+        expect(service.state.loadedDevice, LocalModelDevice.cpu);
+        expect(service.state.fellBackToCpu, isFalse);
+
+        final restarted = makeLocalModelService(
+          db,
+          runtime: FakeLocalRuntime(),
+          store: store,
+        );
+        await restarted.initialize();
+        expect(restarted.state.accelerator, LocalModelAccelerator.cpu);
+        restarted.dispose();
+        service.dispose();
+      },
+    );
+
+    test(
+      'reports CPU fallback from runtime load and after generation',
+      () async {
+        final runtime = FakeLocalRuntime()
+          ..activeDeviceValue = LocalModelDevice.cpu
+          ..fellBackToCpuValue = true;
+        final store = FakeLocalStore(
+          installed: {LocalModelTier.standard, LocalModelTier.custom},
+        );
+        final service = makeLocalModelService(
+          db,
+          runtime: runtime,
+          store: store,
+        );
+
+        await service.complete(
+          tier: LocalModelTier.standard,
+          messages: const [LocalPromptMessage.user('米饭')],
+          maxTokens: 10,
+        );
+        expect(service.state.loadedDevice, LocalModelDevice.cpu);
+        expect(service.state.fellBackToCpu, isTrue);
+        service.dispose();
+
+        // LiteRT-LM creates its engine on first generation and may fall back
+        // then, after load initially reported the GPU.
+        final liteRtRuntime = FakeLocalRuntime()
+          ..activeDeviceValue = LocalModelDevice.gpu
+          ..activeDeviceAfterComplete = LocalModelDevice.cpu
+          ..fellBackToCpuAfterComplete = true;
+        final liteRtService = makeLocalModelService(
+          db,
+          runtime: liteRtRuntime,
+          store: store,
+        );
+        await liteRtService.complete(
+          tier: LocalModelTier.custom,
+          messages: const [LocalPromptMessage.user('一碗米饭')],
+          maxTokens: 10,
+        );
+        expect(liteRtService.state.loadedTier, LocalModelTier.custom);
+        expect(liteRtService.state.loadedDevice, LocalModelDevice.cpu);
+        expect(liteRtService.state.fellBackToCpu, isTrue);
+        liteRtService.dispose();
+      },
+    );
+
+    test(
+      'generation failure after CPU fallback still syncs device state',
+      () async {
+        late final FakeLocalRuntime runtime;
+        runtime = FakeLocalRuntime()
+          ..activeDeviceValue = LocalModelDevice.gpu
+          ..onComplete = (tier, messages) async {
+            runtime.activeDeviceValue = LocalModelDevice.cpu;
+            runtime.fellBackToCpuValue = true;
+            throw FakeRuntimeFailure('decode exploded');
+          };
+        final store = FakeLocalStore(installed: {LocalModelTier.custom});
+        final service = makeLocalModelService(
+          db,
+          runtime: runtime,
+          store: store,
+        );
+
+        await expectLater(
+          service.complete(
+            tier: LocalModelTier.custom,
+            messages: const [LocalPromptMessage.user('一碗米饭')],
+            maxTokens: 10,
+          ),
+          throwsA(
+            isA<LocalModelException>().having(
+              (e) => e.message,
+              'message',
+              contains('decode exploded'),
+            ),
+          ),
+        );
+        expect(service.state.loadedTier, LocalModelTier.custom);
+        expect(service.state.loadedDevice, LocalModelDevice.cpu);
+        expect(service.state.fellBackToCpu, isTrue);
+        service.dispose();
+      },
+    );
+
+    test('runtime unloaded by a failed retry clears loaded state', () async {
+      late final FakeLocalRuntime runtime;
+      runtime = FakeLocalRuntime()
+        ..activeDeviceValue = LocalModelDevice.gpu
+        ..onComplete = (tier, messages) async {
+          await runtime.unload();
+          throw FakeRuntimeFailure('cpu reload failed');
+        };
+      final store = FakeLocalStore(installed: {LocalModelTier.custom});
+      final service = makeLocalModelService(db, runtime: runtime, store: store);
+
+      await expectLater(
+        service.complete(
+          tier: LocalModelTier.custom,
+          messages: const [LocalPromptMessage.user('一碗米饭')],
+          maxTokens: 10,
+        ),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('cpu reload failed'),
+          ),
+        ),
+      );
+      expect(runtime.isLoaded, isFalse);
+      expect(service.state.loadedTier, isNull);
+      expect(service.state.loadedDevice, isNull);
+      expect(service.state.fellBackToCpu, isFalse);
+      service.dispose();
+    });
+
+    test(
+      'accelerator change waits for an in-flight request and unloads',
+      () async {
+        final started = Completer<void>();
+        final release = Completer<void>();
+        final runtime = FakeLocalRuntime()
+          ..activeDeviceValue = LocalModelDevice.gpu
+          ..onComplete = (tier, messages) async {
+            started.complete();
+            await release.future;
+            return '{"ok":true}';
+          };
+        final store = FakeLocalStore(installed: {LocalModelTier.standard});
+        final service = makeLocalModelService(
+          db,
+          runtime: runtime,
+          store: store,
+        );
+
+        final inference = service.complete(
+          tier: LocalModelTier.standard,
+          messages: const [LocalPromptMessage.user('米饭')],
+          maxTokens: 10,
+        );
+        await started.future;
+
+        final switching = service.setAccelerator(LocalModelAccelerator.cpu);
+        await Future<void>.delayed(Duration.zero);
+        expect(service.state.accelerator, LocalModelAccelerator.auto);
+        expect(runtime.unloadCount, 0);
+
+        release.complete();
+        expect((await inference), '{"ok":true}');
+        await switching;
+
+        expect(service.state.accelerator, LocalModelAccelerator.cpu);
+        expect(service.state.loadedTier, isNull);
+        expect(service.state.loadedDevice, isNull);
+        expect(runtime.unloadCount, 1);
+        expect(
+          await db.getSetting(SettingsKeys.localModelAccelerator),
+          LocalModelAccelerator.cpu.name,
+        );
+        service.dispose();
+      },
+    );
+
+    test('accelerator cannot change during an active download', () async {
+      final store = FakeLocalStore()..downloadGate = Completer<void>();
+      final service = makeLocalModelService(db, store: store);
+      await service.initialize();
+
+      final future = service.download(LocalModelTier.standard);
+      await Future<void>.delayed(Duration.zero);
+      await expectLater(
+        service.setAccelerator(LocalModelAccelerator.cpu),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('下载中'),
+          ),
+        ),
+      );
+      expect(service.state.accelerator, LocalModelAccelerator.auto);
+
+      store.downloadGate!.complete();
+      await future;
+      service.dispose();
+    });
+
     test('download already installed tier just selects it', () async {
       final store = FakeLocalStore(installed: {LocalModelTier.lite});
       final service = makeLocalModelService(db, store: store);
@@ -560,17 +806,21 @@ void main() {
           LocalModelTier.lite.name,
         );
         await service.setDownloadSource(LocalModelDownloadSource.huggingFace);
+        await service.setAccelerator(LocalModelAccelerator.cpu);
 
         await service.resetAll();
 
-        expect(runtime.unloadCount, 1);
+        // One unload from switching the accelerator, one from the reset.
+        expect(runtime.unloadCount, 2);
         expect(store.removed, containsAll(LocalModelTier.values));
         expect(service.state.installedTiers, isEmpty);
         expect(service.state.loadedTier, isNull);
         expect(service.state.selectedTier, LocalModelTier.standard);
         expect(service.state.downloadSource, LocalModelDownloadSource.domestic);
+        expect(service.state.accelerator, LocalModelAccelerator.auto);
         expect(await db.getSetting(SettingsKeys.localModelTier), '');
         expect(await db.getSetting(SettingsKeys.localModelSource), '');
+        expect(await db.getSetting(SettingsKeys.localModelAccelerator), '');
         service.dispose();
       },
     );
