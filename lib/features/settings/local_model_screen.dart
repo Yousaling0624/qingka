@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/models/local_model.dart';
 import '../../core/providers.dart';
 import '../../core/services/local_model_runtime.dart';
+import '../../core/services/local_model_service.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_detail_scaffold.dart';
@@ -27,6 +29,7 @@ class LocalModelScreen extends ConsumerStatefulWidget {
 
 class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
   bool _busy = false;
+  double? _loraScaleDraft;
 
   @override
   void initState() {
@@ -125,6 +128,77 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
 
   Future<void> _unload() async {
     await _run(() => ref.read(localModelProvider.notifier).unload(), '释放失败');
+  }
+
+  Future<void> _importLora() async {
+    if (_busy) return;
+    PlatformFile? picked;
+    try {
+      picked = await FilePicker.pickFile(
+        dialogTitle: '选择 GGUF LoRA 适配器',
+        type: FileType.custom,
+        allowedExtensions: ['gguf'],
+      );
+    } catch (error) {
+      if (!mounted) return;
+      showAppSnack(context, '无法打开文件选择器：$error', error: true);
+      return;
+    }
+    if (picked == null || !mounted) return;
+    final file = picked;
+    int? sizeBytes;
+    try {
+      sizeBytes = file.lengthSync() ?? await file.length();
+    } catch (_) {
+      sizeBytes = null;
+    }
+    if (!mounted) return;
+    await _run(
+      () => ref
+          .read(localModelProvider.notifier)
+          .importLora(
+            LocalLoraImport(
+              name: file.name,
+              sizeBytes: sizeBytes,
+              openRead: file.readAsByteStream,
+            ),
+          ),
+      '导入 LoRA 失败',
+    );
+  }
+
+  Future<void> _toggleLora(bool enabled) async {
+    await _run(
+      () => ref.read(localModelProvider.notifier).setLoraEnabled(enabled),
+      '切换 LoRA 失败',
+    );
+  }
+
+  Future<void> _setLoraScale(double value) async {
+    await _run(
+      () => ref.read(localModelProvider.notifier).setLoraScale(value),
+      '保存 LoRA 强度失败',
+    );
+    if (mounted) setState(() => _loraScaleDraft = null);
+  }
+
+  Future<void> _removeLora() async {
+    final adapter = ref.read(localModelProvider).loraAdapter;
+    if (adapter == null) return;
+    final ok = await confirmAction(
+      context,
+      title: '移除 LoRA 适配器？',
+      message:
+          '会从本机删除「${adapter.fileName}」'
+          '（${formatModelBytes(adapter.sizeBytes)}）；之后可重新导入。',
+      confirmLabel: '移除',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    await _run(
+      () => ref.read(localModelProvider.notifier).removeLora(),
+      '移除 LoRA 失败',
+    );
   }
 
   @override
@@ -249,7 +323,22 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
             ),
             SizedBox(height: t.space.md),
           ],
-        SizedBox(height: t.space.sm),
+        SizedBox(height: t.space.xl),
+        const AppSectionTitle(
+          title: 'LoRA 微调',
+          subtitle: '在 2B 主力档上叠加本机 GGUF LoRA 适配器',
+        ),
+        _LoraCard(
+          state: state,
+          busy: _busy,
+          scale: _loraScaleDraft ?? state.loraScale,
+          onImport: _importLora,
+          onToggle: _toggleLora,
+          onScaleChanged: (value) => setState(() => _loraScaleDraft = value),
+          onScaleChangeEnd: _setLoraScale,
+          onRemove: _removeLora,
+        ),
+        SizedBox(height: t.space.xl),
         const AppSectionTitle(title: '说明'),
         AppCard(
           child: Column(
@@ -267,12 +356,17 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
               SizedBox(height: t.space.sm),
               const _NoteLine(
                 icon: Icons.speed_rounded,
-                text: '默认优先 GPU 加速：Android 上 GGUF 走 Vulkan，.litertlm 走 LiteRT-LM GPU；设备不支持或初始化失败时自动回退 CPU。遇到发热、闪退或输出异常可切换「仅 CPU」。',
+                text: '默认优先 GPU 加速：Android 上 GGUF 先试 Vulkan、再试 OpenCL（Adreno 等拒绝 Vulkan 的 GPU 走 OpenCL），.litertlm 走 LiteRT-LM GPU；设备不支持或初始化失败时自动回退 CPU。遇到发热、闪退或输出异常可切换「仅 CPU」。',
               ),
               SizedBox(height: t.space.sm),
               const _NoteLine(
                 icon: Icons.lock_outline_rounded,
                 text: '本地模型文件只保存在应用私有目录，不写入备份和 WebDAV 同步；清空本机数据时会一并删除。',
+              ),
+              SizedBox(height: t.space.sm),
+              const _NoteLine(
+                icon: Icons.tune_rounded,
+                text: '自定义 LoRA 只支持 llama.cpp 的 GGUF 格式（.gguf），需基于同一 2B 基座导出，仅叠加到「2B 主力档」；PEFT safetensors 需先用 convert_lora_to_gguf.py 转换。',
               ),
             ],
           ),
@@ -449,6 +543,11 @@ class _TierCard extends StatelessWidget {
                     fellBack: state.fellBackToCpu,
                   ),
                 ),
+              if (loaded && tier.supportsCustomLora && state.isLoraActive)
+                _MetaChip(
+                  icon: Icons.tune_rounded,
+                  label: 'LoRA ×${state.loraScale.toStringAsFixed(1)}',
+                ),
             ],
           ),
           if (downloading) ...[
@@ -470,6 +569,179 @@ class _TierCard extends StatelessWidget {
               children: buttons,
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _LoraCard extends StatelessWidget {
+  const _LoraCard({
+    required this.state,
+    required this.busy,
+    required this.scale,
+    required this.onImport,
+    required this.onToggle,
+    required this.onScaleChanged,
+    required this.onScaleChangeEnd,
+    required this.onRemove,
+  });
+
+  final LocalModelState state;
+  final bool busy;
+  final double scale;
+  final VoidCallback onImport;
+  final ValueChanged<bool> onToggle;
+  final ValueChanged<double> onScaleChanged;
+  final ValueChanged<double> onScaleChangeEnd;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final adapter = state.loraAdapter;
+    final disabled = busy || state.isDownloading || !state.supported;
+    if (adapter == null) {
+      return BentoCard(
+        padding: EdgeInsets.all(t.space.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '导入 llama.cpp 格式的 GGUF LoRA 适配器（.gguf），叠加在「2B 主力档」上；'
+              'PEFT 的 safetensors 需先转换为 GGUF。文件只保存在本机，不写入备份或同步。',
+              style: t.text.caption.copyWith(height: 1.5),
+            ),
+            SizedBox(height: t.space.md),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: PillButton(
+                label: '导入 LoRA 文件',
+                icon: Icons.upload_file_rounded,
+                style: PillButtonStyle.secondary,
+                onPressed: disabled ? null : onImport,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final loadedStandard =
+        state.loadedTier == LocalModelTier.standard && state.isLoraActive;
+    final String statusText;
+    if (!state.loraEnabled) {
+      statusText = '已停用，2B 主力档会按原始基座运行。';
+    } else if (state.selectedTier != LocalModelTier.standard) {
+      statusText =
+          '当前档位「${state.selectedTier.label}」不会应用 LoRA；'
+          '切换到 2B 主力档后生效。';
+    } else if (loadedStandard) {
+      statusText = '当前 2B 主力档已应用 LoRA（×${scale.toStringAsFixed(1)}）。';
+    } else {
+      statusText = '下次载入 2B 主力档时生效；调整强度会重新载入模型。';
+    }
+
+    final sliderValue = scale
+        .clamp(LocalModelCatalog.loraMinScale, LocalModelCatalog.loraMaxScale)
+        .toDouble();
+    final divisions =
+        ((LocalModelCatalog.loraMaxScale - LocalModelCatalog.loraMinScale) /
+                LocalModelCatalog.loraScaleStep)
+            .round();
+
+    return BentoCard(
+      padding: EdgeInsets.all(t.space.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              FeatureIcon(
+                icon: Icons.tune_rounded,
+                color: t.featureAi,
+                size: 36,
+                iconSize: 20,
+              ),
+              SizedBox(width: t.space.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      adapter.fileName,
+                      style: t.text.cardTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    SizedBox(height: t.space.xxxs),
+                    Text(
+                      '${formatModelBytes(adapter.sizeBytes)} · 仅用于 2B 主力档',
+                      style: t.text.caption,
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(width: t.space.sm),
+              FeatureSwitch(
+                value: state.loraEnabled,
+                color: t.featureAi,
+                onChanged: disabled ? null : onToggle,
+              ),
+            ],
+          ),
+          SizedBox(height: t.space.sm),
+          Row(
+            children: [
+              SizedBox(width: 40, child: Text('强度', style: t.text.caption)),
+              Expanded(
+                child: Slider(
+                  value: sliderValue,
+                  min: LocalModelCatalog.loraMinScale,
+                  max: LocalModelCatalog.loraMaxScale,
+                  divisions: divisions,
+                  label: '×${scale.toStringAsFixed(1)}',
+                  onChanged: disabled ? null : onScaleChanged,
+                  onChangeEnd: disabled ? null : onScaleChangeEnd,
+                ),
+              ),
+              SizedBox(
+                width: 44,
+                child: Text(
+                  '×${scale.toStringAsFixed(1)}',
+                  textAlign: TextAlign.right,
+                  style: t.text.captionStrong.copyWith(color: t.textSecondary),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: t.space.xxs),
+          Text(
+            statusText,
+            style: t.text.caption.copyWith(
+              height: 1.5,
+              color: loadedStandard ? t.accentStrong : null,
+              fontWeight: loadedStandard ? FontWeight.w600 : null,
+            ),
+          ),
+          SizedBox(height: t.space.sm),
+          Wrap(
+            spacing: t.space.sm,
+            runSpacing: t.space.xs,
+            children: [
+              PillButton(
+                label: '更换文件',
+                icon: Icons.swap_horiz_rounded,
+                style: PillButtonStyle.secondary,
+                onPressed: disabled ? null : onImport,
+              ),
+              PillButton(
+                label: '移除',
+                style: PillButtonStyle.secondary,
+                onPressed: disabled ? null : onRemove,
+              ),
+            ],
+          ),
         ],
       ),
     );

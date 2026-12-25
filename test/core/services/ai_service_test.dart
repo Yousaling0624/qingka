@@ -718,8 +718,16 @@ void main() {
       expect(built.runtime.prompts, hasLength(1));
 
       response = '{"items":[{"name":"米饭","grams":150,"calories":174},{"name":"鸡蛋","grams":50,"calories":72}],"reply":"两项"}';
+      final single = await built.ai.describeMeal(
+        message: '米饭',
+        draft: const [],
+        config: noKey,
+      );
+      expect(single.local, isTrue);
+      expect(single.items.single.name, '米饭');
+
       await expectLater(
-        built.ai.describeMeal(message: '米饭', draft: const [], config: noKey),
+        built.ai.describeMeal(message: '米饭鸡蛋', draft: const [], config: noKey),
         throwsA(
           isA<AiException>().having(
             (e) => e.message,
@@ -728,6 +736,35 @@ void main() {
           ),
         ),
       );
+      built.local.dispose();
+    });
+
+    test('lite describeMeal drops example items and duplicates', () async {
+      var response =
+          '{"items":[{"name":"苹果","grams":200,"calories":104},{"name":"米饭","quantity":1,"unit":"碗","grams":150,"calories":174},{"name":"米饭","grams":150,"calories":174}],"reply":"已记下 1 碗米饭"}';
+      final built = await setup(
+        tier: LocalModelTier.lite,
+        response: (tier, messages) => response,
+      );
+
+      final result = await built.ai.describeMeal(
+        message: '一碗米饭',
+        draft: const [],
+        config: noKey,
+      );
+
+      expect(result.local, isTrue);
+      expect(result.items.single.name, '米饭');
+      expect(result.items.single.quantity, 1);
+      expect(result.items.single.unit, '碗');
+
+      response = '{"items":[{"name":"米饭","grams":150,"calories":174},{"name":"一碗米饭","grams":150,"calories":174}],"reply":"已记下"}';
+      final nested = await built.ai.describeMeal(
+        message: '一碗米饭',
+        draft: const [],
+        config: noKey,
+      );
+      expect(nested.items.single.name, '一碗米饭');
       built.local.dispose();
     });
 

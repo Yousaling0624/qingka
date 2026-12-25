@@ -907,11 +907,12 @@ class AiService {
           temperature: 0.05,
         );
         final parsed = parseDescribeResult(content);
-        if (parsed.items.length > 1) {
+        final items = collapseLiteItems(parsed.items, text);
+        if (items == null) {
           throw AiException(liteMultiItemMessage);
         }
         return AiDescribeResult(
-          items: parsed.items,
+          items: items,
           mealType: parsed.mealType,
           reply: parsed.reply,
           note: parsed.note,
@@ -963,6 +964,46 @@ class AiService {
         return mockDescribe();
       },
     );
+  }
+
+  /// Keeps a 0.8B lite response to the single food the user described.
+  ///
+  /// The tier rejects multi-food input before inference, so more than one
+  /// returned item is a tiny-model artifact: duplicated entries, the prompt's
+  /// example slipping in, or a split of the same dish. Entries unrelated to
+  /// [text] are dropped, nested duplicates collapse to the more specific name,
+  /// and multiple distinct foods that match [text] still return null so the
+  /// caller reports [liteMultiItemMessage].
+  static List<AiFoodItem>? collapseLiteItems(
+    List<AiFoodItem> items,
+    String text,
+  ) {
+    if (items.length <= 1) return items;
+    String normalize(String value) => value.replaceAll(RegExp(r'\s+'), '');
+    final query = normalize(text);
+    final deduped = <String, AiFoodItem>{};
+    for (final item in items) {
+      final key = normalize(item.name);
+      if (key.isEmpty) continue;
+      deduped.putIfAbsent(key, () => item);
+    }
+    if (deduped.length == 1) return deduped.values.toList();
+    var relevant = deduped.values.where((item) {
+      final name = normalize(item.name);
+      return query.contains(name) || name.contains(query);
+    }).toList();
+    if (relevant.isEmpty) return null;
+    if (relevant.length > 1) {
+      final names = relevant.map((item) => normalize(item.name)).toList();
+      final nested = names.every(
+        (a) => names.every((b) => a.contains(b) || b.contains(a)),
+      );
+      if (!nested) return null;
+      relevant.sort(
+        (a, b) => normalize(b.name).length.compareTo(normalize(a.name).length),
+      );
+    }
+    return [relevant.first];
   }
 
   /// Parses the JSON returned by [describeMeal]. Kept static for unit tests.
