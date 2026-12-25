@@ -1,0 +1,292 @@
+# 中餐营养 LoRA 训练指南：Qwen3.5-2B + Google Colab
+
+给轻卡（QingKa）训一个「懂中餐」的 Qwen3.5-2B LoRA。本目录包含：
+
+| 文件 | 用途 |
+|---|---|
+| `train_qwen35_food_lora.ipynb` | **Colab 训练笔记本**（安装 → 数据 → 训练 → 评测 → 导出 → 推理） |
+| `build_dataset.py` | 从 `assets/seed_foods.json` 生成文本训练集（复用 `ai_service.dart` 的原始系统提示词） |
+| `build_vision_dataset.py` | 把「照片 + 菜品营养 CSV」转成视觉训练集（照片识别 JSON 契约） |
+| `eval_utils.py` | 评测打分（JSON 合法率、schema、热量误差、菜名/单位/`meal_type` 等） |
+| `vision_labels.example.csv` | 视觉数据 CSV 模板 |
+| `test_*.py` | 上述脚本的单元测试（仅标准库） |
+
+> 本目录的 Python 代码已在本机通过单元测试与数据集自检；**训练本身没有在本机执行**（本机只有 6GB 显存的 RTX 4050，目标环境是 Colab 的 T4/L4/A100）。笔记本的安装命令和训练参数来自 Unsloth 官方 Qwen3.5-2B notebook（2026-12），但请以第一次实际运行的结果为准。
+
+---
+
+## 0. 先想清楚：你要的是哪一种「中餐 LoRA」
+
+Qwen3.5-2B 本身就是中文优先的模型，**不需要再训「中文语言」LoRA**。对轻卡真正有价值的是**中餐领域 LoRA**，分两条线：
+
+| | A. 文本营养 / 记录 LoRA（推荐先做） | B. 多模态菜品识别 LoRA |
+|---|---|---|
+| 解决什么 | `describe` 一句话记录、`estimate` 菜名+克数、`profile` 一份的量；严格 JSON、单位换算、增删改 | 照片 → `{"dishes":[...]}`：菜名、份量、营养、bbox |
+| 需要数据 | 不需要图片；`seed_foods.json` 540 种食物自动生成约 2.8k 样本 | 需要带标注的中餐照片（CSV，见第 8 节） |
+| 模型能力 | 冻结视觉层，只训语言层 | `finetune_vision_layers=True`，视觉+语言一起训 |
+| 显存 | 16-bit LoRA 约 5GB（T4 16GB 可跑） | 同样约 5GB 起；图片分辨率越高越吃显存 |
+| 训练时间（估） | T4 约 2–4 小时；L4 约 1–1.5 小时；A100 约 30–45 分钟 | 取决于图片数量，1k–2k 张约 2–4 小时（T4） |
+
+**预期管理**：
+
+- **能稳定提升**：裸 JSON 输出（无 markdown、无思考过程）、字段/单位/份量换算、`describe` 多轮增删改的完整清单、`meal_type` 与 `reply` 格式、对本地食物库 540 种食物的份量与营养记忆。
+- **有限**：食物库之外的新菜只能给常识估算；2B 的营养数值精度有限，热量 MAPE 要以「基座 vs 微调」的对比为准，不要期待接近实验室数据。
+- 轻卡的 `describe` 流程会先用本地食物库覆盖已匹配食物的营养（只保留模型解析出的名称/份量/单位），所以**文本 LoRA 主要解决「解析与格式」**；`photo` 流程完全使用模型给出的营养，**视觉 LoRA 才直接影响照片估算结果**。
+
+---
+
+## 1. 最短路径（TL;DR）
+
+1. 打开 Colab：把 `tools/food_lora/train_qwen35_food_lora.ipynb` 上传到 Colab，或直接打开 GitHub 版本（推送后可用）：
+   `https://colab.research.google.com/github/Yousaling0624/qingka/blob/main/tools/food_lora/train_qwen35_food_lora.ipynb`
+2. Runtime → Change runtime type → **T4 GPU**（免费即可先跑通）或 Pro 的 L4 / A100。
+3. 保持 `MODE = "text"`，从上到下 Run all。第一次安装 + 编译 kernel 约 5–10 分钟。
+4. 看第 8 节的评测表（微调后 vs 基座），确认 `strict JSON`、`schema` 和 `kcal MAPE` 的改善。
+5. 结果在 Google Drive 的 `MyDrive/qingka-food-lora/qwen35_2b_food_text_r16_e3/`：`lora_adapter/`、`eval_report.json`、`checkpoints/`。需要合并模型 / GGUF 时把 `EXPORT_MERGED` / `EXPORT_GGUF` 设为 `True`。
+
+---
+
+## 2. 租用 Google Colab 怎么选（2026-12 现状）
+
+> 价格和配额会调整，以下为 2026-12 查到的信息；CU（compute unit）每小时消耗速率 Google 没有公开，别相信任何精确到小数点的「CU/小时」表。
+
+| 方案 | 月费 | 每月 CU | 适合 |
+|---|---:|---:|---|
+| 免费 | $0 | 无 / 受限 | 先跑通 20–50 步 smoke test；随时可能排队或被回收，不能后台长跑 |
+| Colab Pro | $9.99 | 100 | **推荐**：L4 / A100 优先，后台执行，12 小时级别会话；跑 2B LoRA 足够 |
+| Colab Pro+ | $49.99 | 500 | 需要连续 24 小时执行、或一次跑很多实验时 |
+| Google AI Plus / Pro / Ultra | 随 AI 套餐 | 50 / 200 / 1,000 / 2,000 | 已经在用 Google AI 套餐时，CU 会叠加到同一余额 |
+
+要点（来自 Google Colab FAQ 与官方套餐页）：
+
+- GPU 池随时间变化：常见 **T4 16GB、L4、G4、A100、H100**；具体给哪张卡「视可用性而定」，付费用户优先级更高，但不保证。
+- 免费版一般最长 12 小时；Pro+ 在 CU 足够时可连续执行最多 24 小时；空闲超时和 VM 最长寿命没有公开固定值。
+- 免费版禁止绕过 Notebook UI 的非交互用法（SSH、远程桌面、分布式 worker 等）；付费方案解除这些限制。
+- **Colab 运行时会随时被回收**：所有产物必须写到 Google Drive 或 Hugging Face Hub。本笔记本默认把 checkpoint、adapter、评测报告写到 Drive。
+
+### 选哪张卡
+
+| GPU | 显存 | 2B 16-bit LoRA | 说明 |
+|---|---|---|---|
+| T4 | 16GB | 可以（约 5GB + 激活） | 免费版常见；不支持 bf16，Unsloth 自动用 fp16；首次编译 kernel 较慢 |
+| L4 | 24GB | 很舒服 | Pro 常见；Ada 架构，比 T4 快 2–3 倍 |
+| A100 | 40GB | 很快 | 估算训练 30–45 分钟；CU 消耗也更高 |
+| H100 / G4 | — | 可用 | 视可用性，2B 没必要刻意追 |
+
+**时间估算**（文本模式：2,776 条 × 3 epoch ≈ 8,300 样本，平均约 1,000 tokens，有效 batch 8）：T4 约 2–4 小时；L4 约 1–1.5 小时；A100 约 30–45 分钟。评测（10 条/任务 × 4 任务 × 2 个模型）另加约 10–25 分钟（T4）。实际以日志里的 `it/s` 为准。
+
+### 在中国大陆使用 Colab 的现实问题
+
+- 需要 Google 账号、可访问 Colab 的网络环境，以及外币支付方式（Pro/Pro+）。
+- 备选（同样能跑 2B LoRA）：
+  - **Kaggle Notebooks**：每周约 30 小时 T4×2 或 P100 额度，免费；需要验证手机号；注意数据集许可证。
+  - **魔搭 ModelScope Notebook**：阿里系，对 Qwen 模型下载友好，常有免费 GPU 时长（以当期活动为准）。
+  - **AutoDL / RunPod / Vast.ai**：按小时租 4090 / A10 / A100，适合不想折腾 Colab 的情况；成本按平台实时价格为准。
+- 无论用哪家，本目录的 `build_dataset.py` 和 `train_qwen35_food_lora.ipynb` 都能用，只需改路径和 GPU 检查。
+
+---
+
+## 3. 训练数据是怎么来的
+
+`build_dataset.py` 读取两个仓库内文件，**不依赖任何外部营养数据**：
+
+- `assets/seed_foods.json`：544 种食物（每 100g 的热量/蛋白/脂肪/碳水/钠 + 常见份量单位）。其中 4 种 0 热量食物（无糖可乐、盐、苏打水（无糖）、气泡水）被跳过，因为 App 的 `estimate`/`profile` 解析器要求 `calories > 0`。
+- `lib/core/services/ai_service.dart`：直接抽取 `_systemPrompt` / `_estimatePrompt` / `_profilePrompt` / `_describePrompt` 四个系统提示词（单行 `static const _xxxPrompt = '''...''';` 格式），保证训练与 App 推理**逐字一致**。如果以后改了 Dart 提示词，重新生成数据集即可同步；提取失败会直接报错，不会悄悄用旧提示词。
+
+生成 4 类任务（全部是 App 现有的 JSON 契约）：
+
+| 任务 | system prompt | user 示例 | assistant 输出 |
+|---|---|---|---|
+| `profile` | `_profilePrompt` | `菜名：全麦面包` | `{"name":"全麦面包","category":"主食","grams":25,"portion_label":"1片","units":[{"label":"片","grams":25}],"calories":62,...}` |
+| `estimate` | `_estimatePrompt` | `菜名：米饭\n份量：300g` | `{"name":"米饭","category":"主食","grams":300,"calories":348,...}`（**这一份的总量**，不是每 100g） |
+| `describe` | `_describePrompt` | `当前待记录清单：[]\n最新一句话：中午吃了两碗米饭和一份番茄炒蛋` | `{"items":[...],"meal_type":"lunch","reply":"已记下 2 碗米饭、1 份番茄炒蛋。"}` |
+| `followup` | `_describePrompt` | `当前待记录清单：[{"name":"米饭","quantity":2,"unit":"碗","grams":300}]\n最新一句话：把米饭改成半碗` | 更新后的完整 `items`（未改动项也完整保留）+ `reply` |
+
+实现细节（都已写进 `validate_sample`，构建时会逐条自检）：
+
+- **每 100g → 每份换算**：`seed_foods.json` 是每 100g，所有答案都按「这一份的克数」换算；`profile` 的 `grams` 取第一个家用单位（如全麦面包 1 片 25g，而不是 2 片 50g），`portion_label` 与 `units[0]` 严格一致。
+- **单位与数量**：`describe` 的消息用「1 碗 / 两碗 / 半碗 / 100克」等口语说法，答案里的 `quantity`/`unit` 保留用户说法；`grams = quantity × unit.grams`。
+- **多轮**：`followup` 覆盖改份量、删除、追加、同时改+加、以及「今天天气怎么样？/谢谢」这类非食物消息（清单原样返回 + `reply` 说明）。
+- **菜名保留**：`describe` 要求答案里的菜名逐字出现在用户句子里（对应 App 的「不要替换成相近菜名」规则）。
+- **类别**：只使用 App 的 12 个分类枚举。
+- **切分**：按食物分层留出 5%（26 种）作为 `val_unseen_foods.jsonl`，**完全不进训练集**；其余按任务分层随机 90/10 切 `train.jsonl` / `val.jsonl`。
+
+默认产出（`--seed 20261225`，可复现）：
+
+```text
+train: 2776 条（514 种食物）{describe: 925, estimate: 925, followup: 463, profile: 463}
+val: 308 条（246 种食物）{describe: 103, estimate: 103, followup: 51, profile: 51}
+val_unseen_foods: 156 条（26 种食物）
+```
+
+### 已知局限
+
+- 训练只覆盖 `seed_foods.json` 里的**精确菜名**。带括号的名字（如 `包子（猪肉）`、`鸡蛋（煮）`）在用户口语里很少这样说；`build_dataset.py` 目前不做别名/简称映射。要提升真实场景，优先补「口语说法 → 同一道菜」的样本（见第 9 节）。
+- 数据里没有营养估算的不确定性（`confidence` 固定 0.9），也没有「库外新菜」的合成样本；模型对未见过的菜只能靠基座常识。
+- 4 种 0 热量食物被排除；`describe` 对它们的处理（如无糖可乐）不在训练范围内。
+- 种子数据里蔬菜的「4×蛋白 + 9×脂肪 + 4×碳水」与热量有偏差（膳食纤维、酒精等），这是正常的，**不要**按宏量反推热量；一切以 `seed_foods.json` 的 `calories` 为准。
+
+---
+
+## 4. 在 Colab 上跑
+
+笔记本 `train_qwen35_food_lora.ipynb` 共 10 节，按顺序执行即可：
+
+1. **配置**：`MODE="text"`、`MODEL_NAME="unsloth/Qwen3.5-2B"`、`EPOCHS=3`、`PER_DEVICE_BATCH=2`、`GRAD_ACCUM=4`、`LORA_R=16`、`USE_DRIVE=True` 等。
+2. **环境检查**：`nvidia-smi` 与磁盘；此时不 `import torch`，避免缓存 Colab 自带的旧 torch。
+3. **安装**：Unsloth 官方 Qwen3.5-2B notebook 的固定版本：`torch==2.8.0`、`transformers==5.2.0`、`trl==0.22.2`、`tokenizers 0.22–0.23`、`unsloth install-kernels`、`torchao>=0.16.0`。
+4. **Drive + 仓库**：挂载 Drive，`git clone` 仓库（公开仓库；私有/失败时把仓库放到 Drive 并改 `REPO_DIR`）。
+5. **生成数据集**：调用 `build_dataset.py`，打印 split 统计与第一条样本。
+6. **加载模型 + LoRA**：`FastVisionModel.from_pretrained(..., load_in_4bit=False, use_gradient_checkpointing="unsloth")`；`get_peft_model(...)`。
+7. **训练**：`UnslothVisionDataCollator` + `SFTTrainer` / `SFTConfig`；`train_on_responses_only=True`；checkpoint 每 100 步写到 Drive。
+8. **评测**：微调后 vs 基座（`model.disable_adapter()`），输出 markdown 表和 `eval_report.json`。
+9. **试一条真实句子**：用 App 原始的 `describe` 系统提示词推理。
+10. **保存/导出**：LoRA adapter（默认）、合并 16-bit、GGUF q4_k_m、推 HF Hub（可选）。
+
+### 关键参数为什么这么选
+
+| 参数 | 值 | 原因 |
+|---|---|---|
+| 加载器 | `FastVisionModel` | Qwen3.5-2B 是统一 VLM，官方 2B notebook 用 `FastVisionModel`；文本模式也走同一条路径并冻结视觉层（collator 支持纯文本行） |
+| 量化 | `load_in_4bit=False`（16-bit LoRA） | Unsloth 文档明确不建议对 Qwen3.5 用 4-bit QLoRA（量化误差偏大）；2B 的 16-bit LoRA 约 5GB 显存，T4 足够 |
+| `r` / `alpha` | 16 / 16 | 官方 notebook 默认；2B 窄领域任务足够，过拟合时先降 epoch 再考虑降 r |
+| `learning_rate` | 2e-4 | 官方 notebook 默认；配合 linear scheduler + 3% warmup |
+| `epochs` | 3 | 2.8k 样本 × 3 约 8.3k 次更新；1 epoch 欠拟合，5+ 容易背答案（用 `val_unseen_foods` 观察） |
+| `MAX_SEQ_LENGTH` | 2048 | 系统提示词 600–800 tokens + 回答 150–350 tokens；OOM 降到 1536 |
+| 有效 batch | 2 × 4 = 8 | T4 16GB 稳妥；L4/A100 可加大到 4 × 4 或 8 × 2 |
+| loss | `train_on_responses_only=True` | 只训 assistant 回答，长系统提示词不参与 loss；`instruction_part="<|im_start|>user\n"`，`response_part="<|im_start|>assistant\n"` |
+| 思考模式 | 默认非思考 | Qwen3.5-2B 默认非思考；chat template 在 assistant 轮渲染 `<think>\n\n</think>\n\n{answer}`，与 App 推理一致。不要用 `/think`、`/nothink`（Qwen3.5 不支持软切换） |
+| checkpoint | 每 100 步，保留 2 个 | 写 Drive；Colab 断开后 `RESUME=True` 重跑即可续训 |
+
+### 中途断开怎么续训
+
+1. 重新打开 Colab，从第 1 节跑到第 6 节（配置、安装、数据、加载模型）。
+2. 把 `RESUME = True`，执行第 7 节；`trainer.train(resume_from_checkpoint=...)` 会找 `RUN_DIR/checkpoints/checkpoint-*` 中步数最大的一个。
+3. 如果改了 `EPOCHS` / 数据 / `MODEL_NAME`，不要续训，换一个新的 `RUN_NAME` 从头跑。
+
+---
+
+## 5. 评测与验收
+
+`eval_utils.py` 的 JSON 提取与 App 的 `AiService.decodeJsonObject` 一致（去 markdown 围栏、取第一个 `{` 到最后一个 `}`），同时单独统计**严格 JSON**（裸对象、无多余文字）。指标：
+
+| 指标 | 含义 |
+|---|---|
+| `strict JSON` | 输出就是裸 JSON 对象的比例（App 提示词要求「不要 markdown、不要思考过程」） |
+| `JSON` | 按 App 规则能解析出对象的比例 |
+| `schema` | 字段、枚举、范围、`units[0] == grams`、`reply` 非空等是否满足 App 解析器 |
+| `kcal MAPE` | 热量平均绝对百分比误差（越低越好；相对基座看改善） |
+| `kcal ≤20%` | 热量误差在 ±20% 以内的比例 |
+| `grams MAE` | 克数平均绝对误差（describe/followup 是每个匹配菜品的平均） |
+| `name` / `unit` / `items exact` / `meal_type` | 菜名保留、单位一致、清单菜名多重集合完全一致、`meal_type` 一致 |
+
+怎么读结果：
+
+- **先看格式**：`strict JSON`、`JSON`、`schema` 应接近 100%；微调后如果仍低于 95%，优先查评测样本输出（`eval_predictions.jsonl`）是不是被截断（`max_new_tokens=384` 对 3 道菜可能不够，可调大）或数据/模板有问题。
+- **再看行为**：`items exact`、`meal_type`、`name`、`unit` 应明显高于基座；这是 LoRA 最可靠的收益。
+- **最后看营养**：`kcal MAPE` 在 `profile`/`estimate` 上应明显低于基座（库内食物是记忆题）；`val_unseen_foods.jsonl` 上的数值误差不会太好，属于正常泛化水平。
+- **别只看 loss**：loss 低不等于 JSON 合法；以 `eval_report.json` 为准。
+- 本机只能验证脚本与评测逻辑（`python -m unittest discover -s tools/food_lora`）；真实数值需要你在 Colab 跑一次得到。
+
+---
+
+## 6. 导出与部署
+
+训练完成后 `RUN_DIR`（Drive）里会有：
+
+```text
+lora_adapter/          # PEFT LoRA adapter + processor/tokenizer 配置
+checkpoints/           # 最近 2 个训练 checkpoint
+eval_report.json       # 微调前后指标
+eval_predictions.jsonl # 每条评测样本的模型输出与标准答案
+merged_16bit/          # 可选：EXPORT_MERGED=True
+gguf/                  # 可选：EXPORT_GGUF=True（q4_k_m）
+```
+
+- **LoRA adapter**：加载方式
+  ```python
+  from unsloth import FastVisionModel
+  model, tokenizer = FastVisionModel.from_pretrained("lora_adapter", load_in_4bit=False)
+  ```
+- **合并 16-bit**：`save_pretrained_merged(..., save_method="merged_16bit")`，约 4.6GB；可交给 transformers / vLLM。注意 Unsloth 文档提示 **vLLM 0.16.0 不支持 Qwen3.5**，需要等 0.17.0（文档写作 0.170）或 nightly。
+- **GGUF**：`save_pretrained_gguf(..., quantization_method="q4_k_m")`，约 1.5GB，给 llama.cpp / Ollama 用（Ollama 已宣布支持 Qwen3.5 系列）。导出后若效果变差，先检查 chat template 与 EOS（`<|im_end|>`）是否和训练时一致。
+- **接回轻卡 App**：App 的 AI 配置是 OpenAI 兼容接口（`Base URL` + `Bearer Key` + `/chat/completions`）。把合并后的模型用 vLLM（OpenAI 兼容 server）或 llama.cpp server 起在自有服务器/局域网，App 里「我的 → AI 功能」填该 Base URL 与模型名即可，不需要改 App 代码。注意：`describe`/`estimate` 会先在本地食物库覆盖已匹配项；`photo` 流程直接使用模型营养。
+- **端侧**：2B 的 GGUF 有机会在高端 Android 上跑 llama.cpp，但需要额外的 JNI 集成、内存/发热评估，属于后续独立课题；当前先用服务端/局域网方案验证效果。
+
+---
+
+## 7. 视觉模式（菜品照片识别 LoRA）
+
+Qwen3.5-2B 原生支持图像输入，官方 2B Vision notebook 就是 `finetune_vision_layers=True` 的视觉 LoRA。轻卡的照片提示词（`_systemPrompt`）要求输出：
+
+```json
+{"dishes":[{"name":"宫保鸡丁","category":"菜品","grams":250,"calories":500,"protein_g":37.5,"fat_g":30.0,"carbs_g":20.0,"sodium_mg":1750,"confidence":0.75,"bbox":[0.1,0.2,0.5,0.5],"portion_label":"1份","units":[{"label":"份","grams":250}],"assumptions":["按餐馆做法估算"]}],"note":"可选","image_quality":"good"}
+```
+
+### 数据格式
+
+用 `vision_labels.example.csv` 作模板，每行一个菜品；同一 `image` 多行 = 一张照片多道菜。必填列：`image, dish_name, category, grams, calories, protein_g, fat_g, carbs_g, sodium_mg`；可选：`portion_label, units, bbox, confidence, assumptions, grams_min/max, calories_min/max, note, image_quality`。完整说明见笔记本最后一节和脚本顶部 docstring。
+
+```bash
+python tools/food_lora/build_vision_dataset.py \
+  --labels /content/vision_labels.csv \
+  --images-dir /content/vision_images \
+  --out-dir /content/vision_food_lora_data
+```
+
+然后 Colab 里 `MODE = "vision"` 从第 5 节重跑（同一个笔记本；模型加载、训练、评测、导出全部复用）。
+
+### 照片从哪来
+
+- **自己拍/有明确授权的照片**最稳：同一道菜 30–100 张，覆盖不同餐馆做法、角度、光照、外卖盒/堂食盘；至少 20–50 道常见菜起步（盖饭/便当/面食套餐按 App 提示词合并成一条）。
+- **公开数据集**：ChineseFoodNet（208 类、约 18.5 万张）、Food2K、UEC-FOOD-256 等只有菜名、没有营养标签，而且多为**研究用途许可**；商用前必须逐个核对许可证，并自行按《中国食物成分表》或菜谱补每份营养。Food-101 基本是西餐，不适合中餐。
+- **合成图片**：只能补充排版/光照/背景变化，不能替代真实照片——模型需要学习真实中餐的外观和份量线索。
+- **用户照片**：必须取得明确同意并做去标识化；默认不要用于训练。
+
+### 建议规模
+
+- 起步：20–50 道菜 × 30–100 张 ≈ 1,000–3,000 张；先看基座模型零样本表现（`RUN_BASE_EVAL=True`），再决定是否训视觉 LoRA。
+- 标注重点：菜名（用户会怎么叫）、这一份的克数、热量/三大营养素/钠；`bbox` 只在菜品明显分开时标；`confidence` 用 0.6–0.8 表达估算不确定性。
+- 切分：按图片随机 90/10；如果要看「新菜泛化」，另留几道完全没进训练的菜做 `val_unseen`（需要改脚本或手工拆分）。
+
+---
+
+## 8. 想加自己的数据怎么办
+
+- **加食物/改营养**：直接改 `assets/seed_foods.json`（或复制一份传给 `--seed-foods`），再跑 `build_dataset.py`。`build_dataset.py` 会按新数据重新生成并按新食物名切分。
+- **加口语样本（强烈建议）**：在 `build_dataset.py` 之外准备一个 JSONL，格式与 `train.jsonl` 每行相同（`{"id","task","food","messages":[system,user,assistant]}`），追加到 `train.jsonl` 后再训练；或者写一个小脚本调用 `build_dataset` 里的 `chat_sample` / `describe_item` 生成。优先补：带括号菜名的口语说法（`鸡蛋（煮）` ← 「水煮蛋」）、常见外卖套餐、用户真实说过的句子（去标识化）。
+- **加合成营养样本**：可以用更强的 LLM 为库外常见菜生成 `profile`/`estimate`/`describe` 样本，但必须人工抽检数值并保留 `assumptions` 与较低的 `confidence`；不要用合成数据覆盖 `seed_foods.json` 的真实值。
+- **重新生成与自检**：
+  ```bash
+  python tools/food_lora/build_dataset.py --out-dir build/food_lora_data
+  python -m unittest discover -s tools/food_lora
+  ```
+
+---
+
+## 9. 常见问题
+
+| 现象 | 处理 |
+|---|---|
+| `CUDA out of memory` | `PER_DEVICE_BATCH=1`、`MAX_SEQ_LENGTH=1536`（或 1024）；确认 `use_gradient_checkpointing="unsloth"`；关掉其他占用显存的单元格 |
+| 首次运行很慢 | T4 首次会编译 Mamba/Triton kernel，正常；之后快很多 |
+| Colab 断开 / 12 小时限制 | checkpoint 在 Drive；`RESUME=True` 后从「加载模型」重跑到训练；长任务用 Pro+（最多 24 小时） |
+| 安装后 import 报错 | 确认版本没被覆盖（`transformers==5.2.0`、`trl==0.22.2`）；必要时 Runtime → Restart session 后从安装重跑 |
+| 输出带 markdown 或多余文字 | 看 `strict JSON` 与 `JSON` 两列；补 `describe`/`estimate` 样本、降学习率或加 1 epoch；推理时不要开 thinking |
+| 中文菜名被改写 | 数据已强制保留用户菜名；仍出现时补该菜名的 `describe`/`followup` 样本 |
+| 导出后效果变差 | 检查推理端 chat template（非思考模式、`<|im_end|>` 为 EOS）；vLLM 需支持 Qwen3.5 的版本 |
+| 提示词改了 | 重新跑 `build_dataset.py`（会重新从 `ai_service.dart` 提取并更新 `manifest.json` 的 `prompt_sha256`） |
+
+---
+
+## 10. 参考
+
+- Qwen3.5-2B 模型卡：https://huggingface.co/Qwen/Qwen3.5-2B
+- Unsloth Qwen3.5 微调文档：https://unsloth.ai/docs/models/qwen3.5/fine-tune
+- Unsloth 官方 Qwen3.5-2B Vision notebook：https://colab.research.google.com/github/unslothai/notebooks/blob/main/nb/Qwen3_5_(2B)_Vision.ipynb
+- Unsloth notebooks 仓库：https://github.com/unslothai/notebooks
+- Google Colab FAQ（配额/会话/后台执行）：https://research.google.com/colaboratory/faq.html
+- Google AI 套餐（含 Colab CU）：https://one.google.com/about/google-ai-plans/
+- Google Colab CLI（当前 GPU 列表）：https://github.com/googlecolab/google-colab-cli
+- 轻卡 AI 提示词与解析：`lib/core/services/ai_service.dart`（第 925–984 行提示词，第 352–573 行解析器）
+- 轻卡本地食物库：`assets/seed_foods.json`
