@@ -240,7 +240,7 @@ class LocalModelCatalog {
   static const _standardRepo = 'unsloth/Qwen3.5-2B-GGUF';
   static const _standardRevision = 'f6d5376be1edb4d416d56da11e5397a961aca8ae';
   static const _visionRepo = 'yousa0624/qingka-food-vision-2b-gguf';
-  static const _visionRevision = '0000000000000000000000000000000000000000';
+  static const _visionRevision = '7ca819ac7105469e9899acabb02df6ac8ed2da2e';
   static const _liteRepo = 'unsloth/Qwen3.5-0.8B-GGUF';
   static const _liteRevision = '6ab461498e2023f6e3c1baea90a8f0fe38ab64d0';
   static const _customRepo = 'yousa0624/qingka-food-qwen35-2b-litertlm';

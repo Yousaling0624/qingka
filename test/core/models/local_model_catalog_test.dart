@@ -64,7 +64,7 @@ void main() {
           file.url,
           contains(
             'yousa0624/qingka-food-vision-2b-gguf/resolve/'
-            '0000000000000000000000000000000000000000/',
+            '7ca819ac7105469e9899acabb02df6ac8ed2da2e/',
           ),
         );
         expect(file.url, startsWith('https://huggingface.co/'));
