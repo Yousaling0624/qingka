@@ -43,6 +43,7 @@ Future<void> _pumpScreen(
     ProviderScope(
       overrides: [localModelServiceProvider.overrideWithValue(service)],
       child: MaterialApp(
+        key: UniqueKey(),
         theme: theme ?? AppTheme.light(),
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context)
@@ -56,6 +57,44 @@ Future<void> _pumpScreen(
   await tester.pumpAndSettle();
 }
 
+Future<void> _tapDisclosure(
+  WidgetTester tester,
+  String title,
+  bool Function() isExpanded,
+) async {
+  final header = find.text(title);
+  if (header.evaluate().isEmpty) {
+    for (var i = 0; i < 30 && header.evaluate().isEmpty; i++) {
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -280));
+      await tester.pumpAndSettle();
+    }
+  }
+  await tester.ensureVisible(header);
+  await tester.pumpAndSettle();
+  if (!isExpanded()) {
+    await tester.tap(header);
+    await tester.pumpAndSettle();
+  }
+}
+
+Future<void> _expandMoreModels(WidgetTester tester) => _tapDisclosure(
+  tester,
+  '更多模型',
+  () => find.text('按需选择：更小体积或中餐优化').evaluate().isNotEmpty,
+);
+
+Future<void> _expandAdvanced(WidgetTester tester) => _tapDisclosure(
+  tester,
+  '高级设置',
+  () => find.text('加速方式').evaluate().isNotEmpty,
+);
+
+Future<void> _expandLora(WidgetTester tester) => _tapDisclosure(
+  tester,
+  '模型微调（可选）',
+  () => find.text('轻卡中餐文本 LoRA').evaluate().isNotEmpty,
+);
+
 void main() {
   late AppDatabase db;
 
@@ -67,7 +106,9 @@ void main() {
     await db.close();
   });
 
-  testWidgets('shows both tiers, sizes and privacy notes', (tester) async {
+  testWidgets('shows the recommended model first and hides expert sections', (
+    tester,
+  ) async {
     final store = FakeLocalStore();
     final service = makeLocalModelService(db, store: store);
     addTearDown(service.dispose);
@@ -75,30 +116,55 @@ void main() {
     await _pumpScreen(tester, service, size: const Size(360, 3600));
 
     expect(find.text('本地模型'), findsOneWidget);
-    expect(find.text('不连 API 也能识别'), findsOneWidget);
+    expect(find.text('离线也能识别'), findsOneWidget);
+    expect(find.text('还没有可用的模型'), findsOneWidget);
+    expect(find.text('选择模型'), findsOneWidget);
+    expect(find.text('2B 主力档'), findsOneWidget);
+    expect(find.text('推荐'), findsOneWidget);
+    expect(find.text('拍照识餐、一句话记录、菜名估算都能用'), findsOneWidget);
+    expect(find.text('约 2.0 GB'), findsOneWidget);
+    expect(find.text('建议 6GB 以上内存'), findsOneWidget);
+    expect(find.text('支持拍照 / 营养表'), findsOneWidget);
+    expect(find.text('未下载'), findsOneWidget);
+    expect(find.text('下载并使用'), findsOneWidget);
+    expect(find.text('视觉微调 2B'), findsNothing);
+    expect(find.text('轻卡中餐文本 LoRA'), findsNothing);
+    expect(find.text('下载源'), findsNothing);
+    expect(find.text('加速方式'), findsNothing);
+    expect(find.text('导入 LoRA 文件'), findsNothing);
+    expect(find.text('模型只保存在手机里，不写入备份或同步。'), findsOneWidget);
+    expect(service.state.initialized, isTrue);
+    expect(store.locateCalls, LocalModelTier.values);
+  });
+
+  testWidgets('expands more models with plain-language summaries', (
+    tester,
+  ) async {
+    final store = FakeLocalStore();
+    final service = makeLocalModelService(db, store: store);
+    addTearDown(service.dispose);
+
+    await _pumpScreen(tester, service, size: const Size(360, 3600));
+    await _expandMoreModels(tester);
+
     expect(find.text('2B 主力档'), findsOneWidget);
     expect(find.text('视觉微调 2B'), findsOneWidget);
     expect(find.text('0.8B 极速档'), findsOneWidget);
     expect(find.text('中餐定制 2B'), findsOneWidget);
-    expect(find.text('Qwen3.5-2B'), findsOneWidget);
-    expect(find.text('Qwen3.5-2B · 轻卡视觉 LoRA'), findsOneWidget);
-    expect(find.text('Qwen3.5-0.8B'), findsOneWidget);
-    expect(find.text('Qwen3.5-2B · 轻卡微调'), findsOneWidget);
+    expect(find.text('中餐照片识别更准，同样支持拍照与文字记录'), findsOneWidget);
+    expect(find.text('体积小、省内存，只支持文字记录单个食物'), findsOneWidget);
+    expect(find.text('中餐文字描述更准，不支持拍照'), findsOneWidget);
     expect(find.text('约 2.0 GB'), findsNWidgets(2));
     expect(find.text('约 1.9 GB'), findsOneWidget);
     expect(find.text('约 0.53 GB'), findsOneWidget);
-    expect(find.text('推荐'), findsOneWidget);
+    expect(find.text('建议 6GB 以上内存'), findsNWidgets(3));
+    expect(find.text('建议 3GB 以上内存'), findsOneWidget);
     expect(find.text('支持拍照 / 营养表'), findsNWidgets(2));
     expect(find.text('仅文字'), findsNWidgets(2));
-    expect(find.text('未下载'), findsNWidgets(5));
+    expect(find.text('未下载'), findsNWidgets(4));
     expect(find.text('下载并使用'), findsNWidgets(4));
-    expect(find.text('轻卡中餐文本 LoRA'), findsOneWidget);
-    expect(find.text('32 MB · 仅用于 2B 主力档'), findsOneWidget);
-    expect(find.text('下载并启用'), findsOneWidget);
     expect(find.text('取消下载'), findsNothing);
     expect(find.text('删除'), findsNothing);
-    expect(service.state.initialized, isTrue);
-    expect(store.locateCalls, LocalModelTier.values);
   });
 
   testWidgets('download source defaults to domestic and can switch', (
@@ -109,6 +175,7 @@ void main() {
     addTearDown(service.dispose);
 
     await _pumpScreen(tester, service);
+    await _expandAdvanced(tester);
 
     expect(service.state.downloadSource, LocalModelDownloadSource.domestic);
     expect(find.text('下载源'), findsOneWidget);
@@ -167,6 +234,7 @@ void main() {
     addTearDown(service.dispose);
 
     await _pumpScreen(tester, service);
+    await _expandAdvanced(tester);
 
     expect(service.state.downloadSource, LocalModelDownloadSource.huggingFace);
     expect(
@@ -198,11 +266,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(service.state.isDownloading, isTrue);
 
+    await _expandAdvanced(tester);
     await tester.tap(find.text('Hugging Face'));
     await tester.pump();
     expect(find.text('模型下载中，请等待完成或取消后再切换下载源'), findsOneWidget);
     expect(service.state.downloadSource, LocalModelDownloadSource.domestic);
 
+    await tester.ensureVisible(find.text('取消下载'));
     await tester.tap(find.text('取消下载'));
     await tester.pump();
     store.downloadGate!.complete();
@@ -230,12 +300,11 @@ void main() {
 
     expect(service.state.isInstalled(LocalModelTier.standard), isTrue);
     expect(service.state.selectedTier, LocalModelTier.standard);
+    expect(find.text('当前使用：2B 主力档'), findsOneWidget);
     expect(find.text('当前使用 · 已下载'), findsOneWidget);
     expect(find.text('删除'), findsOneWidget);
     expect(find.text('设为当前'), findsNothing);
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -3000));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('只保存在应用私有目录'), findsOneWidget);
+    expect(find.text('模型只保存在手机里，不写入备份或同步。'), findsOneWidget);
   });
 
   testWidgets('downloads and selects the custom Chinese-food tier', (
@@ -247,6 +316,7 @@ void main() {
     addTearDown(service.dispose);
 
     await _pumpScreen(tester, service, size: const Size(360, 2400));
+    await _expandMoreModels(tester);
     final customButtons = find.widgetWithText(PillButton, '下载并使用');
     await tester.ensureVisible(customButtons.last);
     await tester.pumpAndSettle();
@@ -288,6 +358,7 @@ void main() {
 
     expect(service.state.isDownloading, isTrue);
     expect(find.textContaining('下载中'), findsOneWidget);
+    expect(find.text('正在下载：2B 主力档'), findsOneWidget);
     expect(find.text('取消下载'), findsOneWidget);
     expect(find.textContaining('MB /'), findsOneWidget);
 
@@ -298,7 +369,8 @@ void main() {
 
     expect(service.state.isDownloading, isFalse);
     expect(service.state.isInstalled(LocalModelTier.standard), isFalse);
-    expect(find.text('未下载'), findsNWidgets(5));
+    expect(find.text('未下载'), findsOneWidget);
+    expect(find.text('还没有可用的模型'), findsOneWidget);
     expect(runtime.loadCount, 0);
   });
 
@@ -316,7 +388,8 @@ void main() {
     );
 
     await _pumpScreen(tester, service, size: const Size(360, 3600));
-    expect(find.text('当前使用 · 已载入内存'), findsOneWidget);
+    expect(find.text('当前使用：2B 主力档'), findsOneWidget);
+    expect(find.text('当前使用 · 已就绪'), findsOneWidget);
     expect(find.text('释放内存'), findsOneWidget);
 
     await tester.tap(find.text('释放内存'));
@@ -333,7 +406,8 @@ void main() {
 
     expect(service.state.installedTiers, isEmpty);
     expect(store.removed, [LocalModelTier.standard]);
-    expect(find.text('未下载'), findsNWidgets(5));
+    expect(find.text('未下载'), findsOneWidget);
+    expect(find.text('还没有可用的模型'), findsOneWidget);
   });
 
   testWidgets('unsupported device shows the reason and disables download', (
@@ -350,12 +424,16 @@ void main() {
 
     await _pumpScreen(tester, service, size: const Size(360, 3600));
 
+    expect(find.text('当前设备不支持离线识别'), findsOneWidget);
     expect(find.text('当前设备为 32 位架构，暂不支持本地模型推理'), findsOneWidget);
+    expect(find.text('还没有可用的模型'), findsNothing);
+    await _expandMoreModels(tester);
     final buttons = tester
         .widgetList<PillButton>(find.widgetWithText(PillButton, '下载并使用'))
         .toList();
     expect(buttons, hasLength(4));
     expect(buttons.every((button) => button.onPressed == null), isTrue);
+    await _expandLora(tester);
     final presetButton = tester.widget<PillButton>(
       find.widgetWithText(PillButton, '下载并启用'),
     );
@@ -377,6 +455,7 @@ void main() {
     );
 
     await _pumpScreen(tester, service, size: const Size(360, 1800));
+    await _expandAdvanced(tester);
 
     expect(service.state.accelerator, LocalModelAccelerator.auto);
     expect(find.text('加速方式'), findsOneWidget);
@@ -431,9 +510,11 @@ void main() {
     );
 
     await _pumpScreen(tester, service, size: const Size(360, 1800));
+    await _expandAdvanced(tester);
 
     expect(find.text('CPU（GPU 已回退）'), findsOneWidget);
     expect(find.text('当前 2B 主力档 运行在 CPU（GPU 不可用，已自动回退 CPU）'), findsOneWidget);
+    expect(find.text('已就绪，GPU 不可用，已改用 CPU'), findsOneWidget);
   });
 
   testWidgets('restores CPU-only accelerator on open', (tester) async {
@@ -446,6 +527,7 @@ void main() {
     addTearDown(service.dispose);
 
     await _pumpScreen(tester, service);
+    await _expandAdvanced(tester);
 
     expect(service.state.accelerator, LocalModelAccelerator.cpu);
     expect(
@@ -473,11 +555,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(service.state.isDownloading, isTrue);
 
+    await _expandAdvanced(tester);
     await tester.tap(find.text('仅 CPU'));
     await tester.pump();
     expect(find.text('模型下载中，请等待完成或取消后再切换加速方式'), findsOneWidget);
     expect(service.state.accelerator, LocalModelAccelerator.auto);
 
+    await tester.ensureVisible(find.text('取消下载'));
     await tester.tap(find.text('取消下载'));
     await tester.pump();
     store.downloadGate!.complete();
@@ -502,6 +586,8 @@ void main() {
     );
 
     await _pumpScreen(tester, service);
+    await _expandAdvanced(tester);
+    await tester.ensureVisible(find.text('释放内存'));
     await tester.tap(find.text('释放内存'));
     await tester.pump();
     expect(service.state.loadedTier, LocalModelTier.standard);
@@ -536,9 +622,11 @@ void main() {
     );
 
     await _pumpScreen(tester, service, size: const Size(360, 1800));
+    await _expandAdvanced(tester);
 
     expect(find.text('CPU 推理'), findsOneWidget);
     expect(find.text('当前 2B 主力档 运行在 CPU'), findsOneWidget);
+    expect(find.text('已就绪，正在用 CPU 运行'), findsOneWidget);
     expect(find.text('GPU 加速'), findsNothing);
     expect(find.textContaining('已自动回退'), findsNothing);
   });
@@ -578,8 +666,11 @@ void main() {
 
     await _pumpScreen(tester, service, size: const Size(360, 3800));
 
-    expect(find.text('LoRA 微调'), findsOneWidget);
-    expect(find.textContaining('GGUF LoRA 适配器'), findsWidgets);
+    expect(find.text('模型微调（可选）'), findsOneWidget);
+    expect(find.text('让「2B 主力档」更懂中餐文字'), findsOneWidget);
+    await _expandLora(tester);
+
+    expect(find.textContaining('GGUF 格式适配器'), findsOneWidget);
     expect(find.text('轻卡中餐文本 LoRA'), findsOneWidget);
     expect(find.text('下载并启用'), findsOneWidget);
     expect(find.widgetWithText(PillButton, '导入 LoRA 文件'), findsOneWidget);
@@ -593,6 +684,7 @@ void main() {
     addTearDown(service.dispose);
 
     await _pumpScreen(tester, service, size: const Size(360, 3800));
+    await _expandLora(tester);
     final button = find.widgetWithText(PillButton, '下载并启用');
     await tester.ensureVisible(button);
     await tester.pumpAndSettle();
@@ -626,6 +718,7 @@ void main() {
     await service.importLora(_loraImport());
 
     await _pumpScreen(tester, service, size: const Size(360, 3800));
+    await _expandLora(tester);
     final button = find.widgetWithText(PillButton, '下载并启用');
     await tester.ensureVisible(button);
     await tester.pumpAndSettle();
@@ -650,6 +743,7 @@ void main() {
     addTearDown(service.dispose);
 
     await _pumpScreen(tester, service, size: const Size(360, 3800));
+    await _expandLora(tester);
     final button = find.widgetWithText(PillButton, '下载并启用');
     await tester.ensureVisible(button);
     await tester.pumpAndSettle();
@@ -664,6 +758,7 @@ void main() {
     expect(find.text('取消下载'), findsOneWidget);
     expect(find.text('8 MB / 32 MB'), findsOneWidget);
     expect(find.text('已下载并启用'), findsNothing);
+    expect(find.text('正在下载模型微调'), findsOneWidget);
     final tierButton = tester.widget<PillButton>(
       find.widgetWithText(PillButton, '下载并使用').first,
     );
@@ -671,6 +766,7 @@ void main() {
 
     await tester.drag(find.byType(CustomScrollView), const Offset(0, 3000));
     await tester.pumpAndSettle();
+    await _expandAdvanced(tester);
     await tester.tap(find.text('仅 CPU'));
     await tester.pump();
     expect(find.text('LoRA 下载中，请等待完成或取消后再切换加速方式'), findsOneWidget);
@@ -714,9 +810,10 @@ void main() {
     await service.importLora(_loraImport());
 
     await _pumpScreen(tester, service, size: const Size(360, 3800));
+    await _expandLora(tester);
 
     expect(find.text('qingka-food-lora.gguf'), findsOneWidget);
-    expect(find.textContaining('仅用于 2B 主力档'), findsNWidgets(3));
+    expect(find.textContaining('仅用于 2B 主力档'), findsNWidgets(2));
     expect(find.text('×1.0'), findsOneWidget);
     expect(find.byType(Slider), findsOneWidget);
     expect(find.byType(FeatureSwitch), findsOneWidget);
@@ -737,6 +834,7 @@ void main() {
     expect(await db.getSetting(SettingsKeys.localModelLoraScale), '0.60');
     expect(find.text('×0.6'), findsOneWidget);
 
+    await tester.ensureVisible(find.widgetWithText(PillButton, '移除'));
     await tester.tap(find.widgetWithText(PillButton, '移除'));
     await tester.pumpAndSettle();
     expect(find.text('移除 LoRA 适配器？'), findsOneWidget);
@@ -756,6 +854,7 @@ void main() {
     await service.selectTier(LocalModelTier.custom);
 
     await _pumpScreen(tester, service, size: const Size(360, 3800));
+    await _expandLora(tester);
 
     expect(find.text('当前档位「中餐定制 2B」不会应用 LoRA；切换到 2B 主力档后生效。'), findsOneWidget);
   });
@@ -776,6 +875,7 @@ void main() {
     );
 
     await _pumpScreen(tester, service, size: const Size(360, 3800));
+    await _expandLora(tester);
 
     expect(find.text('当前 2B 主力档已应用 LoRA（×1.0）。'), findsOneWidget);
     expect(find.text('LoRA ×1.0'), findsOneWidget);
@@ -792,6 +892,7 @@ void main() {
     addTearDown(service.dispose);
 
     await _pumpScreen(tester, service, size: const Size(360, 3600));
+    await _expandMoreModels(tester);
     final visionButton = find.widgetWithText(PillButton, '下载并使用').at(1);
     await tester.ensureVisible(visionButton);
     await tester.pumpAndSettle();
@@ -799,15 +900,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('下载视觉微调 2B？'), findsOneWidget);
-    expect(find.textContaining('轻卡视觉 LoRA'), findsWidgets);
+    expect(find.textContaining('中餐照片识别更准'), findsWidgets);
 
     await tester.tap(find.text('开始下载'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(service.state.isDownloadingTier(LocalModelTier.vision), isTrue);
-    expect(find.textContaining('（含视觉投影文件）'), findsOneWidget);
+    expect(find.text('正在下载：视觉微调 2B'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('取消下载'));
     await tester.tap(find.text('取消下载'));
     await tester.pump();
     gate.complete();
@@ -875,7 +977,10 @@ void main() {
         theme: theme,
       );
       expect(tester.takeException(), isNull);
-      await tester.drag(find.byType(CustomScrollView), const Offset(0, -3000));
+      await _expandMoreModels(tester);
+      await _expandLora(tester);
+      expect(tester.takeException(), isNull);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -4000));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     }
@@ -910,7 +1015,9 @@ void main() {
         theme: theme,
       );
       expect(tester.takeException(), isNull);
-      await tester.drag(find.byType(CustomScrollView), const Offset(0, -2600));
+      await _expandAdvanced(tester);
+      expect(tester.takeException(), isNull);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -4000));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     }
@@ -924,6 +1031,7 @@ void main() {
     addTearDown(service.dispose);
 
     await _pumpScreen(tester, service);
+    await _expandAdvanced(tester);
 
     expect(find.text('NPU 优先'), findsOneWidget);
     expect(find.text('NPU 运行库'), findsOneWidget);
@@ -953,6 +1061,7 @@ void main() {
     await service.selectTier(LocalModelTier.custom);
 
     await _pumpScreen(tester, service);
+    await _expandAdvanced(tester);
     expect(find.textContaining('已检测到设备内置的 Qualcomm NPU 运行库'), findsOneWidget);
 
     await tester.tap(find.text('NPU 优先'));
@@ -988,6 +1097,8 @@ void main() {
     );
 
     await _pumpScreen(tester, service);
+    await _expandAdvanced(tester);
+    await _expandMoreModels(tester);
     expect(find.text('GPU 加速'), findsOneWidget);
     expect(find.text('当前 中餐定制 2B 运行在 GPU（NPU 不可用，已自动回退 GPU）'), findsOneWidget);
 
@@ -1023,6 +1134,7 @@ void main() {
     addTearDown(service.dispose);
 
     await _pumpScreen(tester, service);
+    await _expandAdvanced(tester);
     expect(find.textContaining('libLiteRtDispatch_Qualcomm.so'), findsWidgets);
     expect(
       find.text('已识别为 Qualcomm NPU 运行库，可在「中餐定制 2B」使用 NPU 推理。'),
@@ -1031,6 +1143,7 @@ void main() {
     expect(find.widgetWithText(PillButton, '更换文件'), findsOneWidget);
     expect(find.widgetWithText(PillButton, '移除'), findsOneWidget);
 
+    await tester.ensureVisible(find.widgetWithText(PillButton, '移除'));
     await tester.tap(find.widgetWithText(PillButton, '移除'));
     await tester.pumpAndSettle();
     expect(find.text('移除 NPU 运行库？'), findsOneWidget);
@@ -1056,6 +1169,7 @@ void main() {
     );
 
     await _pumpScreen(tester, service);
+    await _expandAdvanced(tester);
     expect(
       tester
           .widget<AppSegmentedControl<LocalModelPerformanceMode>>(
@@ -1064,7 +1178,7 @@ void main() {
           .selected,
       LocalModelPerformanceMode.balanced,
     );
-    expect(find.textContaining('GGUF 最多用一半 CPU 核心'), findsWidgets);
+    expect(find.textContaining('给手机留出余量'), findsOneWidget);
 
     await tester.tap(find.text('性能优先'));
     await tester.pumpAndSettle();
@@ -1077,7 +1191,7 @@ void main() {
       'performance',
     );
     expect(service.state.loadedTier, isNull);
-    expect(find.textContaining('尽量占满 GPU / CPU'), findsOneWidget);
+    expect(find.textContaining('优先追求速度'), findsOneWidget);
   });
 
   testWidgets('renders NPU runtime state without overflow across sizes', (
@@ -1129,7 +1243,9 @@ void main() {
         theme: theme,
       );
       expect(tester.takeException(), isNull);
-      await tester.drag(find.byType(CustomScrollView), const Offset(0, -1200));
+      await _expandAdvanced(tester);
+      expect(tester.takeException(), isNull);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -4000));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     }

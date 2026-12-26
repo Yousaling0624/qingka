@@ -39,9 +39,10 @@ extension LocalModelAcceleratorInfo on LocalModelAccelerator {
   };
 
   String get description => switch (this) {
-    LocalModelAccelerator.auto => '优先用手机 GPU 加速推理（Android GGUF 先试 Vulkan、再试 OpenCL，.litertlm 走 LiteRT-LM GPU）；设备不支持或初始化失败时自动回退 CPU。',
-    LocalModelAccelerator.npu => '优先用手机 NPU 推理：目前仅「中餐定制 2B」（.litertlm）在导入厂商 NPU 运行库后支持，GGUF 档位会跳过 NPU；NPU 不可用或初始化失败时自动回退 GPU，再回退 CPU。',
-    LocalModelAccelerator.cpu => '始终用 CPU 推理，最稳妥但更慢、更耗电。',
+    LocalModelAccelerator.auto => '自动优先用手机 GPU 加速；设备不支持或失败时改用 CPU。',
+    LocalModelAccelerator.npu =>
+      '优先用手机 NPU 加速（目前仅「中餐定制 2B」支持，并需先导入 NPU 运行库）；不可用时自动改用 GPU 或 CPU。',
+    LocalModelAccelerator.cpu => '只用 CPU 识别，最稳妥但更慢、更耗电。',
   };
 }
 
@@ -59,9 +60,8 @@ extension LocalModelPerformanceModeInfo on LocalModelPerformanceMode {
   };
 
   String get description => switch (this) {
-    LocalModelPerformanceMode.balanced => '给界面留出余量：GGUF 最多用一半 CPU 核心（不超过 4 个），并把约四分之三的层放到 GPU，其余留在 CPU；推理略慢，但刷页面和输入更顺滑。',
-    LocalModelPerformanceMode.performance =>
-      '尽量占满 GPU / CPU 加速推理，速度最快，但推理期间界面可能卡顿、发热更明显。',
+    LocalModelPerformanceMode.balanced => '给手机留出余量：识别稍慢一点，但刷页面和打字更流畅。',
+    LocalModelPerformanceMode.performance => '优先追求速度：识别更快，但可能发热或让界面变卡。',
   };
 }
 
@@ -105,27 +105,11 @@ extension LocalModelTierInfo on LocalModelTier {
     LocalModelTier.custom => '中餐定制 2B',
   };
 
-  String get modelLabel => switch (this) {
-    LocalModelTier.standard => 'Qwen3.5-2B',
-    LocalModelTier.vision => 'Qwen3.5-2B · 轻卡视觉 LoRA',
-    LocalModelTier.lite => 'Qwen3.5-0.8B',
-    LocalModelTier.custom => 'Qwen3.5-2B · 轻卡微调',
-  };
-
   String get tagline => switch (this) {
-    LocalModelTier.standard => 'JSON 更稳，中餐菜名、整餐照片和包装营养表 OCR 都更可靠',
-    LocalModelTier.vision => '中餐照片 LoRA 微调，整餐拍照、菜名估算与营养表 OCR 更贴合轻卡',
-    LocalModelTier.lite => '默认非思考模式，只做短句切词与单品识别，响应更快、内存更低',
-    LocalModelTier.custom => '中餐语料微调，家常菜名、份量和口语化描述更贴合中餐习惯',
-  };
-
-  String get details => switch (this) {
-    LocalModelTier.standard => '支持一句话记录（可多轮增删改）、菜名估算、拍照识别和包装营养表 OCR。',
-    LocalModelTier.vision =>
-      '支持一句话记录（可多轮增删改）、菜名估算、拍照识别和包装营养表 OCR；已合并轻卡中餐视觉 LoRA。',
-    LocalModelTier.lite =>
-      '仅支持单个食物的文字短句（如「一碗米饭」「两个鸡蛋」）和菜名估算；不支持多轮修改、拍照识别与营养表 OCR。',
-    LocalModelTier.custom => '支持一句话记录（可多轮增删改）和菜名估算；暂不支持拍照识别与营养表 OCR。',
+    LocalModelTier.standard => '拍照识餐、一句话记录、菜名估算都能用',
+    LocalModelTier.vision => '中餐照片识别更准，同样支持拍照与文字记录',
+    LocalModelTier.lite => '体积小、省内存，只支持文字记录单个食物',
+    LocalModelTier.custom => '中餐文字描述更准，不支持拍照',
   };
 
   String get sizeLabel => switch (this) {
@@ -383,7 +367,7 @@ class LocalModelCatalog {
   static final LocalLoraPreset textLora = LocalLoraPreset(
     id: 'qingka-text-2b',
     displayName: '轻卡中餐文本 LoRA',
-    description: '用轻卡中餐营养文本语料微调（r=16，α=16），增强一句话记录与菜名估算；下载后自动启用到「2B 主力档」。',
+    description: '让「2B 主力档」的一句话记录和菜名估算更贴合中餐；下载后自动启用。',
     file: LocalModelFileSpec(
       fileName: _textLoraFileName,
       url: _hfUrl(_textLoraRepo, _textLoraRevision, _textLoraFileName),
