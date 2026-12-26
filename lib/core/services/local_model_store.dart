@@ -64,6 +64,22 @@ abstract class LocalModelStore {
 
   /// Deletes the imported LoRA adapter and its metadata from app storage.
   Future<void> removeLora();
+
+  /// Locates imported vendor NPU runtime libraries, if any.
+  Future<LocalNpuDispatch?> locateNpuDispatch();
+
+  /// Copies a picked vendor NPU runtime library into app-private storage.
+  ///
+  /// Importing a dispatcher (`libLiteRt*Dispatch*.so`) replaces any previous
+  /// dispatcher so LiteRT-LM sees exactly one vendor runtime.
+  Future<LocalNpuDispatch> saveNpuLibrary({
+    required String fileName,
+    required Stream<List<int>> Function() openRead,
+    int? expectedBytes,
+  });
+
+  /// Deletes every imported NPU runtime library from app storage.
+  Future<void> removeNpuDispatch();
 }
 
 class LlamadartModelStore implements LocalModelStore {
@@ -73,6 +89,7 @@ class LlamadartModelStore implements LocalModelStore {
   static const _loraDirName = 'lora';
   static const _loraFileName = 'lora_adapter.gguf';
   static const _loraMetaName = 'lora_adapter.json';
+  static const _npuDirName = 'npu';
 
   final Future<Directory> Function() _directoryProvider;
   Future<DefaultModelDownloadManager>? _managerFuture;
@@ -459,6 +476,171 @@ class LlamadartModelStore implements LocalModelStore {
 
   static String _loraPath(Directory directory, String name) =>
       '${directory.path}${Platform.pathSeparator}$name';
+
+  Future<Directory> _npuDirectory() async {
+    final support = await _directoryProvider();
+    final directory = Directory(
+      '${support.path}${Platform.pathSeparator}local_models'
+      '${Platform.pathSeparator}$_npuDirName',
+    );
+    await directory.create(recursive: true);
+    return directory;
+  }
+
+  @override
+  Future<LocalNpuDispatch?> locateNpuDispatch() async {
+    try {
+      final directory = await _npuDirectory();
+      final files = <File>[];
+      await for (final entity in directory.list()) {
+        if (entity is! File) continue;
+        final name = _baseName(entity.path);
+        if (name.endsWith('.so')) files.add(entity);
+      }
+      if (files.isEmpty) return null;
+      files.sort((a, b) => _baseName(a.path).compareTo(_baseName(b.path)));
+      var total = 0;
+      final names = <String>[];
+      for (final file in files) {
+        names.add(_baseName(file.path));
+        total += await file.length();
+      }
+      return LocalNpuDispatch(
+        directoryPath: directory.path,
+        fileNames: names,
+        sizeBytes: total,
+      );
+    } catch (_) {
+      // A missing directory or unreadable file is treated as "not imported".
+      return null;
+    }
+  }
+
+  @override
+  Future<LocalNpuDispatch> saveNpuLibrary({
+    required String fileName,
+    required Stream<List<int>> Function() openRead,
+    int? expectedBytes,
+  }) async {
+    const maxBytes = LocalModelCatalog.npuLibraryMaxBytes;
+    if (expectedBytes != null && expectedBytes > maxBytes) {
+      throw LocalModelException(_npuTooLargeMessage);
+    }
+    if (expectedBytes == 0) {
+      throw LocalModelException(_npuEmptyMessage);
+    }
+    final name = _baseName(fileName);
+    if (!name.endsWith('.so') || name.startsWith('.')) {
+      throw LocalModelException(_npuInvalidNameMessage);
+    }
+
+    File? temp;
+    IOSink? sink;
+    try {
+      final directory = await _npuDirectory();
+      final target = File(_loraPath(directory, name));
+      temp = File(_loraPath(directory, '$name.tmp'));
+      if (await temp.exists()) await temp.delete();
+      sink = temp.openWrite();
+      var total = 0;
+      final magic = <int>[];
+      await for (final chunk in openRead()) {
+        if (chunk.isEmpty) continue;
+        if (magic.length < 4) {
+          for (final byte in chunk) {
+            if (magic.length >= 4) break;
+            magic.add(byte);
+          }
+        }
+        total += chunk.length;
+        if (total > maxBytes) {
+          throw LocalModelException(_npuTooLargeMessage);
+        }
+        sink.add(chunk);
+      }
+      await sink.flush();
+      await sink.close();
+      sink = null;
+
+      if (total == 0) {
+        throw LocalModelException(_npuEmptyMessage);
+      }
+      if (magic.length < 4 ||
+          magic[0] != 0x7f ||
+          magic[1] != 0x45 ||
+          magic[2] != 0x4c ||
+          magic[3] != 0x46) {
+        throw LocalModelException(_npuInvalidMessage);
+      }
+      if (await target.exists()) await target.delete();
+      await temp.rename(target.path);
+      temp = null;
+      if (isNpuDispatcherFileName(name)) {
+        // LiteRT refuses a directory with more than one vendor dispatcher.
+        await for (final entity in directory.list()) {
+          if (entity is! File) continue;
+          final existing = _baseName(entity.path);
+          if (existing == name) continue;
+          if (isNpuDispatcherFileName(existing) ||
+              existing.endsWith('.so.tmp')) {
+            try {
+              await entity.delete();
+            } catch (_) {
+              // A leftover dispatcher is reported by the NPU probe.
+            }
+          }
+        }
+      }
+      final located = await locateNpuDispatch();
+      if (located == null) {
+        throw LocalModelException(_npuSaveFailedMessage);
+      }
+      return located;
+    } on LocalModelException {
+      await _cleanupTemp(sink, temp);
+      rethrow;
+    } catch (error) {
+      await _cleanupTemp(sink, temp);
+      final raw = error.toString().toLowerCase();
+      if (raw.contains('no space') ||
+          raw.contains('space left') ||
+          raw.contains('enospc') ||
+          raw.contains('space')) {
+        throw LocalModelException('手机存储空间不足，无法保存 NPU 运行库');
+      }
+      throw LocalModelException(_npuSaveFailedMessage);
+    }
+  }
+
+  @override
+  Future<void> removeNpuDispatch() async {
+    try {
+      final directory = await _npuDirectory();
+      await for (final entity in directory.list()) {
+        if (entity is! File) continue;
+        try {
+          await entity.delete();
+        } catch (_) {
+          // Keep deleting the remaining libraries.
+        }
+      }
+    } catch (_) {
+      throw LocalModelException('删除 NPU 运行库失败，请稍后重试');
+    }
+  }
+
+  static String _baseName(String path) {
+    final normalized = path.replaceAll('\\', '/');
+    final slash = normalized.lastIndexOf('/');
+    return slash < 0 ? normalized : normalized.substring(slash + 1);
+  }
+
+  static const _npuTooLargeMessage = 'NPU 运行库过大（最大 512 MB），请确认选择了正确的文件';
+  static const _npuEmptyMessage = 'NPU 运行库文件为空';
+  static const _npuInvalidNameMessage =
+      '请选择 .so 格式的厂商 NPU 运行库（如 libLiteRtDispatch_Qualcomm.so）';
+  static const _npuInvalidMessage = '文件不是有效的 Android 原生库（ELF .so）';
+  static const _npuSaveFailedMessage = '保存 NPU 运行库失败，请检查文件是否可读后重试';
 
   static Future<void> _cleanupTemp(IOSink? sink, File? temp) async {
     if (sink != null) {

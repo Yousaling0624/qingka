@@ -21,6 +21,17 @@ LocalLoraImport _loraImport({
   );
 }
 
+LocalNpuLibraryImport _npuImport({
+  String name = 'libLiteRtDispatch_Qualcomm.so',
+  int? sizeBytes = 2048,
+}) {
+  return LocalNpuLibraryImport(
+    name: name,
+    sizeBytes: sizeBytes,
+    openRead: () => Stream<List<int>>.value(const [0x7f, 0x45, 0x4c, 0x46]),
+  );
+}
+
 void main() {
   late AppDatabase db;
 
@@ -819,6 +830,8 @@ void main() {
         await service.setDownloadSource(LocalModelDownloadSource.huggingFace);
         await service.setAccelerator(LocalModelAccelerator.cpu);
         await service.importLora(_loraImport());
+        await service.importNpuLibrary(_npuImport());
+        await service.setPerformanceMode(LocalModelPerformanceMode.performance);
 
         await service.resetAll();
 
@@ -826,17 +839,24 @@ void main() {
         expect(runtime.unloadCount, 2);
         expect(store.removed, containsAll(LocalModelTier.values));
         expect(store.removeLoraCalls, 1);
+        expect(store.removeNpuCalls, 1);
         expect(service.state.installedTiers, isEmpty);
         expect(service.state.loadedTier, isNull);
         expect(service.state.selectedTier, LocalModelTier.standard);
         expect(service.state.downloadSource, LocalModelDownloadSource.domestic);
         expect(service.state.accelerator, LocalModelAccelerator.auto);
+        expect(
+          service.state.performanceMode,
+          LocalModelPerformanceMode.balanced,
+        );
+        expect(service.state.npuDispatch, isNull);
         expect(service.state.loraAdapter, isNull);
         expect(service.state.loraEnabled, isTrue);
         expect(service.state.loraScale, LocalModelCatalog.loraDefaultScale);
         expect(await db.getSetting(SettingsKeys.localModelTier), '');
         expect(await db.getSetting(SettingsKeys.localModelSource), '');
         expect(await db.getSetting(SettingsKeys.localModelAccelerator), '');
+        expect(await db.getSetting(SettingsKeys.localModelPerformance), '');
         expect(await db.getSetting(SettingsKeys.localModelLoraEnabled), '');
         expect(await db.getSetting(SettingsKeys.localModelLoraScale), '');
         service.dispose();
@@ -1195,6 +1215,321 @@ void main() {
       },
     );
 
+    test('NPU probe is reported and NPU accelerator persists', () async {
+      final probed = <String?>[];
+      Future<LocalNpuProbeResult> probe(String? dir) async {
+        probed.add(dir);
+        return const LocalNpuProbeResult(available: true, vendor: 'Qualcomm');
+      }
+
+      final store = FakeLocalStore(installed: {LocalModelTier.custom});
+      final runtime = FakeLocalRuntime()
+        ..activeDeviceValue = LocalModelDevice.npu;
+      final service = makeLocalModelService(
+        db,
+        runtime: runtime,
+        store: store,
+        npuProbe: probe,
+      );
+      await service.initialize();
+      expect(service.state.npuAvailable, isTrue);
+      expect(service.state.npuVendor, 'Qualcomm');
+      expect(service.state.npuProbeMessage, isNull);
+      expect(probed, [null]);
+
+      await service.setAccelerator(LocalModelAccelerator.npu);
+      expect(service.state.accelerator, LocalModelAccelerator.npu);
+      expect(
+        await db.getSetting(SettingsKeys.localModelAccelerator),
+        LocalModelAccelerator.npu.name,
+      );
+
+      await service.complete(
+        tier: LocalModelTier.custom,
+        messages: const [LocalPromptMessage.user('米饭')],
+        maxTokens: 10,
+      );
+      expect(runtime.accelerators, [LocalModelAccelerator.npu]);
+      expect(service.state.loadedDevice, LocalModelDevice.npu);
+      expect(service.state.fellBackFromNpu, isFalse);
+      expect(service.state.fellBackToCpu, isFalse);
+      service.dispose();
+
+      final restarted = makeLocalModelService(
+        db,
+        runtime: FakeLocalRuntime(),
+        store: store,
+        npuProbe: probe,
+      );
+      await restarted.initialize();
+      expect(restarted.state.accelerator, LocalModelAccelerator.npu);
+      restarted.dispose();
+    });
+
+    test(
+      'passes the NPU dispatch directory and syncs fallback flags',
+      () async {
+        final runtime = FakeLocalRuntime()
+          ..activeDeviceValue = LocalModelDevice.gpu
+          ..fellBackFromNpuValue = true;
+        final store = FakeLocalStore(installed: {LocalModelTier.custom})
+          ..npuDispatch = const LocalNpuDispatch(
+            directoryPath: '/models/npu',
+            fileNames: ['libLiteRtDispatch_Qualcomm.so'],
+            sizeBytes: 100,
+          );
+        await db.setSetting(
+          SettingsKeys.localModelAccelerator,
+          LocalModelAccelerator.npu.name,
+        );
+        final service = makeLocalModelService(
+          db,
+          runtime: runtime,
+          store: store,
+          npuProbe: (dir) async {
+            return const LocalNpuProbeResult(
+              available: true,
+              vendor: 'Qualcomm',
+            );
+          },
+        );
+
+        await service.complete(
+          tier: LocalModelTier.custom,
+          messages: const [LocalPromptMessage.user('米饭')],
+          maxTokens: 10,
+        );
+        expect(runtime.accelerators, [LocalModelAccelerator.npu]);
+        expect(runtime.npuDispatchDirs, ['/models/npu']);
+        expect(service.state.loadedDevice, LocalModelDevice.gpu);
+        expect(service.state.fellBackFromNpu, isTrue);
+        expect(service.state.fellBackToCpu, isFalse);
+
+        runtime.activeDeviceAfterComplete = LocalModelDevice.cpu;
+        runtime.fellBackToCpuAfterComplete = true;
+        runtime.fellBackFromNpuAfterComplete = true;
+        await service.complete(
+          tier: LocalModelTier.custom,
+          messages: const [LocalPromptMessage.user('米饭')],
+          maxTokens: 10,
+        );
+        expect(service.state.loadedDevice, LocalModelDevice.cpu);
+        expect(service.state.fellBackToCpu, isTrue);
+        expect(service.state.fellBackFromNpu, isTrue);
+        service.dispose();
+      },
+    );
+
+    test('importNpuLibrary saves, probes, unloads and removes', () async {
+      final runtime = FakeLocalRuntime()
+        ..activeDeviceValue = LocalModelDevice.npu;
+      final store = FakeLocalStore(installed: {LocalModelTier.custom});
+      final probed = <String?>[];
+      Future<LocalNpuProbeResult> probe(String? dir) async {
+        probed.add(dir);
+        if (dir == null) {
+          return const LocalNpuProbeResult(
+            available: false,
+            reason: '未找到厂商 NPU 运行库',
+          );
+        }
+        return const LocalNpuProbeResult(available: true, vendor: 'Qualcomm');
+      }
+
+      final service = makeLocalModelService(
+        db,
+        runtime: runtime,
+        store: store,
+        npuProbe: probe,
+      );
+      await db.setSetting(
+        SettingsKeys.localModelAccelerator,
+        LocalModelAccelerator.npu.name,
+      );
+      await service.initialize();
+      expect(service.state.npuAvailable, isFalse);
+      expect(service.state.npuProbeMessage, '未找到厂商 NPU 运行库');
+      await service.complete(
+        tier: LocalModelTier.custom,
+        messages: const [LocalPromptMessage.user('米饭')],
+        maxTokens: 10,
+      );
+      expect(service.state.loadedTier, LocalModelTier.custom);
+
+      await service.importNpuLibrary(_npuImport());
+      expect(store.savedNpuNames, ['libLiteRtDispatch_Qualcomm.so']);
+      expect(store.savedNpuSizes, [2048]);
+      expect(
+        service.state.npuDispatch?.primaryFileName,
+        'libLiteRtDispatch_Qualcomm.so',
+      );
+      expect(service.state.npuAvailable, isTrue);
+      expect(service.state.npuVendor, 'Qualcomm');
+      expect(service.state.npuProbeMessage, isNull);
+      expect(probed.last, '/models/npu');
+      expect(service.state.loadedTier, isNull);
+      expect(runtime.unloadCount, 1);
+
+      await service.removeNpuLibrary();
+      expect(store.removeNpuCalls, 1);
+      expect(service.state.npuDispatch, isNull);
+      expect(service.state.npuAvailable, isFalse);
+      expect(service.state.npuProbeMessage, '未找到厂商 NPU 运行库');
+      expect(probed.last, isNull);
+      service.dispose();
+    });
+
+    test('importNpuLibrary validates files and maps failures', () async {
+      final store = FakeLocalStore();
+      final service = makeLocalModelService(db, store: store);
+      await service.initialize();
+
+      await expectLater(
+        service.importNpuLibrary(_npuImport(name: 'not-a-library.txt')),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('.so'),
+          ),
+        ),
+      );
+      expect(store.savedNpuNames, isEmpty);
+
+      store.saveNpuFailure = LocalModelException(
+        '文件不是有效的 Android 原生库（ELF .so）',
+      );
+      await expectLater(
+        service.importNpuLibrary(_npuImport()),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('ELF'),
+          ),
+        ),
+      );
+      expect(service.state.npuDispatch, isNull);
+
+      store.saveNpuFailure = Exception('No space left on device');
+      await expectLater(
+        service.importNpuLibrary(_npuImport()),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('存储空间不足'),
+          ),
+        ),
+      );
+      service.dispose();
+    });
+
+    test(
+      'performance mode defaults to balanced, persists and unloads',
+      () async {
+        final runtime = FakeLocalRuntime()
+          ..activeDeviceValue = LocalModelDevice.gpu;
+        final store = FakeLocalStore(installed: {LocalModelTier.standard});
+        final service = makeLocalModelService(
+          db,
+          runtime: runtime,
+          store: store,
+        );
+
+        await service.complete(
+          tier: LocalModelTier.standard,
+          messages: const [LocalPromptMessage.user('米饭')],
+          maxTokens: 10,
+        );
+        expect(
+          service.state.performanceMode,
+          LocalModelPerformanceMode.balanced,
+        );
+        expect(runtime.performanceModes, [LocalModelPerformanceMode.balanced]);
+
+        await service.setPerformanceMode(LocalModelPerformanceMode.performance);
+        expect(
+          service.state.performanceMode,
+          LocalModelPerformanceMode.performance,
+        );
+        expect(service.state.loadedTier, isNull);
+        expect(runtime.unloadCount, 1);
+        expect(
+          await db.getSetting(SettingsKeys.localModelPerformance),
+          LocalModelPerformanceMode.performance.name,
+        );
+
+        await service.complete(
+          tier: LocalModelTier.standard,
+          messages: const [LocalPromptMessage.user('米饭')],
+          maxTokens: 10,
+        );
+        expect(
+          runtime.performanceModes.last,
+          LocalModelPerformanceMode.performance,
+        );
+        service.dispose();
+
+        final restarted = makeLocalModelService(
+          db,
+          runtime: FakeLocalRuntime(),
+          store: store,
+        );
+        await restarted.initialize();
+        expect(
+          restarted.state.performanceMode,
+          LocalModelPerformanceMode.performance,
+        );
+        restarted.dispose();
+      },
+    );
+
+    test('performance mode and NPU imports reject active downloads', () async {
+      final store = FakeLocalStore()..downloadGate = Completer<void>();
+      final service = makeLocalModelService(db, store: store);
+      await service.initialize();
+      final download = service.download(LocalModelTier.standard);
+      await Future<void>.delayed(Duration.zero);
+
+      await expectLater(
+        service.setPerformanceMode(LocalModelPerformanceMode.performance),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('下载中'),
+          ),
+        ),
+      );
+      await expectLater(
+        service.importNpuLibrary(_npuImport()),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('下载中'),
+          ),
+        ),
+      );
+      await expectLater(
+        service.removeNpuLibrary(),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('下载中'),
+          ),
+        ),
+      );
+      expect(service.state.performanceMode, LocalModelPerformanceMode.balanced);
+      expect(store.savedNpuNames, isEmpty);
+
+      store.downloadGate!.complete();
+      await download;
+      service.dispose();
+    });
+
     test('downloadLoraPreset downloads, enables and applies the text LoRA to the 2B tier', () async {
       final runtime = FakeLocalRuntime();
       final store = FakeLocalStore(
@@ -1250,6 +1585,38 @@ void main() {
           ),
         ),
       );
+      await expectLater(
+        service.setPerformanceMode(LocalModelPerformanceMode.performance),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            'LoRA 下载中，请等待完成或取消后再切换性能模式',
+          ),
+        ),
+      );
+      await expectLater(
+        service.importNpuLibrary(_npuImport()),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            'LoRA 下载中，请等待完成或取消后再导入 NPU 运行库',
+          ),
+        ),
+      );
+      await expectLater(
+        service.removeNpuLibrary(),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            'LoRA 下载中，请等待完成或取消后再移除 NPU 运行库',
+          ),
+        ),
+      );
+      expect(service.state.performanceMode, LocalModelPerformanceMode.balanced);
+      expect(store.savedNpuNames, isEmpty);
 
       store.loraDownloadGate!.complete();
       await pending;

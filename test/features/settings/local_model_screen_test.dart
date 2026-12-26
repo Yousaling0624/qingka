@@ -31,7 +31,7 @@ LocalLoraImport _loraImport({
 Future<void> _pumpScreen(
   WidgetTester tester,
   LocalModelService service, {
-  Size size = const Size(360, 1400),
+  Size size = const Size(360, 3000),
   double textScale = 1,
   ThemeData? theme,
 }) async {
@@ -72,7 +72,7 @@ void main() {
     final service = makeLocalModelService(db, store: store);
     addTearDown(service.dispose);
 
-    await _pumpScreen(tester, service, size: const Size(360, 2600));
+    await _pumpScreen(tester, service, size: const Size(360, 3600));
 
     expect(find.text('本地模型'), findsOneWidget);
     expect(find.text('不连 API 也能识别'), findsOneWidget);
@@ -279,7 +279,7 @@ void main() {
     final service = makeLocalModelService(db, runtime: runtime, store: store);
     addTearDown(service.dispose);
 
-    await _pumpScreen(tester, service, size: const Size(360, 2600));
+    await _pumpScreen(tester, service, size: const Size(360, 3600));
     await tester.tap(find.text('下载并使用').first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('开始下载'));
@@ -315,7 +315,7 @@ void main() {
       maxTokens: 10,
     );
 
-    await _pumpScreen(tester, service, size: const Size(360, 2600));
+    await _pumpScreen(tester, service, size: const Size(360, 3600));
     expect(find.text('当前使用 · 已载入内存'), findsOneWidget);
     expect(find.text('释放内存'), findsOneWidget);
 
@@ -348,7 +348,7 @@ void main() {
     );
     addTearDown(service.dispose);
 
-    await _pumpScreen(tester, service, size: const Size(360, 2600));
+    await _pumpScreen(tester, service, size: const Size(360, 3600));
 
     expect(find.text('当前设备为 32 位架构，暂不支持本地模型推理'), findsOneWidget);
     final buttons = tester
@@ -576,7 +576,7 @@ void main() {
     final service = makeLocalModelService(db, store: store);
     addTearDown(service.dispose);
 
-    await _pumpScreen(tester, service, size: const Size(360, 2800));
+    await _pumpScreen(tester, service, size: const Size(360, 3800));
 
     expect(find.text('LoRA 微调'), findsOneWidget);
     expect(find.textContaining('GGUF LoRA 适配器'), findsWidgets);
@@ -592,7 +592,7 @@ void main() {
     final service = makeLocalModelService(db, store: store);
     addTearDown(service.dispose);
 
-    await _pumpScreen(tester, service, size: const Size(360, 2800));
+    await _pumpScreen(tester, service, size: const Size(360, 3800));
     final button = find.widgetWithText(PillButton, '下载并启用');
     await tester.ensureVisible(button);
     await tester.pumpAndSettle();
@@ -625,7 +625,7 @@ void main() {
     addTearDown(service.dispose);
     await service.importLora(_loraImport());
 
-    await _pumpScreen(tester, service, size: const Size(360, 2800));
+    await _pumpScreen(tester, service, size: const Size(360, 3800));
     final button = find.widgetWithText(PillButton, '下载并启用');
     await tester.ensureVisible(button);
     await tester.pumpAndSettle();
@@ -649,7 +649,7 @@ void main() {
     final service = makeLocalModelService(db, store: store);
     addTearDown(service.dispose);
 
-    await _pumpScreen(tester, service, size: const Size(360, 2800));
+    await _pumpScreen(tester, service, size: const Size(360, 3800));
     final button = find.widgetWithText(PillButton, '下载并启用');
     await tester.ensureVisible(button);
     await tester.pumpAndSettle();
@@ -675,6 +675,17 @@ void main() {
     await tester.pump();
     expect(find.text('LoRA 下载中，请等待完成或取消后再切换加速方式'), findsOneWidget);
     expect(service.state.accelerator, LocalModelAccelerator.auto);
+
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('性能优先'));
+    await tester.pump();
+    expect(find.text('LoRA 下载中，请等待完成或取消后再切换性能模式'), findsOneWidget);
+    expect(service.state.performanceMode, LocalModelPerformanceMode.balanced);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
 
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -3000));
     await tester.pumpAndSettle();
@@ -702,7 +713,7 @@ void main() {
     addTearDown(service.dispose);
     await service.importLora(_loraImport());
 
-    await _pumpScreen(tester, service, size: const Size(360, 2800));
+    await _pumpScreen(tester, service, size: const Size(360, 3800));
 
     expect(find.text('qingka-food-lora.gguf'), findsOneWidget);
     expect(find.textContaining('仅用于 2B 主力档'), findsNWidgets(3));
@@ -744,7 +755,7 @@ void main() {
     await service.importLora(_loraImport());
     await service.selectTier(LocalModelTier.custom);
 
-    await _pumpScreen(tester, service, size: const Size(360, 2800));
+    await _pumpScreen(tester, service, size: const Size(360, 3800));
 
     expect(find.text('当前档位「中餐定制 2B」不会应用 LoRA；切换到 2B 主力档后生效。'), findsOneWidget);
   });
@@ -764,7 +775,7 @@ void main() {
       maxTokens: 10,
     );
 
-    await _pumpScreen(tester, service, size: const Size(360, 3000));
+    await _pumpScreen(tester, service, size: const Size(360, 3800));
 
     expect(find.text('当前 2B 主力档已应用 LoRA（×1.0）。'), findsOneWidget);
     expect(find.text('LoRA ×1.0'), findsOneWidget);
@@ -780,7 +791,7 @@ void main() {
     final service = makeLocalModelService(db, runtime: runtime, store: store);
     addTearDown(service.dispose);
 
-    await _pumpScreen(tester, service, size: const Size(360, 2600));
+    await _pumpScreen(tester, service, size: const Size(360, 3600));
     final visionButton = find.widgetWithText(PillButton, '下载并使用').at(1);
     await tester.ensureVisible(visionButton);
     await tester.pumpAndSettle();
@@ -900,6 +911,225 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -2600));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('offers NPU-first and reports NPU runtime status', (
+    tester,
+  ) async {
+    final store = FakeLocalStore();
+    final service = makeLocalModelService(db, store: store);
+    addTearDown(service.dispose);
+
+    await _pumpScreen(tester, service);
+
+    expect(find.text('NPU 优先'), findsOneWidget);
+    expect(find.text('NPU 运行库'), findsOneWidget);
+    expect(find.widgetWithText(PillButton, '导入 NPU 运行库'), findsOneWidget);
+    expect(find.textContaining('测试环境未提供 NPU 运行库'), findsOneWidget);
+    expect(
+      find.byType(AppSegmentedControl<LocalModelPerformanceMode>),
+      findsOneWidget,
+    );
+    expect(find.text('均衡'), findsOneWidget);
+    expect(find.text('性能优先'), findsOneWidget);
+  });
+
+  testWidgets('switches to NPU-first and shows the NPU device', (tester) async {
+    final runtime = FakeLocalRuntime()
+      ..activeDeviceValue = LocalModelDevice.npu;
+    final store = FakeLocalStore(installed: {LocalModelTier.custom});
+    final service = makeLocalModelService(
+      db,
+      runtime: runtime,
+      store: store,
+      npuProbe: (dir) async {
+        return const LocalNpuProbeResult(available: true, vendor: 'Qualcomm');
+      },
+    );
+    addTearDown(service.dispose);
+    await service.selectTier(LocalModelTier.custom);
+
+    await _pumpScreen(tester, service);
+    expect(find.textContaining('已检测到设备内置的 Qualcomm NPU 运行库'), findsOneWidget);
+
+    await tester.tap(find.text('NPU 优先'));
+    await tester.pumpAndSettle();
+    expect(service.state.accelerator, LocalModelAccelerator.npu);
+    expect(await db.getSetting(SettingsKeys.localModelAccelerator), 'npu');
+
+    await service.complete(
+      tier: LocalModelTier.custom,
+      messages: const [LocalPromptMessage.user('一碗米饭')],
+      maxTokens: 10,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('NPU 加速'), findsOneWidget);
+    expect(find.text('当前 中餐定制 2B 运行在 NPU'), findsOneWidget);
+  });
+
+  testWidgets('reports NPU fallback to GPU and CPU', (tester) async {
+    final runtime = FakeLocalRuntime()
+      ..activeDeviceValue = LocalModelDevice.gpu
+      ..fellBackFromNpuValue = true;
+    final store = FakeLocalStore(installed: {LocalModelTier.custom});
+    final service = makeLocalModelService(db, runtime: runtime, store: store);
+    addTearDown(service.dispose);
+    await db.setSetting(
+      SettingsKeys.localModelAccelerator,
+      LocalModelAccelerator.npu.name,
+    );
+    await service.complete(
+      tier: LocalModelTier.custom,
+      messages: const [LocalPromptMessage.user('一碗米饭')],
+      maxTokens: 10,
+    );
+
+    await _pumpScreen(tester, service);
+    expect(find.text('GPU 加速'), findsOneWidget);
+    expect(find.text('当前 中餐定制 2B 运行在 GPU（NPU 不可用，已自动回退 GPU）'), findsOneWidget);
+
+    runtime.activeDeviceValue = LocalModelDevice.cpu;
+    runtime.fellBackToCpuValue = true;
+    runtime.fellBackFromNpuValue = true;
+    await service.complete(
+      tier: LocalModelTier.custom,
+      messages: const [LocalPromptMessage.user('一碗米饭')],
+      maxTokens: 10,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('CPU（NPU 已回退）'), findsOneWidget);
+    expect(find.text('当前 中餐定制 2B 运行在 CPU（NPU 不可用，已自动回退 CPU）'), findsOneWidget);
+  });
+
+  testWidgets('shows an imported NPU runtime with remove action', (
+    tester,
+  ) async {
+    final store = FakeLocalStore(installed: {LocalModelTier.custom})
+      ..npuDispatch = const LocalNpuDispatch(
+        directoryPath: '/models/npu',
+        fileNames: ['libLiteRtDispatch_Qualcomm.so'],
+        sizeBytes: 2 * 1024 * 1024,
+      );
+    final service = makeLocalModelService(
+      db,
+      store: store,
+      npuProbe: (dir) async {
+        return const LocalNpuProbeResult(available: true, vendor: 'Qualcomm');
+      },
+    );
+    addTearDown(service.dispose);
+
+    await _pumpScreen(tester, service);
+    expect(find.textContaining('libLiteRtDispatch_Qualcomm.so'), findsWidgets);
+    expect(
+      find.text('已识别为 Qualcomm NPU 运行库，可在「中餐定制 2B」使用 NPU 推理。'),
+      findsOneWidget,
+    );
+    expect(find.widgetWithText(PillButton, '更换文件'), findsOneWidget);
+    expect(find.widgetWithText(PillButton, '移除'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(PillButton, '移除'));
+    await tester.pumpAndSettle();
+    expect(find.text('移除 NPU 运行库？'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '移除'));
+    await tester.pumpAndSettle();
+    expect(service.state.npuDispatch, isNull);
+    expect(store.removeNpuCalls, 1);
+    expect(find.widgetWithText(PillButton, '导入 NPU 运行库'), findsOneWidget);
+  });
+
+  testWidgets('performance mode defaults to balanced and switches', (
+    tester,
+  ) async {
+    final runtime = FakeLocalRuntime()
+      ..activeDeviceValue = LocalModelDevice.gpu;
+    final store = FakeLocalStore(installed: {LocalModelTier.standard});
+    final service = makeLocalModelService(db, runtime: runtime, store: store);
+    addTearDown(service.dispose);
+    await service.complete(
+      tier: LocalModelTier.standard,
+      messages: const [LocalPromptMessage.user('米饭')],
+      maxTokens: 10,
+    );
+
+    await _pumpScreen(tester, service);
+    expect(
+      tester
+          .widget<AppSegmentedControl<LocalModelPerformanceMode>>(
+            find.byType(AppSegmentedControl<LocalModelPerformanceMode>),
+          )
+          .selected,
+      LocalModelPerformanceMode.balanced,
+    );
+    expect(find.textContaining('GGUF 最多用一半 CPU 核心'), findsWidgets);
+
+    await tester.tap(find.text('性能优先'));
+    await tester.pumpAndSettle();
+    expect(
+      service.state.performanceMode,
+      LocalModelPerformanceMode.performance,
+    );
+    expect(
+      await db.getSetting(SettingsKeys.localModelPerformance),
+      'performance',
+    );
+    expect(service.state.loadedTier, isNull);
+    expect(find.textContaining('尽量占满 GPU / CPU'), findsOneWidget);
+  });
+
+  testWidgets('renders NPU runtime state without overflow across sizes', (
+    tester,
+  ) async {
+    final runtime = FakeLocalRuntime()
+      ..activeDeviceValue = LocalModelDevice.npu;
+    final store = FakeLocalStore(installed: {LocalModelTier.custom})
+      ..npuDispatch = const LocalNpuDispatch(
+        directoryPath: '/models/npu',
+        fileNames: [
+          'libLiteRtDispatch_Qualcomm.so',
+          'libLiteRtCompilerPlugin_Qualcomm.so',
+          'libLiteRtCompilerPlugin_VeryLongVendorName.so',
+        ],
+        sizeBytes: 88 * 1024 * 1024,
+      );
+    final service = makeLocalModelService(
+      db,
+      runtime: runtime,
+      store: store,
+      npuProbe: (dir) async {
+        return const LocalNpuProbeResult(available: true, vendor: 'Qualcomm');
+      },
+    );
+    addTearDown(service.dispose);
+    await db.setSetting(
+      SettingsKeys.localModelAccelerator,
+      LocalModelAccelerator.npu.name,
+    );
+    await service.complete(
+      tier: LocalModelTier.custom,
+      messages: const [LocalPromptMessage.user('一碗米饭')],
+      maxTokens: 10,
+    );
+
+    final cases = <(Size, double, ThemeData)>[
+      (const Size(360, 640), 1.0, AppTheme.light()),
+      (const Size(360, 640), 1.5, AppTheme.light()),
+      (const Size(390, 844), 1.0, AppTheme.dark()),
+      (const Size(800, 1200), 1.0, AppTheme.light()),
+    ];
+    for (final (size, scale, theme) in cases) {
+      await _pumpScreen(
+        tester,
+        service,
+        size: size,
+        textScale: scale,
+        theme: theme,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -1200));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     }

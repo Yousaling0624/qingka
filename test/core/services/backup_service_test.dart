@@ -52,6 +52,8 @@ void main() {
     await db.setSetting(SettingsKeys.aiEngine, 'local');
     await db.setSetting(SettingsKeys.localModelTier, 'lite');
     await db.setSetting(SettingsKeys.localModelSource, 'huggingFace');
+    await db.setSetting(SettingsKeys.localModelAccelerator, 'npu');
+    await db.setSetting(SettingsKeys.localModelPerformance, 'performance');
     await db.setSetting(SettingsKeys.localModelLoraEnabled, 'false');
     await db.setSetting(SettingsKeys.localModelLoraScale, '0.70');
 
@@ -68,6 +70,8 @@ void main() {
     expect(keys, isNot(contains(SettingsKeys.aiEngine)));
     expect(keys, isNot(contains(SettingsKeys.localModelTier)));
     expect(keys, isNot(contains(SettingsKeys.localModelSource)));
+    expect(keys, isNot(contains(SettingsKeys.localModelAccelerator)));
+    expect(keys, isNot(contains(SettingsKeys.localModelPerformance)));
     expect(keys, isNot(contains(SettingsKeys.localModelLoraEnabled)));
     expect(keys, isNot(contains(SettingsKeys.localModelLoraScale)));
   });
@@ -79,6 +83,8 @@ void main() {
     await db.setSetting(SettingsKeys.aiEngine, 'local');
     await db.setSetting(SettingsKeys.localModelTier, 'lite');
     await db.setSetting(SettingsKeys.localModelSource, 'domestic');
+    await db.setSetting(SettingsKeys.localModelAccelerator, 'npu');
+    await db.setSetting(SettingsKeys.localModelPerformance, 'balanced');
     await db.setSetting(SettingsKeys.localModelLoraEnabled, 'false');
     await db.setSetting(SettingsKeys.localModelLoraScale, '0.70');
 
@@ -98,6 +104,11 @@ void main() {
       'key': SettingsKeys.localModelSource,
       'value': 'huggingFace',
     });
+    settings.add({'key': SettingsKeys.localModelAccelerator, 'value': 'cpu'});
+    settings.add({
+      'key': SettingsKeys.localModelPerformance,
+      'value': 'performance',
+    });
     settings.add({'key': SettingsKeys.localModelLoraEnabled, 'value': 'true'});
     settings.add({'key': SettingsKeys.localModelLoraScale, 'value': '1.50'});
 
@@ -112,6 +123,8 @@ void main() {
     expect(await db.getSetting(SettingsKeys.webdavUsername), 'alice');
     expect(await db.getSetting(SettingsKeys.localModelTier), 'lite');
     expect(await db.getSetting(SettingsKeys.localModelSource), 'domestic');
+    expect(await db.getSetting(SettingsKeys.localModelAccelerator), 'npu');
+    expect(await db.getSetting(SettingsKeys.localModelPerformance), 'balanced');
     expect(await db.getSetting(SettingsKeys.localModelLoraEnabled), 'false');
     expect(await db.getSetting(SettingsKeys.localModelLoraScale), '0.70');
   });
