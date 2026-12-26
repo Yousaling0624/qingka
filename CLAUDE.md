@@ -218,6 +218,7 @@ UI 开发与调整**禁止默认走「编译 APK → 安装模拟器/真机 → 
   - `setPerformanceMode` 持久化并在 `_exclusive` 队列中等待推理完成后卸载模型，下载中不允许切换；本地模型页「性能模式」分段控件切换。
 - 档位：
   - 2B 主力档 `Qwen3.5-2B-UD-Q4_K_XL` + `mmproj-F16`（约 2.0 GB，GGUF）：拍照识别、包装营养表 OCR、一句话记录（支持多轮草稿）、按菜名估算营养。
+  - 视觉微调 2B（`LocalModelTier.vision`，`Qwen3.5-2B` 合并轻卡中餐视觉 LoRA 后重新导出的 `Q4_K_M` 主模型 + `mmproj-F16`，约 1.9 GB，GGUF）：拍照识别、包装营养表 OCR、一句话记录（支持多轮）与按菜名估算；`supportsVision = true`、`supportsCustomLora = false`（不应用自定义 LoRA）；公开托管在 `yousa0624/qingka-food-vision-2b-gguf`，固定 revision `7ca819ac7105469e9899acabb02df6ac8ed2da2e`，文件 `QingKa-Food-Vision-2B-Q4_K_M.gguf`（1,322,981,760 字节，SHA-256 `99f480ef36a36eeecc6a3ead514debb7c89d46caf35b1c714d5eaf4a3e936a91`）与 `QingKa-Food-Vision-2B-mmproj-F16.gguf`（668,226,592 字节，SHA-256 `005b1ab556993e8dfaf4cf9e620176c026ca07562d4e73bd4c7c03c8e31182e9`），也见 `LocalModelCatalog.vision`。
   - 0.8B 极速档 `Qwen3.5-0.8B-UD-Q4_K_XL`（约 0.53 GB，GGUF）：仅文字、单个简短食物（会拒绝多轮 / 多食物 / 拍照 / 营养表），保持非思考模式；模型偶发返回多条时由 `AiService.collapseLiteItems` 过滤为与输入匹配的单项，多食物输出仍报 `liteMultiItemMessage`。
   - 中餐定制 2B（Qwen3.5-2B 中餐 LoRA 微调的纯文字档，无视觉投影文件，支持多轮一句话记录与按菜名估算，不支持拍照与营养表 OCR）：见下方「中餐定制 2B 档位」。
 - 所有档位均固定 `enableThinking: false`。

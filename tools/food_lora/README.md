@@ -360,7 +360,7 @@ colab download -s qingka-vision /content/qingka_vision_run/artifacts.zip build/v
 | `QingKa-Food-Vision-2B-Q4_K_M.gguf` | 1,322,981,760 | `99f480ef36a36eeecc6a3ead514debb7c89d46caf35b1c714d5eaf4a3e936a91` |
 | `QingKa-Food-Vision-2B-mmproj-F16.gguf` | 668,226,592 | `005b1ab556993e8dfaf4cf9e620176c026ca07562d4e73bd4c7c03c8e31182e9` |
 
-   两次独立 kernel 运行（v2 与 v4）的字节数与 SHA-256 完全一致。**量化产物尚未发布到 Hugging Face，也未写入 `LocalModelCatalog`**（LoRA 适配器本身已发布，见下方「LoRA 适配器发布到 Hugging Face」）：App 主力档仍是基座 `UD-Q4_K_XL` + `mmproj-F16`，接入视觉档需要另行托管文件并登记 revision / 大小 / SHA-256。本次量化导出的构建脚本放在本地 scratch `build/kaggle_vision/`（不入库），量化 kernel 通过 `kernel_sources` 挂载训练 kernel 输出里的 adapter。
+   两次独立 kernel 运行（v2 与 v4）的字节数与 SHA-256 完全一致。量化产物已发布到公开仓库 `yousa0624/qingka-food-vision-2b-gguf`（固定 revision `7ca819ac7105469e9899acabb02df6ac8ed2da2e`，仓库含上述两个 GGUF 与中文模型卡，上传后 `list_repo_tree` 的 LFS SHA-256 与本地一致），并在 App 中登记为「视觉微调 2B」档位（`LocalModelTier.vision` / `LocalModelCatalog.vision`，`supportsVision = true`、`supportsCustomLora = false`，本地模型页「选择档位」里可一键下载并使用）。App 主力档 2B 仍是基座 `UD-Q4_K_XL` + `mmproj-F16`。本次量化导出的构建脚本放在本地 scratch `build/kaggle_vision/`（不入库），量化 kernel 通过 `kernel_sources` 挂载训练 kernel 输出里的 adapter。
 4. **冒烟验证（CPU，`llama-mtmd-cli`，`-c 4096 -n 896 --temp 0 --seed 3407`）**：加载上面两个 GGUF 跑 6 张验证集图片，每张 49–68 秒、6/6 正常退出；与同一 6 张图的微调 FP32（HF 评测脚本）对比：
 
 | 指标（6 张） | Q4_K_M + llama.cpp CPU | 微调 FP32（参考） |
@@ -388,7 +388,8 @@ colab download -s qingka-vision /content/qingka_vision_run/artifacts.zip build/v
 - 纯文字适配器此前只放在 `qingka-food-qwen35-2b-gguf` 的 `lora-adapter/` 目录，现独立发布为 `qingka-food-qwen35-2b-lora`：从该公开仓库取回同一份文件后上传，权重字节数与 SHA-256 不变。
 - 视觉适配器来自 Kaggle kernel 输出的 `artifacts.zip`，权重 SHA-256 与量化合并时使用的 `bc5fc80e…` 一致。
 - 两个仓库上传后都用 HF `list_repo_tree` 的 LFS `oid` 与本地 SHA-256 核对一致，并确认公开可读（`private: false`，`library_name: peft`，`base_model` / `license` 卡片元数据已被识别）。
-- 视觉 LoRA 的 GGUF 量化产物（`Q4_K_M` + `mmproj-F16`）仍未上传 Hugging Face；App 内「自定义 GGUF LoRA」入口只支持纯文本 LoRA，可用 `qingka-food-qwen35-2b-lora` 按上文命令转成 GGUF LoRA。
+- 视觉 LoRA 的 GGUF 量化产物（`Q4_K_M` + `mmproj-F16`）已发布为 `yousa0624/qingka-food-vision-2b-gguf`（revision `7ca819ac7105469e9899acabb02df6ac8ed2da2e`，见上文「视觉 LoRA 量化导出」），App 以「视觉微调 2B」档位一键下载；App 内「自定义 GGUF LoRA」入口仍只支持纯文本 LoRA。
+- 纯文字 LoRA 的 GGUF 适配器发布为 `yousa0624/qingka-food-qwen35-2b-lora-gguf`（固定 revision `5fb3a40fb4d9061d0a3cd2c3e37804dd1e8da61a`，`QingKa-Food-Text-LoRA-F16.gguf`，33,664,640 字节，SHA-256 `d02dfaeed4f782adabd089a409d5956a269b5645599633bced25f168fa21f6a8`），App 在「LoRA 微调」区一键下载并启用；也可用 `qingka-food-qwen35-2b-lora` 按上文命令自行转成 GGUF LoRA 后导入。
 - 发布脚本与模型卡渲染脚本只放在本地 scratch `build/hf_lora_publish/`（不入库）；上传 token 只通过环境变量传入，不写入仓库或任何文件。
 
 ### 照片从哪来
@@ -589,7 +590,7 @@ python tools/food_lora/build_vision_dataset.py --labels build/cfn_subset/out/vis
 
   `--base` 指向训练所用的同一基座（`unsloth/Qwen3.5-2B` 的本地 HF 目录或可访问的仓库 ID），`--outtype` 可按需用 `f16` / `bf16` / `q8_0`。转换脚本的 transformers 版本若与训练环境冲突，参考上方「GGUF 导出」第 2 条用独立 venv。
 - App 内只把适配器叠加到「2B 主力档」（GGUF `UD-Q4_K_XL`），可启用/停用、调整强度（0.1–1.5×，默认 1.0×）；每次调整会释放已载入模型，下次请求按新设置重新载入。视觉微调 2B、中餐定制档（`.litertlm`）与 0.8B 极速档不会应用自定义 LoRA。
-- 只支持纯文本 LoRA；视觉 LoRA 的视觉层/投影器权重不能通过 llama.cpp 的文本 LoRA 应用到 GGUF 主模型，需要合并后重新导出为档位（已发布为「视觉微调 2B」档位，见上文「视觉 LoRA 量化导出」）。
+- 只支持纯文本 LoRA；视觉 LoRA 的视觉层/投影器权重不能通过 llama.cpp 的文本 LoRA 应用到 GGUF 主模型，需要合并后重新导出为档位（已发布为「视觉微调 2B」档位 `yousa0624/qingka-food-vision-2b-gguf`，revision `7ca819ac7105469e9899acabb02df6ac8ed2da2e`，见上文「视觉 LoRA 量化导出」）。
 - 适配器文件复制到 App 私有目录（`local_models/lora/lora_adapter.gguf`），不进入备份/WebDAV 同步，清空本机数据时一并删除。
 
 ### LiteRT-LM GPU 包（`.litertlm`）导出与发布
