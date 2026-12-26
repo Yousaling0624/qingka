@@ -142,7 +142,12 @@ class FakeLocalStore implements LocalModelStore {
   int removeLoraCalls = 0;
   final List<String> savedLoraNames = [];
   final List<int?> savedLoraSizes = [];
+  final List<String?> savedLoraPresetIds = [];
   Object? saveLoraFailure;
+  final List<String> downloadLoraCalls = [];
+  final List<LocalModelDownloadSource> downloadLoraSources = [];
+  Completer<void>? loraDownloadGate;
+  Object? loraDownloadFailure;
 
   @override
   Future<LocalModelPaths?> locate(LocalModelSpec spec) async {
@@ -196,19 +201,53 @@ class FakeLocalStore implements LocalModelStore {
   }
 
   @override
+  Future<LocalLoraAdapter> downloadLora(
+    LocalLoraPreset preset, {
+    required LocalModelDownloadProgress onProgress,
+    required ModelDownloadCancelToken cancelToken,
+    LocalModelDownloadSource source = LocalModelDownloadSource.domestic,
+  }) async {
+    downloadLoraCalls.add(preset.id);
+    downloadLoraSources.add(source);
+    onProgress(preset.sizeBytes ~/ 4, preset.sizeBytes);
+    final gate = loraDownloadGate;
+    if (gate != null) await gate.future;
+    if (cancelToken.isCancelled) {
+      throw const LocalModelDownloadCancelled();
+    }
+    final failure = loraDownloadFailure;
+    if (failure != null) throw failure;
+    onProgress(preset.sizeBytes, preset.sizeBytes);
+    if (cancelToken.isCancelled) {
+      throw const LocalModelDownloadCancelled();
+    }
+    final adapter = LocalLoraAdapter(
+      fileName: preset.file.fileName,
+      path: '/models/lora/lora_adapter.gguf',
+      sizeBytes: preset.sizeBytes,
+      presetId: preset.id,
+    );
+    lora = adapter;
+    return adapter;
+  }
+
+  @override
   Future<LocalLoraAdapter> saveLora({
     required String fileName,
     required Stream<List<int>> Function() openRead,
     int? expectedBytes,
+    String? presetId,
   }) async {
     savedLoraNames.add(fileName);
     savedLoraSizes.add(expectedBytes);
+    savedLoraPresetIds.add(presetId);
     final failure = saveLoraFailure;
     if (failure != null) throw failure;
     final adapter = LocalLoraAdapter(
       fileName: fileName,
       path: '/models/lora/lora_adapter.gguf',
       sizeBytes: expectedBytes ?? 1024,
+      presetId: presetId,
     );
     lora = adapter;
     return adapter;

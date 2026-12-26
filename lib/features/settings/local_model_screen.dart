@@ -20,6 +20,11 @@ String formatModelBytes(int bytes) {
   return '${mb.round()} MB';
 }
 
+String _downloadBusyMessage(LocalModelState state, String action) =>
+    state.isDownloadingLora
+    ? 'LoRA 下载中，请等待完成或取消后再$action'
+    : '模型下载中，请等待完成或取消后再$action';
+
 class LocalModelScreen extends ConsumerStatefulWidget {
   const LocalModelScreen({super.key});
 
@@ -75,6 +80,25 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
     );
   }
 
+  Future<void> _downloadLoraPreset(LocalLoraPreset preset) async {
+    final state = ref.read(localModelProvider);
+    final replacing = state.hasLora && !state.isLoraPresetInstalled(preset);
+    final ok = await confirmAction(
+      context,
+      title: '下载「${preset.displayName}」？',
+      message:
+          '将下载 ${preset.file.fileName}（${formatModelBytes(preset.sizeBytes)}）到本机并启用；'
+          '${replacing ? '会替换当前的 LoRA 适配器；' : ''}'
+          '文件只保存在本机，不写入备份或同步。',
+      confirmLabel: '开始下载',
+    );
+    if (!ok || !mounted) return;
+    await _run(
+      () => ref.read(localModelProvider.notifier).downloadLoraPreset(preset),
+      '下载 LoRA 失败',
+    );
+  }
+
   Future<void> _select(LocalModelTier tier) async {
     await _run(
       () => ref.read(localModelProvider.notifier).selectTier(tier),
@@ -84,8 +108,13 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
 
   Future<void> _setSource(LocalModelDownloadSource source) async {
     if (_busy) {
-      if (ref.read(localModelProvider).isDownloading) {
-        showAppSnack(context, '模型下载中，请等待完成或取消后再切换下载源', error: true);
+      final state = ref.read(localModelProvider);
+      if (state.isDownloading) {
+        showAppSnack(
+          context,
+          _downloadBusyMessage(state, '切换下载源'),
+          error: true,
+        );
       }
       return;
     }
@@ -97,8 +126,9 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
 
   Future<void> _setAccelerator(LocalModelAccelerator accelerator) async {
     if (_busy) {
-      final message = ref.read(localModelProvider).isDownloading
-          ? '模型下载中，请等待完成或取消后再切换加速方式'
+      final state = ref.read(localModelProvider);
+      final message = state.isDownloading
+          ? _downloadBusyMessage(state, '切换加速方式')
           : '请等待当前操作完成后再切换加速方式';
       showAppSnack(context, message, error: true);
       return;
@@ -228,7 +258,7 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
                     Text('不连 API 也能识别', style: t.text.cardTitle),
                     SizedBox(height: t.space.xxs),
                     Text(
-                      '本地模型在手机上离线运行，图片和文字不会上传。可在「AI 功能」切换云端 API / 本地模型；未配置 API Key 或云端请求失败时，会按当前档位能力自动回退（2B 主力档支持拍照、营养表和文字，0.8B 极速档仅文字单品，中餐定制档支持文字多轮记录）。',
+                      '本地模型在手机上离线运行，图片和文字不会上传。可在「AI 功能」切换云端 API / 本地模型；未配置 API Key 或云端请求失败时，会按当前档位能力自动回退（2B 主力档与视觉微调 2B 支持拍照、营养表和文字，0.8B 极速档仅文字单品，中餐定制档支持文字多轮记录）。',
                       style: t.text.caption.copyWith(height: 1.55),
                     ),
                   ],
@@ -326,8 +356,19 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
         SizedBox(height: t.space.xl),
         const AppSectionTitle(
           title: 'LoRA 微调',
-          subtitle: '在 2B 主力档上叠加本机 GGUF LoRA 适配器',
+          subtitle: '一键下载轻卡 LoRA，或导入本机 GGUF LoRA 适配器（仅用于 2B 主力档）',
         ),
+        for (final preset in LocalModelCatalog.loraPresets) ...[
+          _LoraPresetCard(
+            preset: preset,
+            state: state,
+            busy: _busy,
+            onDownload: () => _downloadLoraPreset(preset),
+            onCancel: () =>
+                ref.read(localModelProvider.notifier).cancelDownload(),
+          ),
+          SizedBox(height: t.space.md),
+        ],
         _LoraCard(
           state: state,
           busy: _busy,
@@ -366,7 +407,7 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
               SizedBox(height: t.space.sm),
               const _NoteLine(
                 icon: Icons.tune_rounded,
-                text: '自定义 LoRA 只支持 llama.cpp 的 GGUF 格式（.gguf），需基于同一 2B 基座导出，仅叠加到「2B 主力档」；PEFT safetensors 需先用 convert_lora_to_gguf.py 转换。',
+                text: 'LoRA 叠加只支持 llama.cpp 的 GGUF 格式（.gguf），仅作用于「2B 主力档」：轻卡中餐文本 LoRA 可一键下载，自定义文件需基于同一 2B 基座导出（PEFT safetensors 需先用 convert_lora_to_gguf.py 转换）；视觉 LoRA 已合并进「视觉微调 2B」档位，不能作为 GGUF LoRA 叠加。',
               ),
             ],
           ),
@@ -557,7 +598,133 @@ class _TierCard extends StatelessWidget {
             Text(
               '${formatModelBytes(state.downloadReceivedBytes)} / '
               '${formatModelBytes(state.downloadTotalBytes)}'
-              '${tier == LocalModelTier.standard ? '（含视觉投影文件）' : ''}',
+              '${LocalModelCatalog.of(tier).projectorFile != null ? '（含视觉投影文件）' : ''}',
+              style: t.text.caption,
+            ),
+          ],
+          if (buttons.isNotEmpty) ...[
+            SizedBox(height: t.space.md),
+            Wrap(
+              spacing: t.space.sm,
+              runSpacing: t.space.xs,
+              children: buttons,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _LoraPresetCard extends StatelessWidget {
+  const _LoraPresetCard({
+    required this.preset,
+    required this.state,
+    required this.busy,
+    required this.onDownload,
+    required this.onCancel,
+  });
+
+  final LocalLoraPreset preset;
+  final LocalModelState state;
+  final bool busy;
+  final VoidCallback onDownload;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final installed = state.isLoraPresetInstalled(preset);
+    final downloading = state.isDownloadingLoraPreset(preset);
+    final disabledByOtherDownload = state.isDownloading && !downloading;
+    final enabled = installed && state.loraEnabled;
+
+    final String status;
+    Color statusColor = t.textSecondary;
+    if (downloading) {
+      status = '下载中 ${(state.loraDownloadFraction * 100).floor()}%';
+      statusColor = t.accentStrong;
+    } else if (enabled) {
+      status = '已下载并启用';
+      statusColor = t.accentStrong;
+    } else if (installed) {
+      status = '已下载 · 已停用';
+    } else {
+      status = '未下载';
+    }
+
+    final buttons = <Widget>[];
+    if (downloading) {
+      buttons.add(
+        PillButton(
+          label: '取消下载',
+          style: PillButtonStyle.secondary,
+          onPressed: onCancel,
+        ),
+      );
+    } else if (!installed) {
+      buttons.add(
+        PillButton(
+          label: '下载并启用',
+          icon: Icons.download_rounded,
+          style: PillButtonStyle.primary,
+          onPressed: busy || disabledByOtherDownload || !state.supported
+              ? null
+              : onDownload,
+        ),
+      );
+    }
+
+    return BentoCard(
+      padding: EdgeInsets.all(t.space.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              FeatureIcon(
+                icon: Icons.auto_awesome_rounded,
+                color: t.featureAi,
+                size: 36,
+                iconSize: 20,
+              ),
+              SizedBox(width: t.space.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(preset.displayName, style: t.text.cardTitle),
+                    SizedBox(height: t.space.xxxs),
+                    Text(
+                      '${formatModelBytes(preset.sizeBytes)} · 仅用于 2B 主力档',
+                      style: t.text.caption,
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(width: t.space.sm),
+              Text(
+                status,
+                style: t.text.caption.copyWith(
+                  color: statusColor,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: t.space.xs),
+          Text(preset.description, style: t.text.caption.copyWith(height: 1.5)),
+          if (downloading) ...[
+            SizedBox(height: t.space.md),
+            ProgressBar(
+              value: state.loraDownloadFraction,
+              color: t.accentStrong,
+            ),
+            SizedBox(height: t.space.xs),
+            Text(
+              '${formatModelBytes(state.loraDownloadReceivedBytes)} / '
+              '${formatModelBytes(state.loraDownloadTotalBytes)}',
               style: t.text.caption,
             ),
           ],

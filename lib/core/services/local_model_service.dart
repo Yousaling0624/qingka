@@ -118,11 +118,16 @@ class LocalModelService extends ChangeNotifier {
   LocalModelState _state = const LocalModelState();
   Future<void>? _initFuture;
   ModelDownloadCancelToken? _downloadToken;
+  ModelDownloadCancelToken? _loraDownloadToken;
   Future<void> _queue = Future<void>.value();
   bool _disposed = false;
   int _resetGeneration = 0;
 
   LocalModelState get state => _state;
+
+  String _downloadBusyMessage(String action) => _state.downloadingTier != null
+      ? '模型下载中，请等待完成或取消后再$action'
+      : 'LoRA 下载中，请等待完成或取消后再$action';
 
   LocalModelTier get selectedTier => _state.selectedTier;
 
@@ -224,8 +229,8 @@ class LocalModelService extends ChangeNotifier {
     if (!_state.supported) {
       throw LocalModelException(_state.unsupportedReason ?? '当前设备不支持本地模型');
     }
-    if (_state.downloadingTier != null) {
-      throw LocalModelException('模型下载中，请等待完成或取消后再导入 LoRA 适配器');
+    if (_state.isDownloading) {
+      throw LocalModelException(_downloadBusyMessage('导入 LoRA 适配器'));
     }
     if (!source.name.toLowerCase().endsWith('.gguf')) {
       throw LocalModelException(
@@ -269,6 +274,115 @@ class LocalModelService extends ChangeNotifier {
     });
   }
 
+  /// Downloads a first-party GGUF LoRA adapter from the catalog, stores it in
+  /// the LoRA slot, enables it and releases the loaded model so the next
+  /// request reloads with the adapter applied.
+  Future<void> downloadLoraPreset(LocalLoraPreset preset) async {
+    await initialize();
+    if (!_state.supported) {
+      throw LocalModelException(_state.unsupportedReason ?? '当前设备不支持本地模型');
+    }
+    if (_state.isDownloading) {
+      throw LocalModelException(
+        _state.downloadingTier != null
+            ? '模型下载中，请等待完成或取消后再下载 LoRA 适配器'
+            : '已有 LoRA 适配器正在下载，请等待完成或取消',
+      );
+    }
+    if (_state.isLoraPresetInstalled(preset)) return;
+
+    final token = ModelDownloadCancelToken();
+    _loraDownloadToken = token;
+    _update(
+      _state.copyWith(
+        downloadingLoraId: preset.id,
+        loraDownloadProgress: 0,
+        loraDownloadReceivedBytes: 0,
+        loraDownloadTotalBytes: preset.sizeBytes,
+        downloadError: null,
+      ),
+    );
+
+    try {
+      final adapter = await _store.downloadLora(
+        preset,
+        source: _state.downloadSource,
+        cancelToken: token,
+        onProgress: (received, total) {
+          if (_disposed || !identical(_loraDownloadToken, token)) return;
+          final fraction = total > 0
+              ? (received / total).clamp(0.0, 1.0).toDouble()
+              : 0.0;
+          _update(
+            _state.copyWith(
+              loraDownloadProgress: fraction,
+              loraDownloadReceivedBytes: received,
+              loraDownloadTotalBytes: total,
+            ),
+          );
+        },
+      );
+      if (token.isCancelled) throw const LocalModelDownloadCancelled();
+      if (_disposed || !identical(_loraDownloadToken, token)) return;
+
+      await _exclusive(_unloadLocked);
+      try {
+        await _getDb().setSetting(SettingsKeys.localModelLoraEnabled, 'true');
+        await _getDb().setSetting(
+          SettingsKeys.localModelLoraScale,
+          _state.loraScale.toStringAsFixed(2),
+        );
+      } catch (_) {
+        // Persistence is best-effort; the downloaded adapter stays active.
+      }
+      if (_disposed || !identical(_loraDownloadToken, token)) return;
+      _update(
+        _state.copyWith(
+          loraAdapter: adapter,
+          loraEnabled: true,
+          downloadingLoraId: null,
+          loraDownloadProgress: 1,
+          loraDownloadReceivedBytes: preset.sizeBytes,
+          loraDownloadTotalBytes: preset.sizeBytes,
+          downloadError: null,
+          loadError: null,
+        ),
+      );
+    } on LocalModelDownloadCancelled {
+      if (identical(_loraDownloadToken, token)) {
+        _update(
+          _state.copyWith(
+            downloadingLoraId: null,
+            loraDownloadProgress: 0,
+            loraDownloadReceivedBytes: 0,
+            loraDownloadTotalBytes: 0,
+            downloadError: null,
+          ),
+        );
+      }
+    } on LocalModelException catch (error) {
+      if (identical(_loraDownloadToken, token)) {
+        _update(
+          _state.copyWith(
+            downloadingLoraId: null,
+            downloadError: error.message,
+          ),
+        );
+      }
+      rethrow;
+    } catch (error) {
+      final message = _describeLoraDownloadError(error);
+      if (identical(_loraDownloadToken, token)) {
+        _update(
+          _state.copyWith(downloadingLoraId: null, downloadError: message),
+        );
+      }
+      throw LocalModelException(message);
+    } finally {
+      if (identical(_loraDownloadToken, token)) _loraDownloadToken = null;
+    }
+  }
+
   /// Enables or disables the imported LoRA adapter. Reloads the model so the
   /// change takes effect immediately on the next request.
   Future<void> setLoraEnabled(bool enabled) async {
@@ -276,8 +390,8 @@ class LocalModelService extends ChangeNotifier {
     if (_state.loraAdapter == null) {
       throw LocalModelException('尚未导入 LoRA 适配器');
     }
-    if (_state.downloadingTier != null) {
-      throw LocalModelException('模型下载中，请等待完成或取消后再调整 LoRA 适配器');
+    if (_state.isDownloading) {
+      throw LocalModelException(_downloadBusyMessage('调整 LoRA 适配器'));
     }
     await _exclusive(() async {
       if (_state.downloadingTier != null) {
@@ -308,8 +422,8 @@ class LocalModelService extends ChangeNotifier {
     if (_state.loraAdapter == null) {
       throw LocalModelException('尚未导入 LoRA 适配器');
     }
-    if (_state.downloadingTier != null) {
-      throw LocalModelException('模型下载中，请等待完成或取消后再调整 LoRA 适配器');
+    if (_state.isDownloading) {
+      throw LocalModelException(_downloadBusyMessage('调整 LoRA 适配器'));
     }
     final next = _clampLoraScale(scale);
     await _exclusive(() async {
@@ -337,8 +451,8 @@ class LocalModelService extends ChangeNotifier {
   /// Removes the imported LoRA adapter and resets its preferences.
   Future<void> removeLora() async {
     await initialize();
-    if (_state.downloadingTier != null) {
-      throw LocalModelException('模型下载中，请等待完成或取消后再移除 LoRA 适配器');
+    if (_state.isDownloading) {
+      throw LocalModelException(_downloadBusyMessage('移除 LoRA 适配器'));
     }
     await _exclusive(() async {
       if (_state.downloadingTier != null) {
@@ -384,8 +498,8 @@ class LocalModelService extends ChangeNotifier {
   /// accelerator preference.
   Future<void> setAccelerator(LocalModelAccelerator accelerator) async {
     await initialize();
-    if (_state.downloadingTier != null) {
-      throw LocalModelException('模型下载中，请等待完成或取消后再切换加速方式');
+    if (_state.isDownloading) {
+      throw LocalModelException(_downloadBusyMessage('切换加速方式'));
     }
     // Queue behind any in-flight load or generation so a model loaded with the
     // previous preference is released before the new one takes effect.
@@ -415,8 +529,8 @@ class LocalModelService extends ChangeNotifier {
   /// automatic fallback when the preferred one fails.
   Future<void> setDownloadSource(LocalModelDownloadSource source) async {
     await initialize();
-    if (_state.downloadingTier != null) {
-      throw LocalModelException('模型下载中，请等待完成或取消后再切换下载源');
+    if (_state.isDownloading) {
+      throw LocalModelException(_downloadBusyMessage('切换下载源'));
     }
     final previous = _state.downloadSource;
     if (previous == source) return;
@@ -436,8 +550,8 @@ class LocalModelService extends ChangeNotifier {
     if (!_state.supported) {
       throw LocalModelException(_state.unsupportedReason ?? '当前设备不支持本地模型');
     }
-    if (_state.downloadingTier != null) {
-      throw LocalModelException('模型下载中，请等待完成或取消后再切换档位');
+    if (_state.isDownloading) {
+      throw LocalModelException(_downloadBusyMessage('切换档位'));
     }
     if (_state.selectedTier == tier) return;
     await _getDb().setSetting(SettingsKeys.localModelTier, tier.name);
@@ -456,6 +570,9 @@ class LocalModelService extends ChangeNotifier {
     }
     if (_state.downloadingTier != null) {
       throw LocalModelException('已有模型正在下载，请等待完成或取消');
+    }
+    if (_state.downloadingLoraId != null) {
+      throw LocalModelException('LoRA 适配器下载中，请等待完成或取消后再下载模型');
     }
     if (_state.isInstalled(tier)) {
       if (_state.selectedTier != tier) await selectTier(tier);
@@ -548,6 +665,7 @@ class LocalModelService extends ChangeNotifier {
 
   void cancelDownload() {
     _downloadToken?.cancel();
+    _loraDownloadToken?.cancel();
   }
 
   Future<void> deleteTier(LocalModelTier tier) async {
@@ -595,6 +713,9 @@ class LocalModelService extends ChangeNotifier {
     final token = _downloadToken;
     _downloadToken = null;
     token?.cancel();
+    final loraToken = _loraDownloadToken;
+    _loraDownloadToken = null;
+    loraToken?.cancel();
     await _exclusive(() async {
       try {
         await _runtime.unload();
@@ -787,6 +908,16 @@ class LocalModelService extends ChangeNotifier {
     return '模型下载失败，请检查网络后重试';
   }
 
+  static String _describeLoraDownloadError(Object error) {
+    if (error is LocalModelException) return error.message;
+    final raw = error.toString().toLowerCase();
+    if (raw.contains('space')) return '手机存储空间不足，无法下载 LoRA 适配器';
+    if (raw.contains('timeout') || raw.contains('timed out')) {
+      return '下载超时，请检查网络后重试';
+    }
+    return 'LoRA 适配器下载失败，请检查网络后重试';
+  }
+
   static String _describeInferenceError(Object error) {
     if (error is LocalModelException) return error.message;
     final raw = error.toString();
@@ -806,6 +937,9 @@ class LocalModelService extends ChangeNotifier {
     final token = _downloadToken;
     _downloadToken = null;
     token?.cancel();
+    final loraToken = _loraDownloadToken;
+    _loraDownloadToken = null;
+    loraToken?.cancel();
     unawaited(_runtime.dispose());
     super.dispose();
   }
