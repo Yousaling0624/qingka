@@ -107,6 +107,14 @@ class LocalModelNotifier extends Notifier<LocalModelState> {
   Future<void> setAccelerator(LocalModelAccelerator accelerator) =>
       _service.setAccelerator(accelerator);
 
+  Future<void> setPerformanceMode(LocalModelPerformanceMode mode) =>
+      _service.setPerformanceMode(mode);
+
+  Future<void> importNpuLibrary(LocalNpuLibraryImport source) =>
+      _service.importNpuLibrary(source);
+
+  Future<void> removeNpuLibrary() => _service.removeNpuLibrary();
+
   Future<void> importLora(LocalLoraImport source) =>
       _service.importLora(source);
 

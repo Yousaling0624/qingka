@@ -139,6 +139,77 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
     );
   }
 
+  Future<void> _setPerformanceMode(LocalModelPerformanceMode mode) async {
+    if (_busy) {
+      final state = ref.read(localModelProvider);
+      final message = state.isDownloading
+          ? _downloadBusyMessage(state, '切换性能模式')
+          : '请等待当前操作完成后再切换性能模式';
+      showAppSnack(context, message, error: true);
+      return;
+    }
+    await _run(
+      () => ref.read(localModelProvider.notifier).setPerformanceMode(mode),
+      '切换性能模式失败',
+    );
+  }
+
+  Future<void> _importNpu() async {
+    if (_busy) return;
+    PlatformFile? picked;
+    try {
+      picked = await FilePicker.pickFile(
+        dialogTitle: '选择厂商 NPU 运行库',
+        type: FileType.custom,
+        allowedExtensions: ['so'],
+      );
+    } catch (error) {
+      if (!mounted) return;
+      showAppSnack(context, '无法打开文件选择器：$error', error: true);
+      return;
+    }
+    if (picked == null || !mounted) return;
+    final file = picked;
+    int? sizeBytes;
+    try {
+      sizeBytes = file.lengthSync() ?? await file.length();
+    } catch (_) {
+      sizeBytes = null;
+    }
+    if (!mounted) return;
+    await _run(
+      () => ref
+          .read(localModelProvider.notifier)
+          .importNpuLibrary(
+            LocalNpuLibraryImport(
+              name: file.name,
+              sizeBytes: sizeBytes,
+              openRead: file.readAsByteStream,
+            ),
+          ),
+      '导入 NPU 运行库失败',
+    );
+  }
+
+  Future<void> _removeNpu() async {
+    final dispatch = ref.read(localModelProvider).npuDispatch;
+    if (dispatch == null) return;
+    final ok = await confirmAction(
+      context,
+      title: '移除 NPU 运行库？',
+      message:
+          '会从本机删除 ${dispatch.fileNames.join('、')}'
+          '（${formatModelBytes(dispatch.sizeBytes)}）；之后可重新导入。',
+      confirmLabel: '移除',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    await _run(
+      () => ref.read(localModelProvider.notifier).removeNpuLibrary(),
+      '移除 NPU 运行库失败',
+    );
+  }
+
   Future<void> _delete(LocalModelTier tier) async {
     final ok = await confirmAction(
       context,
@@ -306,7 +377,10 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
           style: t.text.caption,
         ),
         SizedBox(height: t.space.xl),
-        const AppSectionTitle(title: '加速方式', subtitle: 'GPU 更快更省电，失败时自动回退 CPU'),
+        const AppSectionTitle(
+          title: '加速方式',
+          subtitle: 'NPU / GPU 更快更省电，失败时自动回退',
+        ),
         AppSegmentedControl<LocalModelAccelerator>(
           values: LocalModelAccelerator.values,
           selected: state.accelerator,
@@ -319,13 +393,30 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
           SizedBox(height: t.space.xs),
           Text(
             '当前 ${state.loadedTier!.label} 运行在 ${state.loadedDevice!.label}'
-            '${state.fellBackToCpu ? '（GPU 不可用，已自动回退 CPU）' : ''}',
+            '${_fallbackSuffix(state)}',
             style: t.text.caption.copyWith(
               color: t.accentStrong,
               fontWeight: FontWeight.w600,
             ),
           ),
         ],
+        SizedBox(height: t.space.md),
+        _NpuCard(
+          state: state,
+          busy: _busy,
+          onImport: _importNpu,
+          onRemove: _removeNpu,
+        ),
+        SizedBox(height: t.space.xl),
+        const AppSectionTitle(title: '性能模式', subtitle: '均衡模式给界面留出余量，减少推理时卡顿'),
+        AppSegmentedControl<LocalModelPerformanceMode>(
+          values: LocalModelPerformanceMode.values,
+          selected: state.performanceMode,
+          labelOf: (mode) => mode.label,
+          onChanged: _setPerformanceMode,
+        ),
+        SizedBox(height: t.space.xs),
+        Text(state.performanceMode.description, style: t.text.caption),
         SizedBox(height: t.space.xl),
         const AppSectionTitle(title: '选择档位', subtitle: '同一时间只加载一个模型，下载后可随时切换'),
         if (!state.initialized)
@@ -398,6 +489,16 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
               const _NoteLine(
                 icon: Icons.speed_rounded,
                 text: '默认优先 GPU 加速：Android 上 GGUF 先试 Vulkan、再试 OpenCL（Adreno 等拒绝 Vulkan 的 GPU 走 OpenCL），.litertlm 走 LiteRT-LM GPU；设备不支持或初始化失败时自动回退 CPU。遇到发热、闪退或输出异常可切换「仅 CPU」。',
+              ),
+              SizedBox(height: t.space.sm),
+              const _NoteLine(
+                icon: Icons.memory_rounded,
+                text: 'NPU 加速目前仅支持「中餐定制 2B」（.litertlm）档位，需要手机厂商提供的 LiteRT NPU 运行库（libLiteRtDispatch_*.so，部分机型还需 libLiteRtCompilerPlugin_*.so）以及适配 NPU 的模型；GGUF 档位会跳过 NPU。NPU 不可用、模型未通过 NPU 校验或生成失败时，会自动回退 GPU 或 CPU。',
+              ),
+              SizedBox(height: t.space.sm),
+              const _NoteLine(
+                icon: Icons.tune_rounded,
+                text: '默认「均衡」性能模式：GGUF 最多用一半 CPU 核心（不超过 4 个），并只把约四分之三的层放到 GPU，给界面和输入留出余量；需要最快速度时可切换「性能优先」。',
               ),
               SizedBox(height: t.space.sm),
               const _NoteLine(
@@ -582,6 +683,7 @@ class _TierCard extends StatelessWidget {
                   label: _deviceChipLabel(
                     state.loadedDevice!,
                     fellBack: state.fellBackToCpu,
+                    fellBackFromNpu: state.fellBackFromNpu,
                   ),
                 ),
               if (loaded && tier.supportsCustomLora && state.isLoraActive)
@@ -915,12 +1017,145 @@ class _LoraCard extends StatelessWidget {
   }
 }
 
-String _deviceChipLabel(LocalModelDevice device, {required bool fellBack}) {
+String _fallbackSuffix(LocalModelState state) {
+  final device = state.loadedDevice;
+  if (device == null) return '';
+  if (state.fellBackFromNpu) {
+    return '（NPU 不可用，已自动回退 ${device.label}）';
+  }
+  if (state.fellBackToCpu) return '（GPU 不可用，已自动回退 CPU）';
+  return '';
+}
+
+String _deviceChipLabel(
+  LocalModelDevice device, {
+  required bool fellBack,
+  required bool fellBackFromNpu,
+}) {
   return switch (device) {
     LocalModelDevice.gpu => 'GPU 加速',
     LocalModelDevice.npu => 'NPU 加速',
-    LocalModelDevice.cpu => fellBack ? 'CPU（GPU 已回退）' : 'CPU 推理',
+    LocalModelDevice.cpu =>
+      fellBackFromNpu
+          ? 'CPU（NPU 已回退）'
+          : fellBack
+          ? 'CPU（GPU 已回退）'
+          : 'CPU 推理',
   };
+}
+
+class _NpuCard extends StatelessWidget {
+  const _NpuCard({
+    required this.state,
+    required this.busy,
+    required this.onImport,
+    required this.onRemove,
+  });
+
+  final LocalModelState state;
+  final bool busy;
+  final VoidCallback onImport;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final dispatch = state.npuDispatch;
+    final disabled = busy || state.isDownloading || !state.supported;
+    final vendor = state.npuVendor;
+    final bool available;
+    final String statusText;
+    if (!state.initialized) {
+      available = false;
+      statusText = '正在检测 NPU 运行库…';
+    } else if (state.npuAvailable) {
+      available = true;
+      statusText = dispatch == null
+          ? '已检测到设备内置的${vendor == null ? '' : ' $vendor'} NPU 运行库，可直接选择「NPU 优先」。'
+          : '已识别为 ${vendor ?? '设备'} NPU 运行库，可在「中餐定制 2B」使用 NPU 推理。';
+    } else {
+      available = false;
+      final reason = state.npuProbeMessage ?? '未检测到可用的 NPU 运行库';
+      statusText = dispatch == null ? '$reason。' : '已导入，但当前不可用：$reason。';
+    }
+
+    final subtitle = dispatch == null
+        ? '未导入 · 仅「中餐定制 2B」(.litertlm) 支持 NPU'
+        : '${dispatch.primaryFileName} · ${formatModelBytes(dispatch.sizeBytes)}'
+              '${dispatch.fileNames.length > 1 ? ' 等 ${dispatch.fileNames.length} 个文件' : ''}';
+
+    return BentoCard(
+      padding: EdgeInsets.all(t.space.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              FeatureIcon(
+                icon: Icons.memory_rounded,
+                color: t.featureAi,
+                size: 36,
+                iconSize: 20,
+              ),
+              SizedBox(width: t.space.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('NPU 运行库', style: t.text.cardTitle),
+                    SizedBox(height: t.space.xxxs),
+                    Text(
+                      subtitle,
+                      style: t.text.caption,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: t.space.sm),
+          Text(
+            statusText,
+            style: t.text.caption.copyWith(
+              height: 1.5,
+              color: available ? t.accentStrong : null,
+              fontWeight: available ? FontWeight.w600 : null,
+            ),
+          ),
+          if (dispatch == null) ...[
+            SizedBox(height: t.space.xxs),
+            Text(
+              'NPU 推理需要手机厂商提供的 LiteRT NPU 运行库（如 libLiteRtDispatch_Qualcomm.so，部分机型还需 libLiteRtCompilerPlugin_*.so）以及适配 NPU 的模型；APK 未内置各厂商运行库。可导入对应 SoC 的运行库文件，不兼容时会自动回退 GPU / CPU。',
+              style: t.text.caption.copyWith(height: 1.5),
+            ),
+          ],
+          SizedBox(height: t.space.sm),
+          Wrap(
+            spacing: t.space.sm,
+            runSpacing: t.space.xs,
+            children: [
+              PillButton(
+                label: dispatch == null ? '导入 NPU 运行库' : '更换文件',
+                icon: dispatch == null
+                    ? Icons.upload_file_rounded
+                    : Icons.swap_horiz_rounded,
+                style: PillButtonStyle.secondary,
+                onPressed: disabled ? null : onImport,
+              ),
+              if (dispatch != null)
+                PillButton(
+                  label: '移除',
+                  style: PillButtonStyle.secondary,
+                  onPressed: disabled ? null : onRemove,
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _MetaChip extends StatelessWidget {

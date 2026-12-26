@@ -17,6 +17,7 @@ class SettingsKeys {
   static const localModelTier = 'ai.local.tier';
   static const localModelSource = 'ai.local.source';
   static const localModelAccelerator = 'ai.local.accelerator';
+  static const localModelPerformance = 'ai.local.performance';
   static const localModelLoraEnabled = 'ai.local.lora.enabled';
   static const localModelLoraScale = 'ai.local.lora.scale';
   static const trendAdviceCachePrefix = 'ai.trendAdvice.cache.';

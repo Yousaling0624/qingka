@@ -810,4 +810,387 @@ void main() {
       );
     });
   });
+
+  group('LlamaLocalRuntime NPU', () {
+    const liteRtPath = '/models/QingKa-Food-Qwen.litertlm';
+    const ggufPath = '/models/Qwen3.5-2B.gguf';
+
+    test('npu .litertlm loads on NPU with the dispatch directory', () async {
+      final engine = _FakeEngine(
+        reportAfterLoad: const LocalEngineReport(device: LocalModelDevice.npu),
+      );
+      final runtime = LlamaLocalRuntime(
+        isAndroid: true,
+        engineFactory: () => engine,
+      );
+
+      await runtime.load(
+        tier: LocalModelTier.custom,
+        modelPath: liteRtPath,
+        accelerator: LocalModelAccelerator.npu,
+        npuDispatchDir: '/data/npu',
+      );
+
+      final params = engine.loadParams.single as LiteRtLmModelParams;
+      expect(params.device, ComputeDevice.npu);
+      expect(params.dispatchLibDir, '/data/npu');
+      expect(runtime.activeDevice, LocalModelDevice.npu);
+      expect(runtime.fellBackFromNpu, isFalse);
+      expect(runtime.fellBackToCpu, isFalse);
+    });
+
+    test('npu .litertlm falls back to GPU when the NPU load fails', () async {
+      final engines = <_FakeEngine>[];
+      final runtime = LlamaLocalRuntime(
+        isAndroid: true,
+        engineFactory: () {
+          final engine = engines.isEmpty
+              ? _FakeEngine(
+                  loadFailures: {
+                    ComputeDevice.npu: Exception('no vendor dispatcher'),
+                  },
+                )
+              : _FakeEngine(
+                  reportAfterLoad: const LocalEngineReport(
+                    device: LocalModelDevice.gpu,
+                  ),
+                );
+          engines.add(engine);
+          return engine;
+        },
+      );
+
+      await runtime.load(
+        tier: LocalModelTier.custom,
+        modelPath: liteRtPath,
+        accelerator: LocalModelAccelerator.npu,
+        npuDispatchDir: '/data/npu',
+      );
+
+      expect(engines, hasLength(2));
+      expect(
+        (engines[0].loadParams.single as LiteRtLmModelParams).device,
+        ComputeDevice.npu,
+      );
+      expect(engines[0].disposed, isTrue);
+      expect(engines[1].loadParams.single.device, ComputeDevice.auto);
+      expect(runtime.activeDevice, LocalModelDevice.gpu);
+      expect(runtime.fellBackFromNpu, isTrue);
+      expect(runtime.fellBackToCpu, isFalse);
+    });
+
+    test(
+      'npu .litertlm falls back when the report does not confirm NPU',
+      () async {
+        final engines = <_FakeEngine>[];
+        final runtime = LlamaLocalRuntime(
+          isAndroid: true,
+          engineFactory: () {
+            final engine = _FakeEngine(
+              reportAfterLoad: const LocalEngineReport(
+                device: LocalModelDevice.gpu,
+              ),
+            );
+            engines.add(engine);
+            return engine;
+          },
+        );
+
+        await runtime.load(
+          tier: LocalModelTier.custom,
+          modelPath: liteRtPath,
+          accelerator: LocalModelAccelerator.npu,
+        );
+
+        expect(engines, hasLength(2));
+        expect(engines[0].disposed, isTrue);
+        expect(engines[1].loadParams.single.device, ComputeDevice.auto);
+        expect(runtime.activeDevice, LocalModelDevice.gpu);
+        expect(runtime.fellBackFromNpu, isTrue);
+        expect(runtime.fellBackToCpu, isFalse);
+      },
+    );
+
+    test('npu decode failure reloads on GPU and retries the request', () async {
+      final engines = <_FakeEngine>[];
+      final runtime = LlamaLocalRuntime(
+        isAndroid: true,
+        engineFactory: () {
+          final engine = engines.isEmpty
+              ? _FakeEngine(
+                  reportAfterLoad: const LocalEngineReport(
+                    device: LocalModelDevice.npu,
+                  ),
+                  completeFailures: 1,
+                )
+              : _FakeEngine(
+                  reportAfterLoad: const LocalEngineReport(
+                    device: LocalModelDevice.gpu,
+                  ),
+                );
+          engines.add(engine);
+          return engine;
+        },
+      );
+
+      await runtime.load(
+        tier: LocalModelTier.custom,
+        modelPath: liteRtPath,
+        accelerator: LocalModelAccelerator.npu,
+        npuDispatchDir: '/data/npu',
+      );
+      final reply = await runtime.complete(
+        tier: LocalModelTier.custom,
+        messages: _messages,
+        maxTokens: 20,
+        temperature: 0.1,
+        jsonMode: true,
+      );
+
+      expect(reply, '{"ok":true}');
+      expect(engines, hasLength(2));
+      expect(engines[0].disposed, isTrue);
+      expect(engines[1].loadParams.single.device, ComputeDevice.auto);
+      expect(engines[1].completedPrompts, ['一碗米饭']);
+      expect(runtime.activeDevice, LocalModelDevice.gpu);
+      expect(runtime.fellBackFromNpu, isTrue);
+      expect(runtime.fellBackToCpu, isFalse);
+    });
+
+    test('npu decode failure falls back from GPU to CPU and retries', () async {
+      final engines = <_FakeEngine>[];
+      final runtime = LlamaLocalRuntime(
+        isAndroid: true,
+        engineFactory: () {
+          final engine = switch (engines.length) {
+            0 => _FakeEngine(
+              reportAfterLoad: const LocalEngineReport(
+                device: LocalModelDevice.npu,
+              ),
+              completeFailures: 1,
+            ),
+            1 => _FakeEngine(
+              reportAfterLoad: const LocalEngineReport(
+                device: LocalModelDevice.gpu,
+              ),
+              completeFailures: 1,
+            ),
+            _ => _FakeEngine(
+              reportAfterLoad: const LocalEngineReport(
+                device: LocalModelDevice.cpu,
+              ),
+            ),
+          };
+          engines.add(engine);
+          return engine;
+        },
+      );
+
+      await runtime.load(
+        tier: LocalModelTier.custom,
+        modelPath: liteRtPath,
+        accelerator: LocalModelAccelerator.npu,
+      );
+      final reply = await runtime.complete(
+        tier: LocalModelTier.custom,
+        messages: _messages,
+        maxTokens: 20,
+        temperature: 0.1,
+        jsonMode: true,
+      );
+
+      expect(reply, '{"ok":true}');
+      expect(engines, hasLength(3));
+      expect(engines[2].loadParams.single.device, ComputeDevice.cpu);
+      expect(runtime.activeDevice, LocalModelDevice.cpu);
+      expect(runtime.fellBackFromNpu, isTrue);
+      expect(runtime.fellBackToCpu, isTrue);
+    });
+
+    test('npu GGUF skips NPU and falls back to GPU', () async {
+      final engines = <_FakeEngine>[];
+      final runtime = LlamaLocalRuntime(
+        isAndroid: true,
+        engineFactory: () {
+          final engine = _FakeEngine(
+            reportAfterLoad: const LocalEngineReport(
+              device: LocalModelDevice.gpu,
+            ),
+          );
+          engines.add(engine);
+          return engine;
+        },
+      );
+
+      await runtime.load(
+        tier: LocalModelTier.standard,
+        modelPath: ggufPath,
+        accelerator: LocalModelAccelerator.npu,
+      );
+
+      expect(engines, hasLength(1));
+      expect(engines.single.loadParams.single, isA<LlamaCppModelParams>());
+      expect(engines.single.loadParams.single.device, ComputeDevice.gpu);
+      expect(runtime.activeDevice, LocalModelDevice.gpu);
+      expect(runtime.fellBackFromNpu, isTrue);
+      expect(runtime.fellBackToCpu, isFalse);
+    });
+
+    test('npu GGUF reports CPU fallback when GPU also fails', () async {
+      final engines = <_FakeEngine>[];
+      final runtime = LlamaLocalRuntime(
+        isAndroid: true,
+        engineFactory: () {
+          final engine = engines.length < 2
+              ? _FakeEngine(
+                  backendFailures: {
+                    GpuBackend.vulkan: Exception('vulkan refused'),
+                    GpuBackend.opencl: Exception('opencl refused'),
+                  },
+                )
+              : _FakeEngine(
+                  reportAfterLoad: const LocalEngineReport(
+                    device: LocalModelDevice.cpu,
+                  ),
+                );
+          engines.add(engine);
+          return engine;
+        },
+      );
+
+      await runtime.load(
+        tier: LocalModelTier.standard,
+        modelPath: ggufPath,
+        accelerator: LocalModelAccelerator.npu,
+      );
+
+      expect(engines, hasLength(3));
+      expect(engines[2].loadParams.single.device, ComputeDevice.cpu);
+      expect(runtime.activeDevice, LocalModelDevice.cpu);
+      expect(runtime.fellBackFromNpu, isTrue);
+      expect(runtime.fellBackToCpu, isTrue);
+    });
+  });
+
+  group('LlamaLocalRuntime performance mode', () {
+    const ggufPath = '/models/Qwen3.5-2B.gguf';
+    const liteRtPath = '/models/QingKa-Food-Qwen.litertlm';
+
+    test(
+      'balanced GGUF limits threads and offloads three quarters of layers',
+      () async {
+        final engine = _FakeEngine(
+          reportAfterLoad: const LocalEngineReport(
+            device: LocalModelDevice.gpu,
+          ),
+        );
+        final runtime = LlamaLocalRuntime(
+          isAndroid: true,
+          processorCount: 8,
+          blockCountReader: (_) async => 32,
+          engineFactory: () => engine,
+        );
+
+        await runtime.load(tier: LocalModelTier.standard, modelPath: ggufPath);
+
+        final params = engine.loadParams.single as LlamaCppModelParams;
+        expect(params.numberOfThreads, 4);
+        expect(params.numberOfThreadsBatch, 2);
+        expect(params.gpuLayers, 24);
+        expect(params.preferredBackend, GpuBackend.vulkan);
+      },
+    );
+
+    test('performance mode uses more threads and all GPU layers', () async {
+      final engine = _FakeEngine(
+        reportAfterLoad: const LocalEngineReport(device: LocalModelDevice.gpu),
+      );
+      final runtime = LlamaLocalRuntime(
+        isAndroid: true,
+        processorCount: 8,
+        blockCountReader: (_) async => 32,
+        engineFactory: () => engine,
+      );
+
+      await runtime.load(
+        tier: LocalModelTier.standard,
+        modelPath: ggufPath,
+        performanceMode: LocalModelPerformanceMode.performance,
+      );
+
+      final params = engine.loadParams.single as LlamaCppModelParams;
+      expect(params.numberOfThreads, 6);
+      expect(params.numberOfThreadsBatch, 6);
+      expect(params.gpuLayers, ModelParams.maxGpuLayers);
+    });
+
+    test('balanced caps threads and keeps headroom on small devices', () async {
+      Future<LlamaCppModelParams> paramsFor(int cores) async {
+        final engine = _FakeEngine(
+          reportAfterLoad: const LocalEngineReport(
+            device: LocalModelDevice.gpu,
+          ),
+        );
+        final runtime = LlamaLocalRuntime(
+          isAndroid: true,
+          processorCount: cores,
+          blockCountReader: (_) async => null,
+          engineFactory: () => engine,
+        );
+        await runtime.load(tier: LocalModelTier.standard, modelPath: ggufPath);
+        return engine.loadParams.single as LlamaCppModelParams;
+      }
+
+      final twelve = await paramsFor(12);
+      expect(twelve.numberOfThreads, 4);
+      expect(twelve.numberOfThreadsBatch, 2);
+      expect(twelve.gpuLayers, ModelParams.maxGpuLayers);
+
+      final four = await paramsFor(4);
+      expect(four.numberOfThreads, 2);
+      expect(four.numberOfThreadsBatch, 1);
+
+      final two = await paramsFor(2);
+      expect(two.numberOfThreads, 1);
+      expect(two.numberOfThreadsBatch, 1);
+    });
+
+    test('balanced LiteRT-LM passes the limited thread count', () async {
+      final engine = _FakeEngine(
+        reportAfterLoad: const LocalEngineReport(device: LocalModelDevice.gpu),
+      );
+      final runtime = LlamaLocalRuntime(
+        isAndroid: true,
+        processorCount: 8,
+        engineFactory: () => engine,
+      );
+
+      await runtime.load(tier: LocalModelTier.custom, modelPath: liteRtPath);
+
+      final params = engine.loadParams.single as LiteRtLmModelParams;
+      expect(params.numberOfThreads, 4);
+    });
+
+    test('balanced CPU-only also limits threads', () async {
+      final engine = _FakeEngine(
+        reportAfterLoad: const LocalEngineReport(device: LocalModelDevice.cpu),
+      );
+      final runtime = LlamaLocalRuntime(
+        isAndroid: true,
+        processorCount: 8,
+        engineFactory: () => engine,
+      );
+
+      await runtime.load(
+        tier: LocalModelTier.standard,
+        modelPath: ggufPath,
+        accelerator: LocalModelAccelerator.cpu,
+      );
+
+      final params = engine.loadParams.single as LlamaCppModelParams;
+      expect(params.device, ComputeDevice.cpu);
+      expect(params.numberOfThreads, 4);
+      expect(params.numberOfThreadsBatch, 2);
+    });
+  });
 }
