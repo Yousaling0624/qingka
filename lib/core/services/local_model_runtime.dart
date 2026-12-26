@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:llamadart/llamadart.dart';
 
 import '../models/local_model.dart';
+import '../utils/gguf_metadata.dart';
 
 /// User-facing failure from local model loading, inference or download.
 class LocalModelException implements Exception {
@@ -50,11 +51,18 @@ abstract class LocalModelRuntime {
   /// True when GPU-first mode fell back to CPU for the loaded model.
   bool get fellBackToCpu;
 
+  /// True when NPU-first mode could not stay on the NPU and fell back to GPU
+  /// or CPU for the loaded model.
+  bool get fellBackFromNpu;
+
   Future<void> load({
     required LocalModelTier tier,
     required String modelPath,
     String? projectorPath,
     LocalModelAccelerator accelerator = LocalModelAccelerator.auto,
+    String? npuDispatchDir,
+    LocalModelPerformanceMode performanceMode =
+        LocalModelPerformanceMode.balanced,
     String? loraPath,
     double loraScale = LocalModelCatalog.loraDefaultScale,
   });
@@ -109,7 +117,16 @@ abstract class LocalInferenceEngine {
 /// where llama.cpp refuses its proprietary Vulkan driver), and finally the
 /// CPU when no GPU backend can load; LiteRT-LM starts on its GPU delegate and
 /// the runtime itself retries the CPU when the delegate fails.
-/// [LocalModelAccelerator.cpu] skips GPU paths entirely.
+/// [LocalModelAccelerator.npu] asks LiteRT-LM for its NPU delegate first
+/// (using the imported vendor dispatch directory when supplied), then falls
+/// back to GPU and CPU; GGUF tiers skip the NPU and fall back to GPU/CPU.
+/// [LocalModelAccelerator.cpu] skips accelerator paths entirely.
+///
+/// [LocalModelPerformanceMode.balanced] leaves headroom for the Flutter UI:
+/// GGUF uses at most half the cores (capped at four), half of them for batch
+/// threads, and offloads roughly three quarters of its layers to the GPU.
+/// [LocalModelPerformanceMode.performance] keeps the previous full-speed
+/// configuration.
 ///
 /// Thinking stays disabled for every tier: the 0.8B tier is explicitly
 /// non-thinking, and the 2B tiers get faster, more stable JSON for
@@ -119,8 +136,11 @@ class LlamaLocalRuntime implements LocalModelRuntime {
   LlamaLocalRuntime({
     LocalInferenceEngine Function()? engineFactory,
     bool? isAndroid,
+    this.processorCount,
+    Future<int?> Function(String path)? blockCountReader,
   }) : _engineFactory = engineFactory ?? _LlamaEngineAdapter.new,
-       _isAndroid = isAndroid ?? Platform.isAndroid;
+       _isAndroid = isAndroid ?? Platform.isAndroid,
+       _blockCountReader = blockCountReader ?? readGgufBlockCount;
 
   final LocalInferenceEngine Function() _engineFactory;
 
@@ -129,12 +149,22 @@ class LlamaLocalRuntime implements LocalModelRuntime {
   /// and Adreno GPUs run through OpenCL instead (except Adreno 750).
   final bool _isAndroid;
 
+  /// Overrides the host core count in tests; null uses the real device.
+  final int? processorCount;
+
+  /// Reads the GGUF transformer block count for balanced layer offload.
+  final Future<int?> Function(String path) _blockCountReader;
+
   LocalInferenceEngine? _engine;
   LocalModelTier? _tier;
   LocalModelDevice? _activeDevice;
   bool _fellBackToCpu = false;
+  bool _fellBackFromNpu = false;
 
   LocalModelAccelerator _accelerator = LocalModelAccelerator.auto;
+  LocalModelPerformanceMode _performanceMode =
+      LocalModelPerformanceMode.balanced;
+  String? _npuDispatchDir;
   String? _modelPath;
   String? _projectorPath;
   String? _loraPath;
@@ -154,22 +184,29 @@ class LlamaLocalRuntime implements LocalModelRuntime {
   bool get fellBackToCpu => _fellBackToCpu;
 
   @override
+  bool get fellBackFromNpu => _fellBackFromNpu;
+
+  @override
   Future<void> load({
     required LocalModelTier tier,
     required String modelPath,
     String? projectorPath,
     LocalModelAccelerator accelerator = LocalModelAccelerator.auto,
+    String? npuDispatchDir,
+    LocalModelPerformanceMode performanceMode =
+        LocalModelPerformanceMode.balanced,
     String? loraPath,
     double loraScale = LocalModelCatalog.loraDefaultScale,
   }) async {
     await unload();
     _accelerator = accelerator;
+    _performanceMode = performanceMode;
+    _npuDispatchDir = npuDispatchDir;
     _modelPath = modelPath;
     _projectorPath = projectorPath;
     _loraPath = loraPath;
     _loraScale = loraScale;
     _isLiteRtLm = _looksLikeLiteRtLm(modelPath);
-    final threads = _threadCount();
 
     if (accelerator == LocalModelAccelerator.cpu) {
       try {
@@ -178,9 +215,14 @@ class LlamaLocalRuntime implements LocalModelRuntime {
           modelPath: modelPath,
           projectorPath: projectorPath,
           device: ComputeDevice.cpu,
-          threads: threads,
         );
-        _adopt(engine, tier, device: LocalModelDevice.cpu, fellBack: false);
+        _adopt(
+          engine,
+          tier,
+          device: LocalModelDevice.cpu,
+          fellBackToCpu: false,
+          fellBackFromNpu: false,
+        );
         await _syncActiveDevice(engine, allowGpuFallback: false);
       } catch (error) {
         throw LocalModelException(
@@ -188,6 +230,33 @@ class LlamaLocalRuntime implements LocalModelRuntime {
         );
       }
       return;
+    }
+
+    final fromNpu = accelerator == LocalModelAccelerator.npu;
+    if (fromNpu && _isLiteRtLm && _isAndroid) {
+      try {
+        final engine = await _openEngine(
+          tier: tier,
+          modelPath: modelPath,
+          projectorPath: projectorPath,
+          device: ComputeDevice.npu,
+          npuDispatchDir: npuDispatchDir,
+        );
+        _adopt(
+          engine,
+          tier,
+          device: LocalModelDevice.npu,
+          fellBackToCpu: false,
+          fellBackFromNpu: false,
+        );
+        await _syncActiveDevice(engine, allowGpuFallback: false);
+        if (_activeDevice == LocalModelDevice.npu) return;
+        // The engine did not confirm NPU placement; discard it and fall back.
+        await _discardEngine();
+      } catch (_) {
+        // Missing vendor runtime, refused placement or a bundle without NPU
+        // metadata: fall through to the GPU-first path.
+      }
     }
 
     if (_isLiteRtLm) {
@@ -199,9 +268,14 @@ class LlamaLocalRuntime implements LocalModelRuntime {
           modelPath: modelPath,
           projectorPath: projectorPath,
           device: ComputeDevice.auto,
-          threads: threads,
         );
-        _adopt(engine, tier, device: null, fellBack: false);
+        _adopt(
+          engine,
+          tier,
+          device: null,
+          fellBackToCpu: false,
+          fellBackFromNpu: fromNpu,
+        );
         await _syncActiveDevice(engine, allowGpuFallback: true);
       } catch (error) {
         throw LocalModelException(_describeLoadError(error));
@@ -213,6 +287,7 @@ class LlamaLocalRuntime implements LocalModelRuntime {
     // first for Mali/other GPUs and then OpenCL, since llama.cpp refuses
     // Vulkan on Qualcomm Adreno and Imagination PowerVR drivers while Adreno
     // GPUs (except Adreno 750) run through OpenCL.
+    final gpuLayers = await _ggufGpuLayers();
     final gpuBackends = <GpuBackend?>[
       if (_isAndroid) GpuBackend.vulkan else null,
       if (_isAndroid) GpuBackend.opencl,
@@ -224,10 +299,16 @@ class LlamaLocalRuntime implements LocalModelRuntime {
           modelPath: modelPath,
           projectorPath: projectorPath,
           device: ComputeDevice.gpu,
-          threads: threads,
           preferredBackend: backend,
+          gpuLayers: gpuLayers,
         );
-        _adopt(engine, tier, device: LocalModelDevice.gpu, fellBack: false);
+        _adopt(
+          engine,
+          tier,
+          device: LocalModelDevice.gpu,
+          fellBackToCpu: false,
+          fellBackFromNpu: fromNpu,
+        );
         await _syncActiveDevice(engine, allowGpuFallback: false);
         return;
       } catch (_) {
@@ -240,9 +321,14 @@ class LlamaLocalRuntime implements LocalModelRuntime {
         modelPath: modelPath,
         projectorPath: projectorPath,
         device: ComputeDevice.cpu,
-        threads: threads,
       );
-      _adopt(engine, tier, device: LocalModelDevice.cpu, fellBack: true);
+      _adopt(
+        engine,
+        tier,
+        device: LocalModelDevice.cpu,
+        fellBackToCpu: true,
+        fellBackFromNpu: fromNpu,
+      );
       await _syncActiveDevice(engine, allowGpuFallback: false);
     } catch (error) {
       throw LocalModelException(_describeLoadError(error, loraPath: _loraPath));
@@ -257,44 +343,46 @@ class LlamaLocalRuntime implements LocalModelRuntime {
     required double temperature,
     required bool jsonMode,
   }) async {
-    final engine = _engine;
-    if (engine == null) {
+    final loadedEngine = _engine;
+    if (loadedEngine == null) {
       throw LocalModelException('本地模型尚未加载');
     }
+    var engine = loadedEngine;
     String raw;
-    try {
-      raw = await _runCompletion(
-        engine,
-        messages: messages,
-        maxTokens: maxTokens,
-        temperature: temperature,
-        jsonMode: jsonMode,
-      );
-      if (raw.trim().isEmpty && _canRetryOnCpu) {
-        // An empty GPU reply is treated like a decode failure.
-        throw const _GpuDecodeFailure();
-      }
-    } on LocalModelException {
-      rethrow;
-    } catch (error) {
-      if (!_canRetryOnCpu) {
-        throw LocalModelException(_describeInferenceError(error));
-      }
-      // The GPU initialized but failed during decoding (driver, shader or
-      // VRAM fault). Reload on the CPU once and retry the same request.
+    var retries = 0;
+    while (true) {
+      final deviceAtStart = _activeDevice;
       try {
-        await _reloadGgufOnCpu();
         raw = await _runCompletion(
-          _engine!,
+          engine,
           messages: messages,
           maxTokens: maxTokens,
           temperature: temperature,
           jsonMode: jsonMode,
         );
+        if (raw.trim().isEmpty && _canFallbackFrom(deviceAtStart)) {
+          // An empty accelerator reply is treated like a decode failure.
+          throw const _GpuDecodeFailure();
+        }
+        break;
       } on LocalModelException {
         rethrow;
-      } catch (retryError) {
-        throw LocalModelException(_describeInferenceError(retryError));
+      } catch (error) {
+        if (!_canFallbackFrom(deviceAtStart) || retries >= 2) {
+          throw LocalModelException(_describeInferenceError(error));
+        }
+        retries++;
+        // The accelerator initialized but failed during decoding (driver,
+        // shader, NPU turn or VRAM fault). Reload on the next device and
+        // retry the same request.
+        try {
+          await _reloadOnFallback(fromDevice: deviceAtStart);
+          engine = _engine!;
+        } on LocalModelException {
+          rethrow;
+        } catch (reloadError) {
+          throw LocalModelException(_describeInferenceError(reloadError));
+        }
       }
     }
     final text = raw.trim();
@@ -304,10 +392,16 @@ class LlamaLocalRuntime implements LocalModelRuntime {
     return text;
   }
 
-  bool get _canRetryOnCpu =>
-      !_isLiteRtLm &&
-      _accelerator == LocalModelAccelerator.auto &&
-      _activeDevice == LocalModelDevice.gpu;
+  bool _canFallbackFrom(LocalModelDevice? device) {
+    if (_accelerator == LocalModelAccelerator.cpu) return false;
+    if (device == LocalModelDevice.npu) return true;
+    if (device == LocalModelDevice.gpu) {
+      // GGUF reloads on CPU after a GPU decode fault. LiteRT-LM keeps its
+      // GPU result unless it had already fallen back from NPU.
+      return !_isLiteRtLm || _accelerator == LocalModelAccelerator.npu;
+    }
+    return false;
+  }
 
   Future<String> _runCompletion(
     LocalInferenceEngine engine, {
@@ -337,7 +431,7 @@ class LlamaLocalRuntime implements LocalModelRuntime {
         // generation fails so a fallback is not misreported as still on GPU.
         await _syncActiveDevice(
           engine,
-          allowGpuFallback: _accelerator == LocalModelAccelerator.auto,
+          allowGpuFallback: _accelerator != LocalModelAccelerator.cpu,
         );
       }
     }
@@ -348,10 +442,13 @@ class LlamaLocalRuntime implements LocalModelRuntime {
     required String modelPath,
     required String? projectorPath,
     required ComputeDevice device,
-    required int threads,
     GpuBackend? preferredBackend,
+    int? gpuLayers,
+    String? npuDispatchDir,
   }) async {
     final engine = _engineFactory();
+    final threads = _threadCount();
+    final batchThreads = _batchThreadCount(threads);
     try {
       // Only llama.cpp takes custom GGUF LoRA adapters here; LiteRT-LM bundles
       // already merge their fine-tune and reject non-default runtime LoRAs.
@@ -375,13 +472,17 @@ class LlamaLocalRuntime implements LocalModelRuntime {
                 contextSize: tier.contextSize,
                 device: device,
                 numberOfThreads: threads,
+                dispatchLibDir: device == ComputeDevice.npu
+                    ? npuDispatchDir
+                    : null,
               )
             : LlamaCppModelParams(
                 contextSize: tier.contextSize,
                 device: device,
                 preferredBackend: preferredBackend ?? GpuBackend.auto,
+                gpuLayers: gpuLayers ?? ModelParams.maxGpuLayers,
                 numberOfThreads: threads,
-                numberOfThreadsBatch: threads,
+                numberOfThreadsBatch: batchThreads,
                 loras: loras,
               ),
       );
@@ -396,42 +497,120 @@ class LlamaLocalRuntime implements LocalModelRuntime {
     }
   }
 
-  Future<void> _reloadGgufOnCpu() async {
+  Future<int?> _ggufGpuLayers() async {
+    if (_performanceMode != LocalModelPerformanceMode.balanced || _isLiteRtLm) {
+      return null;
+    }
+    final modelPath = _modelPath;
+    if (modelPath == null) return null;
+    int? blockCount;
+    try {
+      blockCount = await _blockCountReader(modelPath);
+    } catch (_) {
+      blockCount = null;
+    }
+    return balancedGpuLayers(blockCount);
+  }
+
+  Future<void> _reloadOnFallback({
+    required LocalModelDevice? fromDevice,
+  }) async {
     final tier = _tier;
     final modelPath = _modelPath;
     if (tier == null || modelPath == null) {
       throw LocalModelException('本地模型尚未加载');
     }
+    final accelerator = _accelerator;
+    final performanceMode = _performanceMode;
+    final npuDispatchDir = _npuDispatchDir;
     final projectorPath = _projectorPath;
     final loraPath = _loraPath;
     final loraScale = _loraScale;
+    final liteRt = _isLiteRtLm;
+    final alreadyFromNpu = _fellBackFromNpu;
     await unload();
-    _accelerator = LocalModelAccelerator.auto;
+    _accelerator = accelerator;
+    _performanceMode = performanceMode;
+    _npuDispatchDir = npuDispatchDir;
     _modelPath = modelPath;
     _projectorPath = projectorPath;
     _loraPath = loraPath;
     _loraScale = loraScale;
-    _isLiteRtLm = false;
+    _isLiteRtLm = liteRt;
+    final fromNpu = accelerator == LocalModelAccelerator.npu;
+
+    if (fromDevice == LocalModelDevice.npu) {
+      // The NPU admitted the bundle but failed the turn: try LiteRT-LM's GPU
+      // delegate first, then the CPU.
+      try {
+        final engine = await _openEngine(
+          tier: tier,
+          modelPath: modelPath,
+          projectorPath: projectorPath,
+          device: ComputeDevice.auto,
+        );
+        _adopt(
+          engine,
+          tier,
+          device: null,
+          fellBackToCpu: false,
+          fellBackFromNpu: true,
+        );
+        await _syncActiveDevice(engine, allowGpuFallback: true);
+        return;
+      } catch (_) {
+        // The GPU delegate also failed; fall through to CPU.
+      }
+    }
+
     final engine = await _openEngine(
       tier: tier,
       modelPath: modelPath,
       projectorPath: projectorPath,
       device: ComputeDevice.cpu,
-      threads: _threadCount(),
     );
-    _adopt(engine, tier, device: LocalModelDevice.cpu, fellBack: true);
+    _adopt(
+      engine,
+      tier,
+      device: LocalModelDevice.cpu,
+      fellBackToCpu: true,
+      fellBackFromNpu: fromNpu || alreadyFromNpu,
+    );
+    await _syncActiveDevice(engine, allowGpuFallback: false);
+  }
+
+  Future<void> _discardEngine() async {
+    final engine = _engine;
+    _engine = null;
+    _tier = null;
+    _activeDevice = null;
+    _fellBackToCpu = false;
+    _fellBackFromNpu = false;
+    if (engine == null) return;
+    try {
+      engine.cancelGeneration();
+    } catch (_) {
+      // Nothing to cancel on an unused engine.
+    }
+    try {
+      await engine.dispose();
+    } catch (_) {
+      // Discarding an unadmitted engine is best-effort.
+    }
   }
 
   void _adopt(
     LocalInferenceEngine engine,
     LocalModelTier tier, {
     required LocalModelDevice? device,
-    required bool fellBack,
+    required bool fellBackToCpu,
+    required bool fellBackFromNpu,
   }) {
     _engine = engine;
     _tier = tier;
     _activeDevice = device;
-    _fellBackToCpu = fellBack;
+    _fellBackToCpu = fellBackToCpu;
+    _fellBackFromNpu = fellBackFromNpu;
   }
 
   Future<void> _syncActiveDevice(
@@ -447,6 +626,9 @@ class LlamaLocalRuntime implements LocalModelRuntime {
       } else if (allowGpuFallback && report.fellBackFromGpu) {
         _fellBackToCpu = true;
       }
+      if (_accelerator == LocalModelAccelerator.npu) {
+        _fellBackFromNpu = _activeDevice != LocalModelDevice.npu;
+      }
     } catch (_) {
       // The load report is diagnostic only; keep the requested-device guess.
     }
@@ -459,7 +641,10 @@ class LlamaLocalRuntime implements LocalModelRuntime {
     _tier = null;
     _activeDevice = null;
     _fellBackToCpu = false;
+    _fellBackFromNpu = false;
     _accelerator = LocalModelAccelerator.auto;
+    _performanceMode = LocalModelPerformanceMode.balanced;
+    _npuDispatchDir = null;
     _modelPath = null;
     _projectorPath = null;
     _loraPath = null;
@@ -484,12 +669,23 @@ class LlamaLocalRuntime implements LocalModelRuntime {
   static bool _looksLikeLiteRtLm(String path) =>
       path.toLowerCase().endsWith('.litertlm');
 
-  static int _threadCount() {
-    final cores = Platform.numberOfProcessors;
-    if (cores <= 2) return 2;
-    if (cores >= 8) return 6;
-    return 4;
+  int _threadCount() {
+    final cores = processorCount ?? Platform.numberOfProcessors;
+    if (_performanceMode == LocalModelPerformanceMode.performance) {
+      if (cores <= 2) return 2;
+      if (cores >= 8) return 6;
+      return 4;
+    }
+    // Balanced: leave at least half of the cores for the UI and input.
+    if (cores <= 2) return 1;
+    final half = cores ~/ 2;
+    return half > 4 ? 4 : half;
   }
+
+  int _batchThreadCount(int threads) =>
+      _performanceMode == LocalModelPerformanceMode.balanced
+      ? (threads <= 1 ? 1 : threads ~/ 2)
+      : threads;
 
   static String _describeLoadError(Object error, {String? loraPath}) {
     final raw = error is LlamaException ? error.message : error.toString();

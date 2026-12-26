@@ -17,6 +17,8 @@ class FakeLocalRuntime implements LocalModelRuntime {
   final List<String> loadedPaths = [];
   final List<String> projectorPaths = [];
   final List<LocalModelAccelerator> accelerators = [];
+  final List<String?> npuDispatchDirs = [];
+  final List<LocalModelPerformanceMode> performanceModes = [];
   final List<String?> loraPaths = [];
   final List<double> loraScales = [];
   final List<List<LocalPromptMessage>> prompts = [];
@@ -34,8 +36,10 @@ class FakeLocalRuntime implements LocalModelRuntime {
   /// completion via [activeDeviceAfterComplete]).
   LocalModelDevice? activeDeviceValue;
   bool fellBackToCpuValue = false;
+  bool fellBackFromNpuValue = false;
   LocalModelDevice? activeDeviceAfterComplete;
   bool? fellBackToCpuAfterComplete;
+  bool? fellBackFromNpuAfterComplete;
 
   @override
   bool get isLoaded => loaded;
@@ -50,16 +54,24 @@ class FakeLocalRuntime implements LocalModelRuntime {
   bool get fellBackToCpu => fellBackToCpuValue;
 
   @override
+  bool get fellBackFromNpu => fellBackFromNpuValue;
+
+  @override
   Future<void> load({
     required LocalModelTier tier,
     required String modelPath,
     String? projectorPath,
     LocalModelAccelerator accelerator = LocalModelAccelerator.auto,
+    String? npuDispatchDir,
+    LocalModelPerformanceMode performanceMode =
+        LocalModelPerformanceMode.balanced,
     String? loraPath,
     double loraScale = LocalModelCatalog.loraDefaultScale,
   }) async {
     loadCount++;
     accelerators.add(accelerator);
+    npuDispatchDirs.add(npuDispatchDir);
+    performanceModes.add(performanceMode);
     final failure = loadFailure;
     if (failure != null) throw failure;
     loaded = true;
@@ -92,6 +104,9 @@ class FakeLocalRuntime implements LocalModelRuntime {
     if (fellBackToCpuAfterComplete != null) {
       fellBackToCpuValue = fellBackToCpuAfterComplete!;
     }
+    if (fellBackFromNpuAfterComplete != null) {
+      fellBackFromNpuValue = fellBackFromNpuAfterComplete!;
+    }
     return result;
   }
 
@@ -104,6 +119,7 @@ class FakeLocalRuntime implements LocalModelRuntime {
     tier = null;
     activeDeviceValue = null;
     fellBackToCpuValue = false;
+    fellBackFromNpuValue = false;
   }
 
   @override
@@ -112,6 +128,7 @@ class FakeLocalRuntime implements LocalModelRuntime {
     tier = null;
     activeDeviceValue = null;
     fellBackToCpuValue = false;
+    fellBackFromNpuValue = false;
   }
 }
 
@@ -143,6 +160,13 @@ class FakeLocalStore implements LocalModelStore {
   final List<String> savedLoraNames = [];
   final List<int?> savedLoraSizes = [];
   Object? saveLoraFailure;
+
+  LocalNpuDispatch? npuDispatch;
+  int locateNpuCalls = 0;
+  int removeNpuCalls = 0;
+  final List<String> savedNpuNames = [];
+  final List<int?> savedNpuSizes = [];
+  Object? saveNpuFailure;
 
   @override
   Future<LocalModelPaths?> locate(LocalModelSpec spec) async {
@@ -219,6 +243,45 @@ class FakeLocalStore implements LocalModelStore {
     removeLoraCalls++;
     lora = null;
   }
+
+  @override
+  Future<LocalNpuDispatch?> locateNpuDispatch() async {
+    locateNpuCalls++;
+    return npuDispatch;
+  }
+
+  @override
+  Future<LocalNpuDispatch> saveNpuLibrary({
+    required String fileName,
+    required Stream<List<int>> Function() openRead,
+    int? expectedBytes,
+  }) async {
+    savedNpuNames.add(fileName);
+    savedNpuSizes.add(expectedBytes);
+    final failure = saveNpuFailure;
+    if (failure != null) throw failure;
+    final existing = npuDispatch;
+    final names = <String>{
+      if (existing != null && !isNpuDispatcherFileName(fileName))
+        ...existing.fileNames,
+      if (existing != null && isNpuDispatcherFileName(fileName))
+        ...existing.fileNames.where((name) => !isNpuDispatcherFileName(name)),
+      fileName,
+    }.toList()..sort();
+    final dispatch = LocalNpuDispatch(
+      directoryPath: '/models/npu',
+      fileNames: names,
+      sizeBytes: expectedBytes ?? 1024,
+    );
+    npuDispatch = dispatch;
+    return dispatch;
+  }
+
+  @override
+  Future<void> removeNpuDispatch() async {
+    removeNpuCalls++;
+    npuDispatch = null;
+  }
 }
 
 LocalModelService makeLocalModelService(
@@ -228,11 +291,17 @@ LocalModelService makeLocalModelService(
   LocalModelPlatformSupport platform = const LocalModelPlatformSupport(
     supported: true,
   ),
+  LocalNpuProbe? npuProbe,
 }) {
   return LocalModelService(
     getDb: () => db,
     runtime: runtime ?? FakeLocalRuntime(),
     store: store ?? FakeLocalStore(),
     platform: platform,
+    npuProbe: npuProbe ?? _unavailableNpuProbe,
   );
+}
+
+Future<LocalNpuProbeResult> _unavailableNpuProbe(String? dir) async {
+  return const LocalNpuProbeResult(available: false, reason: '测试环境未提供 NPU 运行库');
 }

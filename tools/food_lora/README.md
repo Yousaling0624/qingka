@@ -596,7 +596,7 @@ App「中餐定制 2B」档现已改为 LiteRT-LM `.litertlm` 单文件（约 2.
    - 「番茄炒蛋」→ `{"name":"番茄炒蛋","grams":200,"calories":280,"protein":18,"fat":18,"carbs":14,"sodium":800}`
    - 「一碗米饭多少热量？」→ `{"name":"一碗米饭","grams":200,"calories":248}`
    - `17 * 23` → `391`
-6. **App 侧注意**：`.litertlm` 推理请求不发送 `responseFormat`（llamadart 的 LiteRT-LM JSON Schema 仅对 macOS arm64 CPU 的规范 Qwen3 模板开放，Android 或 qwen3.5 文件名会在生成前抛错），只靠提示词约束 JSON 并由 `AiService` 解析兜底；LiteRT-LM 的 CPU 回退只发生在引擎创建阶段，生成中途失败不会自动切 CPU。NPU 需要按 SoC 打包厂商 dispatch 库，当前 APK 未包含。
+6. **App 侧注意**：`.litertlm` 推理请求不发送 `responseFormat`（llamadart 的 LiteRT-LM JSON Schema 仅对 macOS arm64 CPU 的规范 Qwen3 模板开放，Android 或 qwen3.5 文件名会在生成前抛错），只靠提示词约束 JSON 并由 `AiService` 解析兜底；LiteRT-LM 的 CPU 回退只发生在引擎创建阶段，生成中途失败不会自动切 CPU。NPU 需要按 SoC 打包厂商 dispatch 库，当前 APK 未包含；可在 App 本地模型页「NPU 运行库」导入厂商 `.so`（上限 512 MB），选择「NPU 优先」后本档会先尝试 NPU，失败按 NPU → GPU → CPU 回退。
 
 发布信息：
 

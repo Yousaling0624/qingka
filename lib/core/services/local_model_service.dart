@@ -3,7 +3,12 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:llamadart/llamadart.dart' show ModelDownloadCancelToken;
+import 'package:llamadart/llamadart.dart'
+    show
+        LiteRtLmNpuDispatchStatus,
+        LiteRtLmNpuVendor,
+        ModelDownloadCancelToken,
+        probeLiteRtLmNpuDispatch;
 
 import '../db/app_database.dart';
 import '../models/local_model.dart';
@@ -34,6 +39,98 @@ class LocalLoraImport {
   final int? sizeBytes;
   final Stream<List<int>> Function() openRead;
 }
+
+/// A picked vendor NPU runtime library handed to
+/// [LocalModelService.importNpuLibrary].
+class LocalNpuLibraryImport {
+  const LocalNpuLibraryImport({
+    required this.name,
+    required this.openRead,
+    this.sizeBytes,
+  });
+
+  final String name;
+  final int? sizeBytes;
+  final Stream<List<int>> Function() openRead;
+}
+
+/// Result of probing whether a vendor NPU runtime is usable on this device.
+class LocalNpuProbeResult {
+  const LocalNpuProbeResult({
+    required this.available,
+    this.vendor,
+    this.reason,
+  });
+
+  final bool available;
+  final String? vendor;
+
+  /// Friendly reason the NPU is unavailable, or null when available.
+  final String? reason;
+}
+
+typedef LocalNpuProbe = Future<LocalNpuProbeResult> Function(String? dir);
+
+Future<LocalNpuProbeResult> _defaultNpuProbe(String? dispatchLibDir) async {
+  if (kIsWeb || !Platform.isAndroid) {
+    return const LocalNpuProbeResult(
+      available: false,
+      reason: 'NPU 推理仅支持 Android arm64 设备',
+    );
+  }
+  if (Abi.current() != Abi.androidArm64) {
+    return const LocalNpuProbeResult(
+      available: false,
+      reason: '当前设备不是 arm64 架构，无法使用 NPU 推理',
+    );
+  }
+  try {
+    final report = await probeLiteRtLmNpuDispatch(
+      dispatchLibDir: dispatchLibDir,
+    );
+    final vendor = _npuVendorLabel(report.vendor);
+    if (report.isAvailable) {
+      return LocalNpuProbeResult(available: true, vendor: vendor);
+    }
+    return LocalNpuProbeResult(
+      available: false,
+      vendor: vendor,
+      reason: _describeNpuProbeFailure(report.status),
+    );
+  } catch (_) {
+    return const LocalNpuProbeResult(
+      available: false,
+      reason: 'NPU 运行库探测失败，将回退 GPU / CPU',
+    );
+  }
+}
+
+String? _npuVendorLabel(LiteRtLmNpuVendor? vendor) => switch (vendor) {
+  LiteRtLmNpuVendor.googleTensor => 'Google Tensor',
+  LiteRtLmNpuVendor.qualcomm => 'Qualcomm',
+  LiteRtLmNpuVendor.mediaTek => 'MediaTek',
+  LiteRtLmNpuVendor.samsung => 'Samsung',
+  LiteRtLmNpuVendor.unknown => '未知厂商',
+  null => null,
+};
+
+String _describeNpuProbeFailure(LiteRtLmNpuDispatchStatus status) =>
+    switch (status) {
+      LiteRtLmNpuDispatchStatus.available => 'NPU 运行库可用',
+      LiteRtLmNpuDispatchStatus.extractionDisabled =>
+        'APK 未解压原生库，LiteRT-LM 无法加载 NPU 运行库',
+      LiteRtLmNpuDispatchStatus.missingDispatcher =>
+        '未找到厂商 NPU 运行库（libLiteRtDispatch_*.so），请导入对应手机 SoC 的运行库',
+      LiteRtLmNpuDispatchStatus.multipleDispatchers =>
+        '找到多个厂商 NPU 运行库，请只保留当前手机厂商的一个',
+      LiteRtLmNpuDispatchStatus.runtimeUnsupported => '当前 LiteRT-LM 运行时不支持 NPU',
+      LiteRtLmNpuDispatchStatus.unsupportedPlatform =>
+        'NPU 推理仅支持 Android arm64 设备',
+      LiteRtLmNpuDispatchStatus.unresolvableDirectory =>
+        '无法定位 NPU 运行库目录，请导入对应手机厂商的运行库',
+      LiteRtLmNpuDispatchStatus.unsupportedTensorFirmware =>
+        '当前系统版本不满足 Google Tensor NPU 要求（需 Android 16 及以上）',
+    };
 
 final _liteItemSeparator = RegExp(r'[、，,；;]|还有|以及|外加|另外|再加|和|跟|与|配');
 final _liteMultiQuantity = RegExp(
@@ -106,14 +203,17 @@ class LocalModelService extends ChangeNotifier {
     LocalModelRuntime? runtime,
     LocalModelStore? store,
     LocalModelPlatformSupport? platform,
+    LocalNpuProbe? npuProbe,
   }) : _runtime = runtime ?? LlamaLocalRuntime(),
        _store = store ?? LlamadartModelStore(),
-       _platform = platform ?? LocalModelPlatformSupport.current();
+       _platform = platform ?? LocalModelPlatformSupport.current(),
+       _npuProbe = npuProbe ?? _defaultNpuProbe;
 
   final AppDatabase Function() _getDb;
   final LocalModelRuntime _runtime;
   final LocalModelStore _store;
   final LocalModelPlatformSupport _platform;
+  final LocalNpuProbe _npuProbe;
 
   LocalModelState _state = const LocalModelState();
   Future<void>? _initFuture;
@@ -135,6 +235,7 @@ class LocalModelService extends ChangeNotifier {
     var selected = LocalModelTier.standard;
     var source = LocalModelDownloadSource.domestic;
     var accelerator = LocalModelAccelerator.auto;
+    var performanceMode = LocalModelPerformanceMode.balanced;
     var loraEnabled = true;
     var loraScale = LocalModelCatalog.loraDefaultScale;
     try {
@@ -165,6 +266,15 @@ class LocalModelService extends ChangeNotifier {
       // GPU-first stays the default when the preference cannot be read.
     }
     try {
+      final raw = await _getDb().getSetting(SettingsKeys.localModelPerformance);
+      performanceMode = LocalModelPerformanceMode.values.firstWhere(
+        (item) => item.name == raw,
+        orElse: () => LocalModelPerformanceMode.balanced,
+      );
+    } catch (_) {
+      // Balanced stays the default when the preference cannot be read.
+    }
+    try {
       final raw = await _getDb().getSetting(SettingsKeys.localModelLoraEnabled);
       if (raw == 'false') loraEnabled = false;
     } catch (_) {
@@ -183,6 +293,7 @@ class LocalModelService extends ChangeNotifier {
     final support = _platform;
     final installed = <LocalModelTier>{};
     LocalLoraAdapter? loraAdapter;
+    LocalNpuDispatch? npuDispatch;
     if (support.supported) {
       for (final tier in LocalModelTier.values) {
         try {
@@ -198,7 +309,13 @@ class LocalModelService extends ChangeNotifier {
       } catch (_) {
         // An unreadable adapter directory is treated as "not imported".
       }
+      try {
+        npuDispatch = await _store.locateNpuDispatch();
+      } catch (_) {
+        // An unreadable NPU directory is treated as "not imported".
+      }
     }
+    final probe = await _runNpuProbe(npuDispatch);
     if (_disposed || generation != _resetGeneration) return;
     _update(
       _state.copyWith(
@@ -209,11 +326,33 @@ class LocalModelService extends ChangeNotifier {
         installedTiers: installed,
         downloadSource: source,
         accelerator: accelerator,
+        performanceMode: performanceMode,
+        npuDispatch: npuDispatch,
+        npuAvailable: probe.available,
+        npuVendor: probe.vendor,
+        npuProbeMessage: probe.reason,
         loraAdapter: loraAdapter,
         loraEnabled: loraEnabled,
         loraScale: loraScale,
       ),
     );
+  }
+
+  Future<LocalNpuProbeResult> _runNpuProbe(LocalNpuDispatch? dispatch) async {
+    if (!_platform.supported) {
+      return LocalNpuProbeResult(
+        available: false,
+        reason: _platform.reason ?? '当前设备不支持本地模型',
+      );
+    }
+    try {
+      return await _npuProbe(dispatch?.directoryPath);
+    } catch (_) {
+      return const LocalNpuProbeResult(
+        available: false,
+        reason: 'NPU 运行库探测失败，将回退 GPU / CPU',
+      );
+    }
   }
 
   /// Imports (or replaces) the custom GGUF LoRA adapter. A successful import
@@ -379,9 +518,120 @@ class LocalModelService extends ChangeNotifier {
     return '保存 LoRA 适配器失败，请检查文件是否可读后重试';
   }
 
-  /// Switches between GPU-first (with CPU fallback) and CPU-only inference.
-  /// A loaded model is released so the next request reloads with the new
-  /// accelerator preference.
+  /// Imports a vendor NPU runtime library (`.so`) into app-private storage.
+  /// Importing a dispatcher replaces any previous vendor dispatcher. The
+  /// loaded model is released and the NPU probe refreshed.
+  Future<void> importNpuLibrary(LocalNpuLibraryImport source) async {
+    await initialize();
+    if (!_state.supported) {
+      throw LocalModelException(_state.unsupportedReason ?? '当前设备不支持本地模型');
+    }
+    if (_state.downloadingTier != null) {
+      throw LocalModelException('模型下载中，请等待完成或取消后再导入 NPU 运行库');
+    }
+    final name = source.name.replaceAll('\\', '/').split('/').last;
+    if (!name.toLowerCase().endsWith('.so')) {
+      throw LocalModelException(
+        '请选择 .so 格式的厂商 NPU 运行库（如 libLiteRtDispatch_Qualcomm.so）',
+      );
+    }
+    await _exclusive(() async {
+      if (_state.downloadingTier != null) {
+        throw LocalModelException('模型下载中，请等待完成或取消后再导入 NPU 运行库');
+      }
+      LocalNpuDispatch dispatch;
+      try {
+        dispatch = await _store.saveNpuLibrary(
+          fileName: name,
+          openRead: source.openRead,
+          expectedBytes: source.sizeBytes,
+        );
+      } on LocalModelException {
+        rethrow;
+      } catch (error) {
+        throw LocalModelException(_describeNpuSaveError(error));
+      }
+      await _unloadLocked();
+      final probe = await _runNpuProbe(dispatch);
+      _update(
+        _state.copyWith(
+          npuDispatch: dispatch,
+          npuAvailable: probe.available,
+          npuVendor: probe.vendor,
+          npuProbeMessage: probe.reason,
+          loadError: null,
+        ),
+      );
+    });
+  }
+
+  /// Removes every imported NPU runtime library and refreshes the probe.
+  Future<void> removeNpuLibrary() async {
+    await initialize();
+    if (_state.downloadingTier != null) {
+      throw LocalModelException('模型下载中，请等待完成或取消后再移除 NPU 运行库');
+    }
+    await _exclusive(() async {
+      if (_state.downloadingTier != null) {
+        throw LocalModelException('模型下载中，请等待完成或取消后再移除 NPU 运行库');
+      }
+      if (_state.npuDispatch == null) return;
+      await _unloadLocked();
+      await _store.removeNpuDispatch();
+      final probe = await _runNpuProbe(null);
+      _update(
+        _state.copyWith(
+          npuDispatch: null,
+          npuAvailable: probe.available,
+          npuVendor: probe.vendor,
+          npuProbeMessage: probe.reason,
+          loadError: null,
+        ),
+      );
+    });
+  }
+
+  static String _describeNpuSaveError(Object error) {
+    final raw = error.toString().toLowerCase();
+    if (raw.contains('space') || raw.contains('enospc')) {
+      return '手机存储空间不足，无法保存 NPU 运行库';
+    }
+    return '保存 NPU 运行库失败，请检查文件是否可读后重试';
+  }
+
+  /// Switches how much CPU/GPU headroom inference may take. A loaded model is
+  /// released so the next request reloads with the new thread and layer
+  /// settings.
+  Future<void> setPerformanceMode(LocalModelPerformanceMode mode) async {
+    await initialize();
+    if (_state.downloadingTier != null) {
+      throw LocalModelException('模型下载中，请等待完成或取消后再切换性能模式');
+    }
+    await _exclusive(() async {
+      if (_state.downloadingTier != null) {
+        throw LocalModelException('模型下载中，请等待完成或取消后再切换性能模式');
+      }
+      final previous = _state.performanceMode;
+      if (previous == mode) return;
+      _update(_state.copyWith(performanceMode: mode, loadError: null));
+      try {
+        await _getDb().setSetting(
+          SettingsKeys.localModelPerformance,
+          mode.name,
+        );
+      } catch (_) {
+        if (_state.performanceMode == mode) {
+          _update(_state.copyWith(performanceMode: previous));
+        }
+        rethrow;
+      }
+      await _unloadLocked();
+    });
+  }
+
+  /// Switches between GPU-first, NPU-first (with GPU/CPU fallback) and
+  /// CPU-only inference. A loaded model is released so the next request
+  /// reloads with the new accelerator preference.
   Future<void> setAccelerator(LocalModelAccelerator accelerator) async {
     await initialize();
     if (_state.downloadingTier != null) {
@@ -583,6 +833,7 @@ class LocalModelService extends ChangeNotifier {
         loadedTier: null,
         loadedDevice: null,
         fellBackToCpu: false,
+        fellBackFromNpu: false,
         loadError: null,
       ),
     );
@@ -615,19 +866,29 @@ class LocalModelService extends ChangeNotifier {
       // Best-effort cleanup; a leftover adapter is re-detected on restart.
     }
     try {
+      await _store.removeNpuDispatch();
+    } catch (_) {
+      // Best-effort cleanup; leftover libraries are re-detected on restart.
+    }
+    try {
       await _getDb().setSetting(SettingsKeys.localModelTier, '');
       await _getDb().setSetting(SettingsKeys.localModelSource, '');
       await _getDb().setSetting(SettingsKeys.localModelAccelerator, '');
+      await _getDb().setSetting(SettingsKeys.localModelPerformance, '');
       await _getDb().setSetting(SettingsKeys.localModelLoraEnabled, '');
       await _getDb().setSetting(SettingsKeys.localModelLoraScale, '');
     } catch (_) {
       // The database may already be cleared.
     }
+    final probe = await _runNpuProbe(null);
     _update(
       LocalModelState(
         initialized: true,
         supported: _platform.supported,
         unsupportedReason: _platform.reason,
+        npuAvailable: probe.available,
+        npuVendor: probe.vendor,
+        npuProbeMessage: probe.reason,
       ),
     );
     // Invalidate any initialize() that started while this reset was running.
@@ -698,16 +959,26 @@ class LocalModelService extends ChangeNotifier {
           loadedTier: null,
           loadedDevice: null,
           fellBackToCpu: false,
+          fellBackFromNpu: false,
         ),
       );
       return;
     }
     final device = _runtime.activeDevice;
     final fellBack = _runtime.fellBackToCpu;
-    if (_state.loadedDevice == device && _state.fellBackToCpu == fellBack) {
+    final fellBackFromNpu = _runtime.fellBackFromNpu;
+    if (_state.loadedDevice == device &&
+        _state.fellBackToCpu == fellBack &&
+        _state.fellBackFromNpu == fellBackFromNpu) {
       return;
     }
-    _update(_state.copyWith(loadedDevice: device, fellBackToCpu: fellBack));
+    _update(
+      _state.copyWith(
+        loadedDevice: device,
+        fellBackToCpu: fellBack,
+        fellBackFromNpu: fellBackFromNpu,
+      ),
+    );
   }
 
   Future<void> _ensureLoadedLocked(
@@ -726,6 +997,8 @@ class LocalModelService extends ChangeNotifier {
         modelPath: paths.modelPath,
         projectorPath: paths.projectorPath,
         accelerator: _state.accelerator,
+        npuDispatchDir: _state.npuDispatch?.directoryPath,
+        performanceMode: _state.performanceMode,
         loraPath: loraPath,
         loraScale: _state.loraScale,
       );
@@ -734,6 +1007,7 @@ class LocalModelService extends ChangeNotifier {
           loadedTier: tier,
           loadedDevice: _runtime.activeDevice,
           fellBackToCpu: _runtime.fellBackToCpu,
+          fellBackFromNpu: _runtime.fellBackFromNpu,
           loadingTier: null,
           loadError: null,
         ),
@@ -744,6 +1018,7 @@ class LocalModelService extends ChangeNotifier {
           loadedTier: null,
           loadedDevice: null,
           fellBackToCpu: false,
+          fellBackFromNpu: false,
           loadingTier: null,
           loadError: error.message,
         ),
@@ -756,6 +1031,7 @@ class LocalModelService extends ChangeNotifier {
           loadedTier: null,
           loadedDevice: null,
           fellBackToCpu: false,
+          fellBackFromNpu: false,
           loadingTier: null,
           loadError: message,
         ),

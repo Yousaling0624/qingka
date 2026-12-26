@@ -22,18 +22,43 @@ enum LocalModelTier { standard, lite, custom }
 /// Preferred execution device for local inference.
 ///
 /// [auto] asks for GPU acceleration first and falls back to CPU when the
-/// device or runtime cannot use it. [cpu] skips GPU attempts entirely.
-enum LocalModelAccelerator { auto, cpu }
+/// device or runtime cannot use it. [npu] asks for the phone's NPU first
+/// (currently only LiteRT-LM bundles with a vendor dispatch library), then
+/// falls back to GPU and finally CPU. [cpu] skips accelerator attempts
+/// entirely.
+enum LocalModelAccelerator { auto, npu, cpu }
 
 extension LocalModelAcceleratorInfo on LocalModelAccelerator {
   String get label => switch (this) {
     LocalModelAccelerator.auto => 'GPU 优先',
+    LocalModelAccelerator.npu => 'NPU 优先',
     LocalModelAccelerator.cpu => '仅 CPU',
   };
 
   String get description => switch (this) {
     LocalModelAccelerator.auto => '优先用手机 GPU 加速推理（Android GGUF 先试 Vulkan、再试 OpenCL，.litertlm 走 LiteRT-LM GPU）；设备不支持或初始化失败时自动回退 CPU。',
+    LocalModelAccelerator.npu => '优先用手机 NPU 推理：目前仅「中餐定制 2B」（.litertlm）在导入厂商 NPU 运行库后支持，GGUF 档位会跳过 NPU；NPU 不可用或初始化失败时自动回退 GPU，再回退 CPU。',
     LocalModelAccelerator.cpu => '始终用 CPU 推理，最稳妥但更慢、更耗电。',
+  };
+}
+
+/// How much of the device's compute local inference may take.
+///
+/// [balanced] keeps CPU cores and GPU time free for the Flutter UI so
+/// recognition runs smoothly without freezing the screen. [performance]
+/// saturates the accelerator for the fastest possible reply.
+enum LocalModelPerformanceMode { balanced, performance }
+
+extension LocalModelPerformanceModeInfo on LocalModelPerformanceMode {
+  String get label => switch (this) {
+    LocalModelPerformanceMode.balanced => '均衡',
+    LocalModelPerformanceMode.performance => '性能优先',
+  };
+
+  String get description => switch (this) {
+    LocalModelPerformanceMode.balanced => '给界面留出余量：GGUF 最多用一半 CPU 核心（不超过 4 个），并把约四分之三的层放到 GPU，其余留在 CPU；推理略慢，但刷页面和输入更顺滑。',
+    LocalModelPerformanceMode.performance =>
+      '尽量占满 GPU / CPU 加速推理，速度最快，但推理期间界面可能卡顿、发热更明显。',
   };
 }
 
@@ -291,6 +316,44 @@ class LocalModelCatalog {
   static const double loraScaleStep = 0.1;
   static const double loraDefaultScale = 1.0;
   static const int loraMaxBytes = 1024 * 1024 * 1024;
+
+  /// Upper bound for one imported vendor NPU runtime library.
+  static const int npuLibraryMaxBytes = 512 * 1024 * 1024;
+}
+
+/// Whether [name] is a LiteRT NPU vendor dispatcher that LiteRT-LM loads.
+bool isNpuDispatcherFileName(String name) =>
+    RegExp(r'^libLiteRt.*Dispatch.*\.so$').hasMatch(name);
+
+/// Whether [name] is a LiteRT NPU vendor compiler plugin.
+bool isNpuCompilerPluginFileName(String name) =>
+    RegExp(r'^libLiteRt.*CompilerPlugin.*\.so$').hasMatch(name);
+
+/// User-imported vendor NPU runtime libraries stored in app-private storage.
+class LocalNpuDispatch {
+  const LocalNpuDispatch({
+    required this.directoryPath,
+    required this.fileNames,
+    required this.sizeBytes,
+  });
+
+  /// App-private directory handed to LiteRT-LM as `dispatchLibDir`.
+  final String directoryPath;
+
+  /// Imported library basenames, sorted.
+  final List<String> fileNames;
+
+  final int sizeBytes;
+
+  /// First imported dispatcher name, or the first library for display.
+  String get primaryFileName {
+    for (final name in fileNames) {
+      if (isNpuDispatcherFileName(name)) return name;
+    }
+    return fileNames.isEmpty ? '' : fileNames.first;
+  }
+
+  bool get hasDispatcher => fileNames.any(isNpuDispatcherFileName);
 }
 
 /// User-imported GGUF LoRA adapter stored in app-private storage.
@@ -328,8 +391,14 @@ class LocalModelState {
     this.loadError,
     this.downloadSource = LocalModelDownloadSource.domestic,
     this.accelerator = LocalModelAccelerator.auto,
+    this.performanceMode = LocalModelPerformanceMode.balanced,
     this.loadedDevice,
     this.fellBackToCpu = false,
+    this.fellBackFromNpu = false,
+    this.npuDispatch,
+    this.npuAvailable = false,
+    this.npuVendor,
+    this.npuProbeMessage,
     this.loraAdapter,
     this.loraEnabled = true,
     this.loraScale = LocalModelCatalog.loraDefaultScale,
@@ -357,12 +426,32 @@ class LocalModelState {
   /// Preferred inference device; defaults to GPU-first with CPU fallback.
   final LocalModelAccelerator accelerator;
 
+  /// How much CPU/GPU headroom inference may take; defaults to balanced so
+  /// the UI stays responsive while generating.
+  final LocalModelPerformanceMode performanceMode;
+
   /// Device the currently loaded model actually runs on, or null when no
   /// model is loaded.
   final LocalModelDevice? loadedDevice;
 
   /// True when GPU-first mode fell back to CPU for the loaded model.
   final bool fellBackToCpu;
+
+  /// True when NPU-first mode could not run on the NPU and fell back to GPU
+  /// or CPU.
+  final bool fellBackFromNpu;
+
+  /// Imported vendor NPU runtime libraries, or null when none are stored.
+  final LocalNpuDispatch? npuDispatch;
+
+  /// Whether the NPU dispatch probe found a usable vendor runtime.
+  final bool npuAvailable;
+
+  /// Vendor inferred from the NPU dispatcher, e.g. `Qualcomm`.
+  final String? npuVendor;
+
+  /// Friendly reason the NPU is unavailable, or null when it is usable.
+  final String? npuProbeMessage;
 
   /// Imported GGUF LoRA adapter, or null when none is stored.
   final LocalLoraAdapter? loraAdapter;
@@ -414,8 +503,14 @@ class LocalModelState {
     Object? loadError = _sentinel,
     LocalModelDownloadSource? downloadSource,
     LocalModelAccelerator? accelerator,
+    LocalModelPerformanceMode? performanceMode,
     Object? loadedDevice = _sentinel,
     bool? fellBackToCpu,
+    bool? fellBackFromNpu,
+    Object? npuDispatch = _sentinel,
+    bool? npuAvailable,
+    Object? npuVendor = _sentinel,
+    Object? npuProbeMessage = _sentinel,
     Object? loraAdapter = _sentinel,
     bool? loraEnabled,
     double? loraScale,
@@ -449,10 +544,22 @@ class LocalModelState {
           : loadError as String?,
       downloadSource: downloadSource ?? this.downloadSource,
       accelerator: accelerator ?? this.accelerator,
+      performanceMode: performanceMode ?? this.performanceMode,
       loadedDevice: identical(loadedDevice, _sentinel)
           ? this.loadedDevice
           : loadedDevice as LocalModelDevice?,
       fellBackToCpu: fellBackToCpu ?? this.fellBackToCpu,
+      fellBackFromNpu: fellBackFromNpu ?? this.fellBackFromNpu,
+      npuDispatch: identical(npuDispatch, _sentinel)
+          ? this.npuDispatch
+          : npuDispatch as LocalNpuDispatch?,
+      npuAvailable: npuAvailable ?? this.npuAvailable,
+      npuVendor: identical(npuVendor, _sentinel)
+          ? this.npuVendor
+          : npuVendor as String?,
+      npuProbeMessage: identical(npuProbeMessage, _sentinel)
+          ? this.npuProbeMessage
+          : npuProbeMessage as String?,
       loraAdapter: identical(loraAdapter, _sentinel)
           ? this.loraAdapter
           : loraAdapter as LocalLoraAdapter?,
