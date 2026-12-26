@@ -44,12 +44,22 @@ abstract class LocalModelStore {
   /// Locates the imported custom GGUF LoRA adapter, if any.
   Future<LocalLoraAdapter?> locateLora();
 
+  /// Downloads [preset]'s GGUF LoRA adapter, verifies its SHA-256 and stores
+  /// it in the LoRA slot, replacing any previous adapter.
+  Future<LocalLoraAdapter> downloadLora(
+    LocalLoraPreset preset, {
+    required LocalModelDownloadProgress onProgress,
+    required ModelDownloadCancelToken cancelToken,
+    LocalModelDownloadSource source = LocalModelDownloadSource.domestic,
+  });
+
   /// Copies a picked GGUF LoRA adapter into app-private storage, replacing any
   /// previous adapter only after the new file passed validation.
   Future<LocalLoraAdapter> saveLora({
     required String fileName,
     required Stream<List<int>> Function() openRead,
     int? expectedBytes,
+    String? presetId,
   });
 
   /// Deletes the imported LoRA adapter and its metadata from app storage.
@@ -240,22 +250,102 @@ class LlamadartModelStore implements LocalModelStore {
       if (!await file.exists()) return null;
       final size = await file.length();
       var fileName = _loraFileName;
+      String? presetId;
       try {
         final meta = File(_loraPath(directory, _loraMetaName));
         if (await meta.exists()) {
           final decoded = jsonDecode(await meta.readAsString());
-          if (decoded is Map && decoded['fileName'] is String) {
-            final name = (decoded['fileName'] as String).trim();
-            if (name.isNotEmpty) fileName = name;
+          if (decoded is Map) {
+            if (decoded['fileName'] is String) {
+              final name = (decoded['fileName'] as String).trim();
+              if (name.isNotEmpty) fileName = name;
+            }
+            if (decoded['presetId'] is String) {
+              final id = (decoded['presetId'] as String).trim();
+              if (id.isNotEmpty) presetId = id;
+            }
           }
         }
       } catch (_) {
-        // Metadata only supplies the display name; fall back to the fixed one.
+        // Metadata only supplies the display name and preset id; fall back to
+        // the fixed name and a plain imported adapter.
       }
-      return LocalLoraAdapter(fileName: fileName, path: path, sizeBytes: size);
+      return LocalLoraAdapter(
+        fileName: fileName,
+        path: path,
+        sizeBytes: size,
+        presetId: presetId,
+      );
     } catch (_) {
       // A missing directory or unreadable metadata is treated as "no adapter".
       return null;
+    }
+  }
+
+  @override
+  Future<LocalLoraAdapter> downloadLora(
+    LocalLoraPreset preset, {
+    required LocalModelDownloadProgress onProgress,
+    required ModelDownloadCancelToken cancelToken,
+    LocalModelDownloadSource source = LocalModelDownloadSource.domestic,
+  }) async {
+    final manager = await _manager();
+    final file = preset.file;
+    final total = file.sizeBytes;
+    onProgress(0, total);
+
+    ModelCacheEntry? entry;
+    Object? lastError;
+    for (final uri in _urisFor(file, source)) {
+      if (cancelToken.isCancelled) {
+        throw const LocalModelDownloadCancelled();
+      }
+      try {
+        entry = await manager.ensureModel(
+          _sourceFor(file, uri),
+          options: ModelLoadOptions(
+            sha256: file.sha256,
+            cancelToken: cancelToken,
+            maxRetries: 1,
+          ),
+          onProgress: (progress) {
+            final received = progress.receivedBytes;
+            onProgress(received > total ? total : received, total);
+          },
+        );
+        break;
+      } catch (error) {
+        lastError = error;
+        if (cancelToken.isCancelled) {
+          throw const LocalModelDownloadCancelled();
+        }
+      }
+    }
+
+    if (entry == null) {
+      throw LocalModelException(_describeDownloadError(lastError));
+    }
+    if (cancelToken.isCancelled) {
+      throw const LocalModelDownloadCancelled();
+    }
+    onProgress(total, total);
+    try {
+      return await saveLora(
+        fileName: file.fileName,
+        presetId: preset.id,
+        expectedBytes: total,
+        openRead: () => File(entry!.filePath).openRead(),
+      );
+    } finally {
+      // The verified download sits in the cache; drop it once copied into the
+      // LoRA slot so the adapter is not stored twice.
+      for (final uri in file.allDownloadUris) {
+        try {
+          await manager.remove(_sourceFor(file, uri).cacheKey);
+        } catch (_) {
+          // Best-effort cleanup of the download cache.
+        }
+      }
     }
   }
 
@@ -264,6 +354,7 @@ class LlamadartModelStore implements LocalModelStore {
     required String fileName,
     required Stream<List<int>> Function() openRead,
     int? expectedBytes,
+    String? presetId,
   }) async {
     const maxBytes = LocalModelCatalog.loraMaxBytes;
     if (expectedBytes != null && expectedBytes > maxBytes) {
@@ -317,7 +408,11 @@ class LlamadartModelStore implements LocalModelStore {
       temp = null;
       try {
         await meta.writeAsString(
-          jsonEncode({'fileName': fileName, 'sizeBytes': total}),
+          jsonEncode({
+            'fileName': fileName,
+            'sizeBytes': total,
+            'presetId': ?presetId,
+          }),
         );
       } catch (_) {
         // Keep the adapter even if the display name cannot be cached.
@@ -326,6 +421,7 @@ class LlamadartModelStore implements LocalModelStore {
         fileName: fileName,
         path: target.path,
         sizeBytes: total,
+        presetId: presetId,
       );
     } on LocalModelException {
       await _cleanupTemp(sink, temp);

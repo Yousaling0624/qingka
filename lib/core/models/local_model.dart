@@ -1,10 +1,13 @@
 /// Local offline recognition model catalog and UI state.
 ///
-/// The app offers three tiers that run on-device through `llamadart`:
+/// The app offers four tiers that run on-device through `llamadart`:
 ///
 /// - [LocalModelTier.standard]: Qwen3.5-2B GGUF `UD-Q4_K_XL` plus its
 ///   `mmproj-F16` vision projector. Handles full meal descriptions, dish
 ///   estimates, food photos and packaged nutrition-label OCR.
+/// - [LocalModelTier.vision]: Qwen3.5-2B with QingKa's Chinese-food vision LoRA
+///   merged into the language and vision towers, exported as GGUF `Q4_K_M`
+///   plus a `F16` mmproj. Same capabilities as the standard tier.
 /// - [LocalModelTier.lite]: Qwen3.5-0.8B GGUF `UD-Q4_K_XL`, text-only and
 ///   always non-thinking. Only handles short single-food phrases and dish
 ///   estimates.
@@ -17,7 +20,7 @@
 /// storage; nothing is bundled in the APK.
 library;
 
-enum LocalModelTier { standard, lite, custom }
+enum LocalModelTier { standard, vision, lite, custom }
 
 /// Preferred execution device for local inference.
 ///
@@ -72,24 +75,29 @@ extension LocalModelDownloadSourceInfo on LocalModelDownloadSource {
 extension LocalModelTierInfo on LocalModelTier {
   String get label => switch (this) {
     LocalModelTier.standard => '2B 主力档',
+    LocalModelTier.vision => '视觉微调 2B',
     LocalModelTier.lite => '0.8B 极速档',
     LocalModelTier.custom => '中餐定制 2B',
   };
 
   String get modelLabel => switch (this) {
     LocalModelTier.standard => 'Qwen3.5-2B',
+    LocalModelTier.vision => 'Qwen3.5-2B · 轻卡视觉 LoRA',
     LocalModelTier.lite => 'Qwen3.5-0.8B',
     LocalModelTier.custom => 'Qwen3.5-2B · 轻卡微调',
   };
 
   String get tagline => switch (this) {
     LocalModelTier.standard => 'JSON 更稳，中餐菜名、整餐照片和包装营养表 OCR 都更可靠',
+    LocalModelTier.vision => '中餐照片 LoRA 微调，整餐拍照、菜名估算与营养表 OCR 更贴合轻卡',
     LocalModelTier.lite => '默认非思考模式，只做短句切词与单品识别，响应更快、内存更低',
     LocalModelTier.custom => '中餐语料微调，家常菜名、份量和口语化描述更贴合中餐习惯',
   };
 
   String get details => switch (this) {
     LocalModelTier.standard => '支持一句话记录（可多轮增删改）、菜名估算、拍照识别和包装营养表 OCR。',
+    LocalModelTier.vision =>
+      '支持一句话记录（可多轮增删改）、菜名估算、拍照识别和包装营养表 OCR；已合并轻卡中餐视觉 LoRA。',
     LocalModelTier.lite =>
       '仅支持单个食物的文字短句（如「一碗米饭」「两个鸡蛋」）和菜名估算；不支持多轮修改、拍照识别与营养表 OCR。',
     LocalModelTier.custom => '支持一句话记录（可多轮增删改）和菜名估算；暂不支持拍照识别与营养表 OCR。',
@@ -97,21 +105,24 @@ extension LocalModelTierInfo on LocalModelTier {
 
   String get sizeLabel => switch (this) {
     LocalModelTier.standard => '约 2.0 GB',
+    LocalModelTier.vision => '约 1.9 GB',
     LocalModelTier.lite => '约 0.53 GB',
     LocalModelTier.custom => '约 2.0 GB',
   };
 
   String get memoryHint => switch (this) {
     LocalModelTier.standard => '建议 6GB 以上内存',
+    LocalModelTier.vision => '建议 6GB 以上内存',
     LocalModelTier.lite => '建议 3GB 以上内存',
     LocalModelTier.custom => '建议 6GB 以上内存',
   };
 
-  bool get supportsVision => this == LocalModelTier.standard;
+  bool get supportsVision =>
+      this == LocalModelTier.standard || this == LocalModelTier.vision;
 
   /// Whether a custom GGUF LoRA adapter can be stacked on this tier. Only the
   /// standard 2B llama.cpp tier shares the base weights the adapter was
-  /// trained against; the LiteRT-LM custom bundle already merges its LoRA.
+  /// trained against; the vision and LiteRT-LM bundles already merge their LoRA.
   bool get supportsCustomLora => this == LocalModelTier.standard;
 
   /// Short label describing the text-only scope, e.g. 「仅文字单品」 for
@@ -124,14 +135,18 @@ extension LocalModelTierInfo on LocalModelTier {
   bool get recommended => this == LocalModelTier.standard;
 
   int get contextSize => switch (this) {
-    LocalModelTier.standard || LocalModelTier.custom => 4096,
+    LocalModelTier.standard ||
+    LocalModelTier.vision ||
+    LocalModelTier.custom => 4096,
     LocalModelTier.lite => 2048,
   };
 
   /// Upper bound for generated tokens. Local decoding is slower than cloud
   /// inference, so recognition prompts stay deliberately tight.
   int get maxOutputTokens => switch (this) {
-    LocalModelTier.standard || LocalModelTier.custom => 900,
+    LocalModelTier.standard ||
+    LocalModelTier.vision ||
+    LocalModelTier.custom => 900,
     LocalModelTier.lite => 300,
   };
 }
@@ -191,19 +206,24 @@ class LocalModelSpec {
 }
 
 /// Pinned model files. The standard and lite tiers track `unsloth` GGUF
-/// repositories; the custom tier is QingKa's fine-tuned LiteRT-LM GPU bundle.
-/// Digests are verified by the downloader so a mirror cannot substitute
-/// different weights.
+/// repositories; the vision tier is QingKa's vision-LoRA-merged GGUF pair and
+/// the custom tier is QingKa's fine-tuned LiteRT-LM GPU bundle. Digests are
+/// verified by the downloader so a mirror cannot substitute different weights.
 class LocalModelCatalog {
   const LocalModelCatalog._();
 
   static const _standardRepo = 'unsloth/Qwen3.5-2B-GGUF';
   static const _standardRevision = 'f6d5376be1edb4d416d56da11e5397a961aca8ae';
+  static const _visionRepo = 'yousa0624/qingka-food-vision-2b-gguf';
+  static const _visionRevision = '0000000000000000000000000000000000000000';
   static const _liteRepo = 'unsloth/Qwen3.5-0.8B-GGUF';
   static const _liteRevision = '6ab461498e2023f6e3c1baea90a8f0fe38ab64d0';
   static const _customRepo = 'yousa0624/qingka-food-qwen35-2b-litertlm';
   static const _customRevision = '04111b0fc4862fdbf46121e88143327a04442a63';
   static const _customFileName = 'QingKa-Food-Qwen3.5-2B-GPU.litertlm';
+  static const _textLoraRepo = 'yousa0624/qingka-food-qwen35-2b-lora-gguf';
+  static const _textLoraRevision = '5fb3a40fb4d9061d0a3cd2c3e37804dd1e8da61a';
+  static const _textLoraFileName = 'QingKa-Food-Text-LoRA-F16.gguf';
 
   static String _hfUrl(String repo, String revision, String file) =>
       'https://huggingface.co/$repo/resolve/$revision/$file';
@@ -245,6 +265,44 @@ class LocalModelCatalog {
     ],
   );
 
+  static final LocalModelSpec vision = LocalModelSpec(
+    tier: LocalModelTier.vision,
+    files: [
+      LocalModelFileSpec(
+        fileName: 'QingKa-Food-Vision-2B-Q4_K_M.gguf',
+        url: _hfUrl(
+          _visionRepo,
+          _visionRevision,
+          'QingKa-Food-Vision-2B-Q4_K_M.gguf',
+        ),
+        mirrorUrl: _mirrorUrl(
+          _visionRepo,
+          _visionRevision,
+          'QingKa-Food-Vision-2B-Q4_K_M.gguf',
+        ),
+        sizeBytes: 1322981760,
+        sha256:
+            '99f480ef36a36eeecc6a3ead514debb7c89d46caf35b1c714d5eaf4a3e936a91',
+      ),
+      LocalModelFileSpec(
+        fileName: 'QingKa-Food-Vision-2B-mmproj-F16.gguf',
+        url: _hfUrl(
+          _visionRepo,
+          _visionRevision,
+          'QingKa-Food-Vision-2B-mmproj-F16.gguf',
+        ),
+        mirrorUrl: _mirrorUrl(
+          _visionRepo,
+          _visionRevision,
+          'QingKa-Food-Vision-2B-mmproj-F16.gguf',
+        ),
+        sizeBytes: 668226592,
+        sha256:
+            '005b1ab556993e8dfaf4cf9e620176c026ca07562d4e73bd4c7c03c8e31182e9',
+      ),
+    ],
+  );
+
   static final LocalModelSpec lite = LocalModelSpec(
     tier: LocalModelTier.lite,
     files: [
@@ -279,11 +337,14 @@ class LocalModelCatalog {
 
   static LocalModelSpec of(LocalModelTier tier) => switch (tier) {
     LocalModelTier.standard => standard,
+    LocalModelTier.vision => vision,
     LocalModelTier.lite => lite,
     LocalModelTier.custom => custom,
   };
 
-  static List<LocalModelSpec> get all => [standard, lite, custom];
+  static List<LocalModelSpec> get all => [
+    for (final tier in LocalModelTier.values) of(tier),
+  ];
 
   /// Bounds and limits for the user-imported GGUF LoRA adapter.
   static const double loraMinScale = 0.1;
@@ -291,14 +352,65 @@ class LocalModelCatalog {
   static const double loraScaleStep = 0.1;
   static const double loraDefaultScale = 1.0;
   static const int loraMaxBytes = 1024 * 1024 * 1024;
+
+  /// First-party GGUF LoRA adapter offered for one-tap download. It stacks on
+  /// the standard 2B tier, which shares the base weights it was trained on.
+  static final LocalLoraPreset textLora = LocalLoraPreset(
+    id: 'qingka-text-2b',
+    displayName: '轻卡中餐文本 LoRA',
+    description: '用轻卡中餐营养文本语料微调（r=16，α=16），增强一句话记录与菜名估算；下载后自动启用到「2B 主力档」。',
+    file: LocalModelFileSpec(
+      fileName: _textLoraFileName,
+      url: _hfUrl(_textLoraRepo, _textLoraRevision, _textLoraFileName),
+      mirrorUrl: _mirrorUrl(
+        _textLoraRepo,
+        _textLoraRevision,
+        _textLoraFileName,
+      ),
+      sizeBytes: 33664640,
+      sha256:
+          'd02dfaeed4f782adabd089a409d5956a269b5645599633bced25f168fa21f6a8',
+    ),
+  );
+
+  static List<LocalLoraPreset> get loraPresets => [textLora];
+
+  static LocalLoraPreset? loraPresetById(String? id) {
+    if (id == null) return null;
+    for (final preset in loraPresets) {
+      if (preset.id == id) return preset;
+    }
+    return null;
+  }
 }
 
-/// User-imported GGUF LoRA adapter stored in app-private storage.
+/// A GGUF LoRA adapter preset the app can download and enable directly.
+class LocalLoraPreset {
+  const LocalLoraPreset({
+    required this.id,
+    required this.displayName,
+    required this.description,
+    required this.file,
+  });
+
+  /// Stable identifier stored alongside the downloaded adapter.
+  final String id;
+
+  final String displayName;
+  final String description;
+  final LocalModelFileSpec file;
+
+  int get sizeBytes => file.sizeBytes;
+}
+
+/// GGUF LoRA adapter stored in app-private storage, either imported from a
+/// local file or downloaded from a [LocalLoraPreset].
 class LocalLoraAdapter {
   const LocalLoraAdapter({
     required this.fileName,
     required this.path,
     required this.sizeBytes,
+    this.presetId,
   });
 
   /// Original file name shown in the UI.
@@ -308,6 +420,10 @@ class LocalLoraAdapter {
   final String path;
 
   final int sizeBytes;
+
+  /// [LocalLoraPreset.id] when the adapter was downloaded from the catalog,
+  /// or null for a user-imported file.
+  final String? presetId;
 }
 
 /// Snapshot of local model installation, download and load state.
@@ -333,6 +449,10 @@ class LocalModelState {
     this.loraAdapter,
     this.loraEnabled = true,
     this.loraScale = LocalModelCatalog.loraDefaultScale,
+    this.downloadingLoraId,
+    this.loraDownloadProgress = 0,
+    this.loraDownloadReceivedBytes = 0,
+    this.loraDownloadTotalBytes = 0,
   });
 
   static const _sentinel = Object();
@@ -373,12 +493,28 @@ class LocalModelState {
   /// Adapter strength handed to llama.cpp (between the catalog min and max).
   final double loraScale;
 
+  /// [LocalLoraPreset.id] currently being downloaded, or null.
+  final String? downloadingLoraId;
+  final double loraDownloadProgress;
+  final int loraDownloadReceivedBytes;
+  final int loraDownloadTotalBytes;
+
   bool get hasLora => loraAdapter != null;
 
   /// True when an imported adapter will be applied to the 2B tier.
   bool get isLoraActive => loraAdapter != null && loraEnabled;
 
-  bool get isDownloading => downloadingTier != null;
+  bool get isDownloading =>
+      downloadingTier != null || downloadingLoraId != null;
+
+  bool get isDownloadingLora => downloadingLoraId != null;
+
+  bool isDownloadingLoraPreset(LocalLoraPreset preset) =>
+      downloadingLoraId == preset.id;
+
+  /// True when the stored adapter came from [preset].
+  bool isLoraPresetInstalled(LocalLoraPreset preset) =>
+      loraAdapter?.presetId == preset.id;
 
   bool get isLoading => loadingTier != null;
 
@@ -397,6 +533,8 @@ class LocalModelState {
   bool isLoadedTier(LocalModelTier tier) => loadedTier == tier;
 
   double get downloadFraction => downloadProgress.clamp(0.0, 1.0);
+
+  double get loraDownloadFraction => loraDownloadProgress.clamp(0.0, 1.0);
 
   LocalModelState copyWith({
     bool? initialized,
@@ -419,6 +557,10 @@ class LocalModelState {
     Object? loraAdapter = _sentinel,
     bool? loraEnabled,
     double? loraScale,
+    Object? downloadingLoraId = _sentinel,
+    double? loraDownloadProgress,
+    int? loraDownloadReceivedBytes,
+    int? loraDownloadTotalBytes,
   }) {
     return LocalModelState(
       initialized: initialized ?? this.initialized,
@@ -458,6 +600,14 @@ class LocalModelState {
           : loraAdapter as LocalLoraAdapter?,
       loraEnabled: loraEnabled ?? this.loraEnabled,
       loraScale: loraScale ?? this.loraScale,
+      downloadingLoraId: identical(downloadingLoraId, _sentinel)
+          ? this.downloadingLoraId
+          : downloadingLoraId as String?,
+      loraDownloadProgress: loraDownloadProgress ?? this.loraDownloadProgress,
+      loraDownloadReceivedBytes:
+          loraDownloadReceivedBytes ?? this.loraDownloadReceivedBytes,
+      loraDownloadTotalBytes:
+          loraDownloadTotalBytes ?? this.loraDownloadTotalBytes,
     );
   }
 }

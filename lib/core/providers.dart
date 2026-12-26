@@ -110,6 +110,9 @@ class LocalModelNotifier extends Notifier<LocalModelState> {
   Future<void> importLora(LocalLoraImport source) =>
       _service.importLora(source);
 
+  Future<void> downloadLoraPreset(LocalLoraPreset preset) =>
+      _service.downloadLoraPreset(preset);
+
   Future<void> setLoraEnabled(bool enabled) => _service.setLoraEnabled(enabled);
 
   Future<void> setLoraScale(double scale) => _service.setLoraScale(scale);

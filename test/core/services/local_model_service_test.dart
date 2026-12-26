@@ -1194,5 +1194,267 @@ void main() {
         service.dispose();
       },
     );
+
+    test('downloadLoraPreset downloads, enables and applies the text LoRA to the 2B tier', () async {
+      final runtime = FakeLocalRuntime();
+      final store = FakeLocalStore(
+        installed: {LocalModelTier.standard, LocalModelTier.custom},
+      );
+      final service = makeLocalModelService(db, runtime: runtime, store: store);
+      final preset = LocalModelCatalog.textLora;
+      await service.setDownloadSource(LocalModelDownloadSource.huggingFace);
+      await service.complete(
+        tier: LocalModelTier.standard,
+        messages: const [LocalPromptMessage.user('米饭')],
+        maxTokens: 10,
+      );
+      expect(service.state.loadedTier, LocalModelTier.standard);
+
+      store.loraDownloadGate = Completer<void>();
+      final pending = service.downloadLoraPreset(preset);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(service.state.isDownloading, isTrue);
+      expect(service.state.isDownloadingLora, isTrue);
+      expect(service.state.isDownloadingLoraPreset(preset), isTrue);
+      expect(service.state.loraDownloadFraction, closeTo(0.25, 0.001));
+      expect(service.state.loraDownloadReceivedBytes, preset.sizeBytes ~/ 4);
+      expect(service.state.loraDownloadTotalBytes, preset.sizeBytes);
+      await expectLater(
+        service.download(LocalModelTier.vision),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('LoRA 适配器下载中'),
+          ),
+        ),
+      );
+      await expectLater(
+        service.importLora(_loraImport(name: 'other.gguf')),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('LoRA 下载中'),
+          ),
+        ),
+      );
+      await expectLater(
+        service.setAccelerator(LocalModelAccelerator.cpu),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            'LoRA 下载中，请等待完成或取消后再切换加速方式',
+          ),
+        ),
+      );
+
+      store.loraDownloadGate!.complete();
+      await pending;
+
+      expect(service.state.isDownloading, isFalse);
+      expect(service.state.downloadingLoraId, isNull);
+      expect(service.state.isLoraPresetInstalled(preset), isTrue);
+      expect(service.state.loraAdapter?.fileName, preset.file.fileName);
+      expect(service.state.loraAdapter?.sizeBytes, preset.sizeBytes);
+      expect(service.state.loraAdapter?.presetId, preset.id);
+      expect(service.state.loraEnabled, isTrue);
+      expect(service.state.isLoraActive, isTrue);
+      expect(service.state.loadedTier, isNull);
+      expect(runtime.unloadCount, 1);
+      expect(store.downloadLoraCalls, [preset.id]);
+      expect(store.downloadLoraSources, [LocalModelDownloadSource.huggingFace]);
+      expect(await db.getSetting(SettingsKeys.localModelLoraEnabled), 'true');
+      expect(await db.getSetting(SettingsKeys.localModelLoraScale), '1.00');
+
+      await service.downloadLoraPreset(preset);
+      expect(store.downloadLoraCalls, [preset.id]);
+
+      await service.complete(
+        tier: LocalModelTier.standard,
+        messages: const [LocalPromptMessage.user('米饭')],
+        maxTokens: 10,
+      );
+      expect(runtime.loraPaths.last, '/models/lora/lora_adapter.gguf');
+
+      await service.complete(
+        tier: LocalModelTier.custom,
+        messages: const [LocalPromptMessage.user('米饭')],
+        maxTokens: 10,
+      );
+      expect(runtime.loraPaths.last, isNull);
+      service.dispose();
+    });
+
+    test(
+      'cancelling a LoRA preset download keeps the previous adapter',
+      () async {
+        final runtime = FakeLocalRuntime();
+        final store = FakeLocalStore(installed: {LocalModelTier.standard});
+        final service = makeLocalModelService(
+          db,
+          runtime: runtime,
+          store: store,
+        );
+        await service.importLora(_loraImport(name: 'first.gguf'));
+        await service.complete(
+          tier: LocalModelTier.standard,
+          messages: const [LocalPromptMessage.user('米饭')],
+          maxTokens: 10,
+        );
+        final unloadsBefore = runtime.unloadCount;
+
+        store.loraDownloadGate = Completer<void>();
+        final pending = service.downloadLoraPreset(LocalModelCatalog.textLora);
+        await Future<void>.delayed(Duration.zero);
+        expect(service.state.isDownloadingLora, isTrue);
+
+        service.cancelDownload();
+        store.loraDownloadGate!.complete();
+        await pending;
+
+        expect(service.state.isDownloading, isFalse);
+        expect(service.state.downloadingLoraId, isNull);
+        expect(service.state.loraDownloadProgress, 0);
+        expect(service.state.loraDownloadReceivedBytes, 0);
+        expect(service.state.loraDownloadTotalBytes, 0);
+        expect(service.state.downloadError, isNull);
+        expect(service.state.loraAdapter?.fileName, 'first.gguf');
+        expect(service.state.loraAdapter?.presetId, isNull);
+        expect(service.state.loadedTier, LocalModelTier.standard);
+        expect(runtime.unloadCount, unloadsBefore);
+        expect(await db.getSetting(SettingsKeys.localModelLoraEnabled), 'true');
+        service.dispose();
+      },
+    );
+
+    test(
+      'failed LoRA preset download surfaces the error and clears it',
+      () async {
+        final store = FakeLocalStore();
+        final service = makeLocalModelService(db, store: store);
+        await service.initialize();
+
+        store.loraDownloadFailure = LocalModelException('模型文件校验失败，请重试下载');
+        await expectLater(
+          service.downloadLoraPreset(LocalModelCatalog.textLora),
+          throwsA(
+            isA<LocalModelException>().having(
+              (e) => e.message,
+              'message',
+              '模型文件校验失败，请重试下载',
+            ),
+          ),
+        );
+        expect(service.state.isDownloadingLora, isFalse);
+        expect(service.state.loraAdapter, isNull);
+        expect(service.state.downloadError, '模型文件校验失败，请重试下载');
+
+        store.loraDownloadFailure = Exception('Connection reset by peer');
+        await expectLater(
+          service.downloadLoraPreset(LocalModelCatalog.textLora),
+          throwsA(
+            isA<LocalModelException>().having(
+              (e) => e.message,
+              'message',
+              'LoRA 适配器下载失败，请检查网络后重试',
+            ),
+          ),
+        );
+        expect(service.state.downloadError, 'LoRA 适配器下载失败，请检查网络后重试');
+
+        store.loraDownloadFailure = null;
+        await service.downloadLoraPreset(LocalModelCatalog.textLora);
+        expect(service.state.downloadError, isNull);
+        expect(
+          service.state.isLoraPresetInstalled(LocalModelCatalog.textLora),
+          isTrue,
+        );
+        service.dispose();
+      },
+    );
+
+    test('unsupported device blocks downloading a LoRA preset', () async {
+      final store = FakeLocalStore();
+      final service = makeLocalModelService(
+        db,
+        store: store,
+        platform: const LocalModelPlatformSupport(
+          supported: false,
+          reason: '暂不支持 32 位设备',
+        ),
+      );
+      await service.initialize();
+
+      await expectLater(
+        service.downloadLoraPreset(LocalModelCatalog.textLora),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('暂不支持 32 位设备'),
+          ),
+        ),
+      );
+      expect(store.downloadLoraCalls, isEmpty);
+      service.dispose();
+    });
+
+    test('initialize restores the preset id of a downloaded adapter', () async {
+      final preset = LocalModelCatalog.textLora;
+      final store = FakeLocalStore()
+        ..lora = LocalLoraAdapter(
+          fileName: preset.file.fileName,
+          path: '/lora/lora_adapter.gguf',
+          sizeBytes: preset.sizeBytes,
+          presetId: preset.id,
+        );
+      final service = makeLocalModelService(db, store: store);
+
+      await service.initialize();
+
+      expect(service.state.isLoraPresetInstalled(preset), isTrue);
+      expect(service.state.loraAdapter?.presetId, preset.id);
+      service.dispose();
+    });
+
+    test(
+      'vision tier downloads, loads its projector and ignores custom LoRA',
+      () async {
+        final runtime = FakeLocalRuntime();
+        final store = FakeLocalStore();
+        final service = makeLocalModelService(
+          db,
+          runtime: runtime,
+          store: store,
+        );
+        await service.importLora(_loraImport());
+
+        await service.download(LocalModelTier.vision);
+
+        expect(service.state.isInstalled(LocalModelTier.vision), isTrue);
+        expect(service.state.selectedTier, LocalModelTier.vision);
+        expect(store.downloadCalls, [LocalModelTier.vision]);
+
+        await service.complete(
+          tier: LocalModelTier.vision,
+          messages: const [LocalPromptMessage.user('米饭')],
+          maxTokens: 10,
+        );
+        expect(runtime.loadedTiers, [LocalModelTier.vision]);
+        expect(
+          runtime.loadedPaths.single,
+          '/models/QingKa-Food-Vision-2B-Q4_K_M.gguf',
+        );
+        expect(
+          runtime.projectorPaths.single,
+          '/models/QingKa-Food-Vision-2B-mmproj-F16.gguf',
+        );
+        expect(runtime.loraPaths.single, isNull);
+        service.dispose();
+      },
+    );
   });
 }

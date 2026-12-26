@@ -564,9 +564,20 @@ python tools/food_lora/build_vision_dataset.py --labels build/cfn_subset/out/vis
 
 ### 在 App 中加载自定义 GGUF LoRA（2B 主力档）
 
-除了把 LoRA 合并成「中餐定制 2B」档位，App 的「我的 → AI 功能 → 本地模型 → LoRA 微调」还支持直接导入 llama.cpp 格式的 GGUF LoRA 适配器（`.gguf`），载入「2B 主力档」时叠加：
+除了把 LoRA 合并成「中餐定制 2B」档位，App 的「我的 → AI 功能 → 本地模型 → LoRA 微调」还支持一键下载轻卡文本 LoRA，或直接导入 llama.cpp 格式的 GGUF LoRA 适配器（`.gguf`），载入「2B 主力档」时叠加：
 
-- 入口只接受 `.gguf`（校验 GGUF 文件头，最大 1 GB）；PEFT 的 `lora_adapter/`（safetensors）需先转成 GGUF LoRA：
+- **一键下载（轻卡中餐文本 LoRA）**：页面「LoRA 微调」区的预设卡片（`LocalModelCatalog.textLora`，`LocalModelCatalog.loraPresets`）点「下载并启用」，从 `yousa0624/qingka-food-qwen35-2b-lora-gguf` 下载 `QingKa-Food-Text-LoRA-F16.gguf`（固定 revision `5fb3a40fb4d9061d0a3cd2c3e37804dd1e8da61a`，33,664,640 字节，SHA-256 `d02dfaeed4f782adabd089a409d5956a269b5645599633bced25f168fa21f6a8`），校验后写入 LoRA 槽、自动启用并记录 `presetId`；下载走已选的下载源（默认 hf-mirror.com，失败回退 huggingface.co），可取消，进度显示在卡片上。该文件由 `qingka-food-qwen35-2b-lora` 的 PEFT 适配器转换：
+
+  ```bash
+  python llama.cpp/convert_lora_to_gguf.py \
+    --base /path/to/Qwen3.5-2B \
+    --outtype f16 \
+    --outfile QingKa-Food-Text-LoRA-F16.gguf \
+    /path/to/qingka-food-qwen35-2b-lora
+  ```
+
+  转换脚本为 llama.cpp commit `0376b39f91ade6d482b3a863771cb18114c6fa9e`，输出 `general.architecture=qwen35`、`general.type=adapter`、`adapter.type=lora`、`adapter.lora.alpha=16`，372 个张量（186 个模块 × lora_a/lora_b）；186 个基础张量名与形状已对照 `unsloth/Qwen3.5-2B-GGUF` 的 `UD-Q4_K_XL` 头部核对（如 `blk.0.attn_qkv.weight` `[2048, 6144]`），尚未在 llama.cpp 运行时上做本地推理冒烟。
+- **导入本机文件**：入口只接受 `.gguf`（校验 GGUF 文件头，最大 1 GB）；PEFT 的 `lora_adapter/`（safetensors）需先转成 GGUF LoRA：
 
   ```bash
   git clone https://github.com/ggml-org/llama.cpp
@@ -577,8 +588,8 @@ python tools/food_lora/build_vision_dataset.py --labels build/cfn_subset/out/vis
   ```
 
   `--base` 指向训练所用的同一基座（`unsloth/Qwen3.5-2B` 的本地 HF 目录或可访问的仓库 ID），`--outtype` 可按需用 `f16` / `bf16` / `q8_0`。转换脚本的 transformers 版本若与训练环境冲突，参考上方「GGUF 导出」第 2 条用独立 venv。
-- App 内只把适配器叠加到「2B 主力档」（GGUF `UD-Q4_K_XL`），可启用/停用、调整强度（0.1–1.5×，默认 1.0×）；每次调整会释放已载入模型，下次请求按新设置重新载入。中餐定制档（`.litertlm`）与 0.8B 极速档不会应用自定义 LoRA。
-- 只支持纯文本 LoRA；视觉 LoRA 的视觉层/投影器权重不能通过 llama.cpp 的文本 LoRA 应用到 GGUF 主模型，需要合并后重新导出为档位。
+- App 内只把适配器叠加到「2B 主力档」（GGUF `UD-Q4_K_XL`），可启用/停用、调整强度（0.1–1.5×，默认 1.0×）；每次调整会释放已载入模型，下次请求按新设置重新载入。视觉微调 2B、中餐定制档（`.litertlm`）与 0.8B 极速档不会应用自定义 LoRA。
+- 只支持纯文本 LoRA；视觉 LoRA 的视觉层/投影器权重不能通过 llama.cpp 的文本 LoRA 应用到 GGUF 主模型，需要合并后重新导出为档位（已发布为「视觉微调 2B」档位，见上文「视觉 LoRA 量化导出」）。
 - 适配器文件复制到 App 私有目录（`local_models/lora/lora_adapter.gguf`），不进入备份/WebDAV 同步，清空本机数据时一并删除。
 
 ### LiteRT-LM GPU 包（`.litertlm`）导出与发布
