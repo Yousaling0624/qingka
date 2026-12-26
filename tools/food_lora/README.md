@@ -360,7 +360,7 @@ colab download -s qingka-vision /content/qingka_vision_run/artifacts.zip build/v
 | `QingKa-Food-Vision-2B-Q4_K_M.gguf` | 1,322,981,760 | `99f480ef36a36eeecc6a3ead514debb7c89d46caf35b1c714d5eaf4a3e936a91` |
 | `QingKa-Food-Vision-2B-mmproj-F16.gguf` | 668,226,592 | `005b1ab556993e8dfaf4cf9e620176c026ca07562d4e73bd4c7c03c8e31182e9` |
 
-   两次独立 kernel 运行（v2 与 v4）的字节数与 SHA-256 完全一致。**尚未发布到 Hugging Face，也未写入 `LocalModelCatalog`**：App 主力档仍是基座 `UD-Q4_K_XL` + `mmproj-F16`，接入视觉档需要另行托管文件并登记 revision / 大小 / SHA-256。本次量化导出的构建脚本放在本地 scratch `build/kaggle_vision/`（不入库），量化 kernel 通过 `kernel_sources` 挂载训练 kernel 输出里的 adapter。
+   两次独立 kernel 运行（v2 与 v4）的字节数与 SHA-256 完全一致。**量化产物尚未发布到 Hugging Face，也未写入 `LocalModelCatalog`**（LoRA 适配器本身已发布，见下方「LoRA 适配器发布到 Hugging Face」）：App 主力档仍是基座 `UD-Q4_K_XL` + `mmproj-F16`，接入视觉档需要另行托管文件并登记 revision / 大小 / SHA-256。本次量化导出的构建脚本放在本地 scratch `build/kaggle_vision/`（不入库），量化 kernel 通过 `kernel_sources` 挂载训练 kernel 输出里的 adapter。
 4. **冒烟验证（CPU，`llama-mtmd-cli`，`-c 4096 -n 896 --temp 0 --seed 3407`）**：加载上面两个 GGUF 跑 6 张验证集图片，每张 49–68 秒、6/6 正常退出；与同一 6 张图的微调 FP32（HF 评测脚本）对比：
 
 | 指标（6 张） | Q4_K_M + llama.cpp CPU | 微调 FP32（参考） |
@@ -375,6 +375,21 @@ colab download -s qingka-vision /content/qingka_vision_run/artifacts.zip build/v
 
    逐张：番茄炒蛋（330 vs 微调 312 kcal）、回锅肉（858 vs 910）、剁椒鱼头（320 g / 432 kcal vs 420 g / 520 kcal）、薯条（518 vs 540）菜名与数值都贴近微调结果；小笼包被识别成「馄饨」（基座同样答「馄饨」，微调 FP32 答「小笼包」）、蒜蓉粉丝蒸虾被识别成「蒜蓉油焖大虾」（基座「蒜蓉蒸虾」，微调「蒜蓉粉丝蒸虾」）。6 张里 4 张菜名与微调一致，说明语言与视觉 LoRA 都带进了 GGUF；其余差异可能来自 Q4_K_M 量化误差和 llama.cpp 的图像预处理（评测脚本把宽度缩到 ≤512，`llama-mtmd-cli` 用自身分辨率策略），样本只有 6 张，不能当作全量指标。
 5. **踩坑：`llama-mtmd-cli` 不会传 `enable_thinking=false`**：该 commit 的单轮路径调用 `common_chat_format_single` 时不带 `chat_template_kwargs`，Qwen3.5 模板始终拿到 `enable_thinking=true`，模型先输出一长段思考再给 JSON（严格 JSON 0/6，第 6 张 896 token 耗尽被截断）；`-rea off` / `--chat-template-kwargs` 对它也不生效。冒烟时改用模型自带 `chat_template.jinja` 的副本（把 `enable_thinking is defined and enable_thinking is true` 条件强制为 `false`）通过 `--jinja --chat-template <文件内容>` 传入，输出即回到与微调一致的纯 JSON；GGUF 内嵌的仍是原版模板。App 本地运行时本来就用 `enableThinking: false`，不需要改 App。
+
+### LoRA 适配器发布到 Hugging Face（2026-12-26）
+
+两个 PEFT LoRA 适配器都已公开托管（命名空间与 `qingka-food-qwen35-2b-gguf` / `-litertlm` 相同），仓库根目录为标准 PEFT 布局（`adapter_config.json`、`adapter_model.safetensors`、tokenizer / processor 配置），并附中文模型卡（输出契约、训练超参、评测对比、加载与合并说明、局限）：
+
+| 仓库 | 适配器 | 字节数 | SHA-256 | 固定 revision |
+|---|---|---:|---|---|
+| `yousa0624/qingka-food-vision-2b-lora` | 视觉 + 语言层（282 个模块），另含 `eval_report.json` | 92,524,784 | `bc5fc80e6413b1d756b931657d48460da92221e80930e8d4cc569c67a8ded2cf` | `405716c5b7a8c3a673003d1693532b569697f9cd` |
+| `yousa0624/qingka-food-qwen35-2b-lora` | 仅语言层（纯文字） | 67,332,688 | `34b165e0e0eb9399cb97e9116cc3317c8dd616db114924c8cfbc0af362534aa2` | `aa1e570e4f33da3af0670257700c664f466fc163` |
+
+- 纯文字适配器此前只放在 `qingka-food-qwen35-2b-gguf` 的 `lora-adapter/` 目录，现独立发布为 `qingka-food-qwen35-2b-lora`：从该公开仓库取回同一份文件后上传，权重字节数与 SHA-256 不变。
+- 视觉适配器来自 Kaggle kernel 输出的 `artifacts.zip`，权重 SHA-256 与量化合并时使用的 `bc5fc80e…` 一致。
+- 两个仓库上传后都用 HF `list_repo_tree` 的 LFS `oid` 与本地 SHA-256 核对一致，并确认公开可读（`private: false`，`library_name: peft`，`base_model` / `license` 卡片元数据已被识别）。
+- 视觉 LoRA 的 GGUF 量化产物（`Q4_K_M` + `mmproj-F16`）仍未上传 Hugging Face；App 内「自定义 GGUF LoRA」入口只支持纯文本 LoRA，可用 `qingka-food-qwen35-2b-lora` 按上文命令转成 GGUF LoRA。
+- 发布脚本与模型卡渲染脚本只放在本地 scratch `build/hf_lora_publish/`（不入库）；上传 token 只通过环境变量传入，不写入仓库或任何文件。
 
 ### 照片从哪来
 
