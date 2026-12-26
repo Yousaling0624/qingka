@@ -5,6 +5,7 @@ import 'package:health/health.dart';
 import 'package:qingka/core/db/app_database.dart';
 import 'package:qingka/core/models/models.dart';
 import 'package:qingka/core/services/health_service.dart';
+import 'package:qingka/core/services/notification_health_service.dart';
 
 HealthSummary _summary({
   required HealthAccessState access,
@@ -148,6 +149,40 @@ void main() {
         same(healthConnect),
       );
     });
+
+    test('notification fills missing active calories per metric', () {
+      final selected = selectHealthSummary(
+        healthConnect: _summary(
+          access: HealthAccessState.authorized,
+          activeCalories: 0,
+          steps: 5000,
+        ),
+        notification: notification(),
+      );
+
+      expect(selected.activeCalories, 280);
+      expect(selected.steps, 5000);
+      expect(selected.activeCaloriesFromNotification, isTrue);
+      expect(selected.stepsFromNotification, isFalse);
+      expect(selected.source, contains('Health Connect'));
+      expect(selected.source, contains('通知'));
+    });
+
+    test('notification fills missing steps per metric', () {
+      final selected = selectHealthSummary(
+        healthConnect: _summary(
+          access: HealthAccessState.authorized,
+          activeCalories: 250,
+          steps: 0,
+        ),
+        notification: notification(),
+      );
+
+      expect(selected.activeCalories, 250);
+      expect(selected.steps, 7200);
+      expect(selected.activeCaloriesFromNotification, isFalse);
+      expect(selected.stepsFromNotification, isTrue);
+    });
   });
 
   group('HealthSummary basal metabolism', () {
@@ -258,12 +293,16 @@ void main() {
   });
 
   group('averageCompletedDayActiveCalories', () {
-    HealthSample sample(DateTime day, double active) => HealthSample(
+    HealthSample sample(
+      DateTime day,
+      double active, {
+      String source = HealthSampleSource.healthConnect,
+    }) => HealthSample(
       day: day,
       activeCalories: active,
       totalCalories: active,
       steps: 1000,
-      source: 'health_connect',
+      source: source,
       updatedAt: day,
     );
 
@@ -311,6 +350,85 @@ void main() {
       );
       expect(average, closeTo(300, 0.01));
     });
+
+    test('ignores legacy demo samples', () {
+      final average = averageCompletedDayActiveCalories(
+        samples: [
+          sample(yesterday, 300),
+          sample(
+            today.subtract(const Duration(days: 2)),
+            900,
+            source: HealthSampleSource.demo,
+          ),
+        ],
+        today: today,
+      );
+
+      expect(average, 300);
+    });
+  });
+
+  group('HealthService demo and provenance', () {
+    late AppDatabase db;
+
+    setUp(() {
+      db = AppDatabase.forTesting(NativeDatabase.memory());
+    });
+
+    tearDown(() => db.close());
+
+    test('demo summary is never persisted as health history', () async {
+      final now = DateTime(2026, 12, 14, 10, 30);
+      final service = HealthService(db, clock: () => now);
+
+      final summary = await service.fetchToday(demo: true);
+
+      expect(summary.isDemo, isTrue);
+      expect(
+        await db.getHealthSamplesBetween(
+          now.subtract(const Duration(days: 1)),
+          now.add(const Duration(days: 1)),
+        ),
+        isEmpty,
+      );
+    });
+
+    test(
+      'fetchToday combines Health Connect and notification per metric',
+      () async {
+        final now = DateTime(2026, 12, 14, 10, 30);
+        final adapter = _FakeHealthAdapter(
+          sdkStatus: HealthConnectSdkStatus.sdkAvailable,
+          granted: {HealthDataType.STEPS, HealthDataType.ACTIVE_ENERGY_BURNED},
+          points: {
+            HealthDataType.STEPS: [
+              _numericPoint(HealthDataType.STEPS, 5000, now),
+            ],
+            HealthDataType.ACTIVE_ENERGY_BURNED: const [],
+          },
+        );
+        final service = HealthService(
+          db,
+          adapter: adapter,
+          permissionAdapter: _FakeHealthPermissionAdapter(),
+          notificationHealth: _FakeNotificationHealthService(now),
+          clock: () => now,
+        );
+
+        final summary = await service.fetchToday();
+
+        expect(summary.activeCalories, 280);
+        expect(summary.steps, 5000);
+        expect(summary.activeCaloriesFromNotification, isTrue);
+        expect(summary.stepsFromNotification, isFalse);
+
+        final stored = await db.getHealthSample(now);
+        expect(stored, isNotNull);
+        expect(stored!.source, HealthSampleSource.mixed);
+        expect(stored.activeCalories, 280);
+        expect(stored.steps, 5000);
+      },
+    );
   });
 
   group('Health Connect weight', () {
@@ -665,6 +783,28 @@ class _FakeHealthPermissionAdapter implements HealthPermissionAdapter {
     events?.add('activity_recognition_request');
     if (grantOnRequest) granted = true;
     return granted;
+  }
+}
+
+class _FakeNotificationHealthService extends NotificationHealthService {
+  _FakeNotificationHealthService(this.now);
+
+  final DateTime now;
+
+  @override
+  Future<NotificationHealthState> load() async {
+    return NotificationHealthState(
+      supported: true,
+      accessGranted: true,
+      items: const [],
+      today: NotificationHealthSample(
+        activeCalories: 280,
+        steps: 7200,
+        sourceLabel: '华为运动健康',
+        sourcePackage: 'com.huawei.health',
+        updatedAt: now,
+      ),
+    );
   }
 }
 

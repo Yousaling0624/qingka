@@ -27,13 +27,18 @@ part 'app_database.g.dart';
   ],
 )
 class AppDatabase extends _$AppDatabase {
-  AppDatabase() : super(driftDatabase(name: 'qingka'));
+  AppDatabase({DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now,
+      super(driftDatabase(name: 'qingka'));
 
   /// In-memory database for unit and widget tests that exercise writes.
-  AppDatabase.forTesting(super.e);
+  AppDatabase.forTesting(super.e, {DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
+
+  final DateTime Function() _clock;
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   static const _indexStatements = [
     'CREATE INDEX IF NOT EXISTS idx_foods_name ON foods (name)',
@@ -80,7 +85,11 @@ class AppDatabase extends _$AppDatabase {
           await customStatement(statement);
         }
       }
-      if (from > 5) {
+      if (from < 6) {
+        // Nullable so legacy rows stay readable; any update stamps the row.
+        await m.addColumn(appSettings, appSettings.updatedAt);
+      }
+      if (from > 6) {
         // 抛错比静默使用缺少列的旧库更安全。
         throw UnsupportedError('缺少数据库迁移：v$from -> v$to');
       }
@@ -90,7 +99,7 @@ class AppDatabase extends _$AppDatabase {
   /// Version of the bundled food library. Bump this whenever
   /// `assets/seed_foods.json` changes so existing installs merge new rows
   /// once, while still letting users keep deleted foods deleted afterwards.
-  static const currentFoodSeedVersion = 4;
+  static const currentFoodSeedVersion = 5;
 
   /// Version of the bundled whole-meal combos seeded into `foods`. Bump when
   /// `mealCombos` changes so existing installs merge new rows once.
@@ -110,11 +119,21 @@ class AppDatabase extends _$AppDatabase {
           await getSetting(SettingsKeys.foodComboSeedVersion) ?? '',
         ) ??
         0;
+    final hasFoods =
+        await (selectOnly(foods)
+              ..addColumns([foods.id])
+              ..limit(1))
+            .getSingleOrNull() !=
+        null;
     // Steady state: everything bundled has already been merged. Skip reading
     // the whole (now several-thousand-row) foods table on every launch.
-    if (storedVersion >= currentFoodSeedVersion &&
+    if (hasFoods &&
+        storedVersion >= currentFoodSeedVersion &&
         storedComboVersion >= currentComboSeedVersion) {
       return;
+    }
+    if (storedVersion < currentFoodSeedVersion) {
+      await stabilizeBundledFoodIds();
     }
 
     final existing = await select(foods).get();
@@ -125,7 +144,6 @@ class AppDatabase extends _$AppDatabase {
         existing.isEmpty || storedComboVersion < currentComboSeedVersion;
     final rows = <FoodsCompanion>[];
     final updates = <(String, FoodsCompanion)>[];
-    const uuid = Uuid();
 
     if (loadSeed) {
       final raw = await rootBundle.loadString('assets/seed_foods.json');
@@ -133,6 +151,8 @@ class AppDatabase extends _$AppDatabase {
       for (final item in list) {
         final data = item as Map<String, dynamic>;
         final name = data['name'] as String;
+        final pinyin = data['pinyin'] as String? ?? '';
+        final category = data['category'] as String;
         final unitsJson = _encodeSeedUnits(data['units']);
         final calories = (data['calories'] as num).toDouble();
         final protein = (data['protein'] as num).toDouble();
@@ -148,10 +168,10 @@ class AppDatabase extends _$AppDatabase {
           if (!existingNames.add(name)) continue;
           rows.add(
             FoodsCompanion.insert(
-              id: uuid.v4(),
+              id: seededFoodId(name),
               name: name,
-              pinyin: Value(data['pinyin'] as String? ?? ''),
-              category: data['category'] as String,
+              pinyin: Value(pinyin),
+              category: category,
               caloriesPer100g: calories,
               proteinPer100g: protein,
               fatPer100g: fat,
@@ -165,11 +185,24 @@ class AppDatabase extends _$AppDatabase {
           );
         } else if (_isBundledSource(current.source) &&
             _isBundledSource(source)) {
+          final nextPinyin = data['pinyin'] as String? ?? current.pinyin;
+          final changed =
+              current.pinyin != nextPinyin ||
+              current.category != category ||
+              current.caloriesPer100g != calories ||
+              current.proteinPer100g != protein ||
+              current.fatPer100g != fat ||
+              current.carbsPer100g != carbs ||
+              current.sodiumPer100g != sodium ||
+              current.defaultPortionGrams != portionGrams ||
+              current.portionLabel != portionLabel ||
+              current.unitsJson != unitsJson;
+          if (!changed) continue;
           updates.add((
             current.id,
             FoodsCompanion(
-              pinyin: Value(data['pinyin'] as String? ?? current.pinyin),
-              category: Value(data['category'] as String),
+              pinyin: Value(nextPinyin),
+              category: Value(category),
               caloriesPer100g: Value(calories),
               proteinPer100g: Value(protein),
               fatPer100g: Value(fat),
@@ -178,7 +211,7 @@ class AppDatabase extends _$AppDatabase {
               defaultPortionGrams: Value(portionGrams),
               portionLabel: Value(portionLabel),
               unitsJson: Value(unitsJson),
-              updatedAt: Value(DateTime.now()),
+              updatedAt: Value(_clock()),
             ),
           ));
         }
@@ -190,7 +223,7 @@ class AppDatabase extends _$AppDatabase {
         if (!existingNames.add(combo.name)) continue;
         rows.add(
           FoodsCompanion.insert(
-            id: uuid.v4(),
+            id: seededFoodId(combo.name),
             name: combo.name,
             pinyin: Value(combo.pinyin),
             category: combo.category,
@@ -240,6 +273,107 @@ class AppDatabase extends _$AppDatabase {
       source == 'cnf' ||
       source == 'chain' ||
       source == 'estimate';
+
+  static String seededFoodId(String name) =>
+      const Uuid().v5(Namespace.url.value, 'qingka:food:$name');
+
+  static bool isBundledFood(Food food) =>
+      !food.isCustom && _isBundledSource(food.source);
+
+  /// Stable merge identity for bundled foods, and their own id for user data.
+  static String foodIdentity(Food food) =>
+      isBundledFood(food) ? seededFoodId(food.name) : food.id;
+
+  static String stableFoodId(Food food) =>
+      isBundledFood(food) ? seededFoodId(food.name) : food.id;
+
+  static bool needsBundledIdNormalization(Food food) =>
+      isBundledFood(food) && food.id != seededFoodId(food.name);
+
+  /// Rewrites legacy random ids of bundled foods to deterministic ids and
+  /// carries meal-history references along. Duplicate seed rows collapse into
+  /// the newest row while user-owned foods are left untouched.
+  Future<void> stabilizeBundledFoodIds() async {
+    await transaction(() async {
+      final rows = await select(foods).get();
+      final byId = {for (final row in rows) row.id: row};
+      final migrations = <Food>[];
+      for (final row in rows) {
+        if (!needsBundledIdNormalization(row)) continue;
+        final target = byId[seededFoodId(row.name)];
+        if (target != null &&
+            (!isBundledFood(target) || target.name != row.name)) {
+          continue;
+        }
+        migrations.add(row);
+      }
+      if (migrations.isEmpty) return;
+
+      final byTarget = <String, List<Food>>{};
+      for (final row in migrations) {
+        byTarget.putIfAbsent(seededFoodId(row.name), () => []).add(row);
+      }
+      final idUpdates = <(String, String)>[];
+      final upserts = <FoodsCompanion>[];
+      final deleteIds = <String>[];
+      final foodRemap = <String, String>{};
+      for (final entry in byTarget.entries) {
+        final targetId = entry.key;
+        final oldRows = entry.value;
+        final existingTarget = byId[targetId];
+        for (final row in oldRows) {
+          foodRemap[row.id] = targetId;
+        }
+        if (existingTarget == null && oldRows.length == 1) {
+          idUpdates.add((oldRows.single.id, targetId));
+          continue;
+        }
+        final winner = <Food>[?existingTarget, ...oldRows]
+          ..sort((a, b) {
+            final byTime = b.updatedAt.compareTo(a.updatedAt);
+            if (byTime != 0) return byTime;
+            return a.id.compareTo(b.id);
+          });
+        final oldIds = oldRows.map((row) => row.id).toList();
+        if (existingTarget == null || winner.first.id != targetId) {
+          upserts.add(winner.first.copyWith(id: targetId).toCompanion(true));
+        }
+        deleteIds.addAll(oldIds);
+      }
+
+      final entryRemaps = <(String, String)>[];
+      for (final entry in await select(mealEntries).get()) {
+        final foodId = entry.foodId;
+        final targetId = foodId == null ? null : foodRemap[foodId];
+        if (targetId != null) entryRemaps.add((entry.id, targetId));
+      }
+
+      await batch((batch) {
+        for (final (oldId, targetId) in idUpdates) {
+          batch.update(
+            foods,
+            FoodsCompanion(id: Value(targetId)),
+            where: (row) => row.id.equals(oldId),
+          );
+        }
+        if (upserts.isNotEmpty) {
+          batch.insertAllOnConflictUpdate(foods, upserts);
+        }
+        for (var i = 0; i < deleteIds.length; i += 500) {
+          final end = i + 500 < deleteIds.length ? i + 500 : deleteIds.length;
+          final chunk = deleteIds.sublist(i, end);
+          batch.deleteWhere(foods, (row) => row.id.isIn(chunk));
+        }
+        for (final (entryId, targetId) in entryRemaps) {
+          batch.update(
+            mealEntries,
+            MealEntriesCompanion(foodId: Value(targetId)),
+            where: (row) => row.id.equals(entryId),
+          );
+        }
+      });
+    });
+  }
 
   static String _encodeSeedUnits(Object? raw) {
     if (raw is! List) return '[]';
@@ -701,18 +835,28 @@ class AppDatabase extends _$AppDatabase {
     return row?.value;
   }
 
-  Future<void> setSetting(String key, String value) => into(
-    appSettings,
-  ).insertOnConflictUpdate(AppSettingsCompanion.insert(key: key, value: value));
+  Future<void> setSetting(String key, String value) => into(appSettings)
+      .insertOnConflictUpdate(
+        AppSettingsCompanion.insert(
+          key: key,
+          value: value,
+          updatedAt: Value(_clock()),
+        ),
+      );
 
   /// Writes several settings atomically so stream listeners only see one new
   /// snapshot (used by reminder toggles and time pickers).
   Future<void> setSettings(Map<String, String> values) async {
     if (values.isEmpty) return;
+    final updatedAt = _clock();
     await batch((batch) {
       batch.insertAllOnConflictUpdate(appSettings, [
         for (final entry in values.entries)
-          AppSettingsCompanion.insert(key: entry.key, value: entry.value),
+          AppSettingsCompanion.insert(
+            key: entry.key,
+            value: entry.value,
+            updatedAt: Value(updatedAt),
+          ),
       ]);
     });
   }

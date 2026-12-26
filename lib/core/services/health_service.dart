@@ -145,18 +145,69 @@ HealthAccessState resolveHealthAccess({
   }
 }
 
+DateTime? _latestTimestamp(DateTime? first, DateTime? second) {
+  if (first == null) return second;
+  if (second == null) return first;
+  return second.isAfter(first) ? second : first;
+}
+
 /// Picks the summary the home page should show.
 ///
-/// Health Connect stays authoritative whenever it is authorized and has data;
-/// notifications only fill the gap when Health Connect is unavailable,
-/// unauthorized, failed, or has no samples for today. Kept pure for tests.
+/// Health Connect stays authoritative for every metric it can provide.
+/// Notifications fill only the missing metric, so partial Health Connect data
+/// and notification data can coexist without masking each other.
 HealthSummary selectHealthSummary({
   required HealthSummary healthConnect,
   HealthSummary? notification,
 }) {
   if (notification == null) return healthConnect;
-  if (healthConnect.authorized && healthConnect.hasData) return healthConnect;
-  return notification;
+
+  final fillActiveCalories =
+      healthConnect.activeCalories <= 0 && notification.activeCalories > 0;
+  final fillSteps = healthConnect.steps <= 0 && notification.steps > 0;
+  if (!fillActiveCalories && !fillSteps) return healthConnect;
+
+  final keepsHealthConnectActive =
+      !fillActiveCalories && healthConnect.activeCalories > 0;
+  final keepsHealthConnectSteps = !fillSteps && healthConnect.steps > 0;
+  final mixedSources =
+      (fillActiveCalories || fillSteps) &&
+      (keepsHealthConnectActive || keepsHealthConnectSteps);
+
+  return HealthSummary(
+    activeCalories: fillActiveCalories
+        ? notification.activeCalories
+        : healthConnect.activeCalories,
+    steps: fillSteps ? notification.steps : healthConnect.steps,
+    source: mixedSources
+        ? '${healthConnect.source} + ${notification.source}'
+        : notification.source,
+    updatedAt: _latestTimestamp(
+      healthConnect.updatedAt,
+      notification.updatedAt,
+    ),
+    stale: mixedSources
+        ? healthConnect.stale && notification.stale
+        : notification.stale,
+    access: notification.authorized
+        ? HealthAccessState.authorized
+        : healthConnect.access,
+    message: healthConnect.hasData
+        ? healthConnect.message
+        : notification.message,
+    stepsGranted: healthConnect.stepsGranted,
+    activeCaloriesGranted: healthConnect.activeCaloriesGranted,
+    basalGranted: healthConnect.basalGranted,
+    basalCalories: healthConnect.basalCalories,
+    weightGranted: healthConnect.weightGranted,
+    latestWeightKg: healthConnect.latestWeightKg,
+    weightAt: healthConnect.weightAt,
+    canInstall: healthConnect.canInstall,
+    fromNotification: true,
+    stepsFromNotification: fillSteps,
+    activeCaloriesFromNotification: fillActiveCalories,
+    notificationSourceLabel: notification.source,
+  );
 }
 
 /// Average active calories over the complete days before [today], up to seven
@@ -179,6 +230,7 @@ double averageCompletedDayActiveCalories({
         (sample) =>
             !sample.day.isBefore(windowStart) &&
             sample.day.isBefore(todayStart) &&
+            sample.source != HealthSampleSource.demo &&
             sample.activeCalories > 0,
       )
       .map((sample) => sample.activeCalories)
@@ -193,15 +245,18 @@ class HealthService {
     HealthAdapter? adapter,
     HealthPermissionAdapter? permissionAdapter,
     NotificationHealthService? notificationHealth,
+    DateTime Function()? clock,
   }) : _adapter = adapter ?? PluginHealthAdapter(),
        _permissionAdapter =
            permissionAdapter ?? MethodChannelHealthPermissionAdapter(),
-       _notificationHealth = notificationHealth ?? NotificationHealthService();
+       _notificationHealth = notificationHealth ?? NotificationHealthService(),
+       _clock = clock ?? DateTime.now;
 
   final AppDatabase db;
   final HealthAdapter _adapter;
   final HealthPermissionAdapter _permissionAdapter;
   final NotificationHealthService _notificationHealth;
+  final DateTime Function() _clock;
 
   static const _stepsType = HealthDataType.STEPS;
   static const _activeCaloriesType = HealthDataType.ACTIVE_ENERGY_BURNED;
@@ -209,37 +264,24 @@ class HealthService {
   static const _weightType = HealthDataType.WEIGHT;
 
   Future<HealthSummary> fetchToday({bool demo = false}) async {
-    final today = startOfDay(DateTime.now());
+    final now = _clock();
+    final today = startOfDay(now);
     if (demo) {
-      final summary = _demoSummary();
-      // 演示数据也落库，趋势页与首页用同一份数字。
-      await db.upsertHealthSample(
-        HealthSamplesCompanion.insert(
-          day: today,
-          source: 'demo',
-          activeCalories: Value(summary.activeCalories),
-          totalCalories: Value(summary.activeCalories),
-          steps: Value(summary.steps),
-        ),
-      );
-      return summary;
+      return _demoSummary(now);
     }
 
     final healthConnect = await fetchHealthConnectStatus();
-    if (healthConnect.authorized && healthConnect.hasData) {
+    if (healthConnect.authorized &&
+        healthConnect.activeCalories > 0 &&
+        healthConnect.steps > 0) {
       return healthConnect;
     }
     final notification = await _notificationFallback();
-    var selected = selectHealthSummary(
+    final selected = selectHealthSummary(
       healthConnect: healthConnect,
       notification: notification,
     );
-    // Health Connect can provide a measured BMR even when today's steps and
-    // active calories come from a notification.
-    if (selected.fromNotification) {
-      selected = selected.withBasalFrom(healthConnect);
-    }
-    if (selected.fromNotification) {
+    if (selected.usesNotification) {
       await _storeNotificationSample(today, selected);
     }
     return selected;
@@ -248,7 +290,7 @@ class HealthService {
   /// Health Connect only, without the notification fallback. The settings page
   /// shows this under the Health Connect card so the two sources stay legible.
   Future<HealthSummary> fetchHealthConnectStatus() async {
-    final today = startOfDay(DateTime.now());
+    final today = startOfDay(_clock());
     try {
       await _adapter.configure();
       final sdkStatus =
@@ -308,6 +350,9 @@ class HealthService {
         updatedAt: sample.updatedAt,
         access: HealthAccessState.authorized,
         fromNotification: true,
+        stepsFromNotification: sample.steps > 0,
+        activeCaloriesFromNotification: sample.activeCalories > 0,
+        notificationSourceLabel: sample.sourceLabel,
       );
     } catch (e) {
       debugPrint('Notification health fallback failed: $e');
@@ -323,21 +368,36 @@ class HealthService {
   ) async {
     try {
       final existing = await db.getHealthSample(today);
-      if (existing != null &&
-          existing.source == 'health_connect' &&
-          (existing.activeCalories > 0 || existing.steps > 0)) {
-        return;
-      }
-      var active = summary.activeCalories;
-      var steps = summary.steps;
-      if (existing != null && existing.source == 'notification') {
-        active = math.max(active, existing.activeCalories);
-        steps = math.max(steps, existing.steps);
-      }
+      final cached = existing?.source == HealthSampleSource.demo
+          ? null
+          : existing;
+      final activeFromHealthConnect =
+          summary.activeCalories > 0 && !summary.activeCaloriesFromNotification;
+      final stepsFromHealthConnect =
+          summary.steps > 0 && !summary.stepsFromNotification;
+      // Health Connect is authoritative for a metric it provided. For a
+      // notification-filled metric, keep the largest cumulative value observed
+      // today so older notifications cannot move the stored day backwards.
+      final active = activeFromHealthConnect
+          ? summary.activeCalories
+          : math.max(summary.activeCalories, cached?.activeCalories ?? 0);
+      final steps = stepsFromHealthConnect
+          ? summary.steps
+          : math.max(summary.steps, cached?.steps ?? 0);
+      final cachedCarriedData =
+          cached != null &&
+          (active > summary.activeCalories || steps > summary.steps);
+      final hasHealthConnectActivity =
+          summary.hasHealthConnectActivity ||
+          (cachedCarriedData &&
+              cached.source != HealthSampleSource.notification);
+      final source = hasHealthConnectActivity
+          ? HealthSampleSource.mixed
+          : HealthSampleSource.notification;
       await db.upsertHealthSample(
         HealthSamplesCompanion.insert(
           day: today,
-          source: 'notification',
+          source: source,
           activeCalories: Value(active),
           totalCalories: Value(active),
           steps: Value(steps),
@@ -445,8 +505,8 @@ class HealthService {
     bool weightGranted = false,
     bool activityRecognitionGranted = true,
   }) async {
-    final today = startOfDay(DateTime.now());
-    final now = DateTime.now();
+    final now = _clock();
+    final today = startOfDay(now);
     // Read each metric separately so a failure for one type (for example a
     // revoked system permission for steps) cannot discard the other metric.
     final stepsPoints = stepsGranted
@@ -486,9 +546,8 @@ class HealthService {
     // Keep the last Health Connect value for the failed metric instead of
     // flashing zero or wiping it from today's cache.
     final existing = await db.getHealthSample(today);
-    final cachedHealthConnect = existing?.source == 'health_connect'
-        ? existing
-        : null;
+    final cachedHealthConnect =
+        existing?.source == HealthSampleSource.healthConnect ? existing : null;
     if (activeReadFailed && cachedHealthConnect != null) {
       active = math.max(active, cachedHealthConnect.activeCalories);
     }
@@ -538,14 +597,35 @@ class HealthService {
     );
     // An authorized Health Connect read with no samples must not erase values
     // that were already read from a health notification earlier today.
-    if (hasData || failed.isNotEmpty || existing?.source != 'notification') {
+    if (hasData ||
+        failed.isNotEmpty ||
+        existing?.source != HealthSampleSource.notification) {
+      final cachedNotification =
+          existing != null &&
+              existing.source != HealthSampleSource.demo &&
+              existing.source != HealthSampleSource.healthConnect
+          ? existing
+          : null;
+      final storedActive = math.max(
+        active,
+        cachedNotification?.activeCalories ?? 0,
+      );
+      final storedSteps = math.max(steps, cachedNotification?.steps ?? 0);
+      final carriedNotification =
+          cachedNotification != null &&
+          (storedActive > active || storedSteps > steps);
+      final storedSource = !carriedNotification
+          ? HealthSampleSource.healthConnect
+          : hasData
+          ? HealthSampleSource.mixed
+          : cachedNotification.source;
       await db.upsertHealthSample(
         HealthSamplesCompanion.insert(
           day: today,
-          source: 'health_connect',
-          activeCalories: Value(active),
-          totalCalories: Value(active),
-          steps: Value(steps),
+          source: storedSource,
+          activeCalories: Value(storedActive),
+          totalCalories: Value(storedActive),
+          steps: Value(storedSteps),
         ),
       );
     }
@@ -570,7 +650,7 @@ class HealthService {
   /// back a week and use the latest valid value.
   Future<double?> _readLatestBasalCalories() async {
     try {
-      final now = DateTime.now();
+      final now = _clock();
       final points = await _adapter.readPoints(
         start: now.subtract(const Duration(days: 7)),
         end: now,
@@ -602,7 +682,7 @@ class HealthService {
   /// days and use the newest plausible value (20–300 kg).
   Future<({double kg, DateTime at})?> _readLatestWeight() async {
     try {
-      final now = DateTime.now();
+      final now = _clock();
       final points = await _adapter.readPoints(
         start: now.subtract(const Duration(days: 30)),
         end: now,
@@ -653,7 +733,7 @@ class HealthService {
       if (changed) {
         await db.setSetting(
           SettingsKeys.healthWeightSyncedAt,
-          DateTime.now().millisecondsSinceEpoch.toString(),
+          _clock().millisecondsSinceEpoch.toString(),
         );
       }
     } catch (e) {
@@ -689,7 +769,10 @@ class HealthService {
   Future<HealthSummary> _failureSummary(DateTime today) async {
     try {
       final cached = await db.getHealthSample(today);
-      if (cached != null) {
+      if (cached != null && cached.source != HealthSampleSource.demo) {
+        final fromNotification =
+            cached.source == HealthSampleSource.notification ||
+            cached.source == HealthSampleSource.mixed;
         return HealthSummary(
           activeCalories: cached.activeCalories,
           steps: cached.steps,
@@ -697,7 +780,11 @@ class HealthService {
           updatedAt: cached.updatedAt,
           stale: true,
           access: HealthAccessState.failed,
-          fromNotification: cached.source == 'notification',
+          fromNotification: fromNotification,
+          stepsFromNotification:
+              cached.source == HealthSampleSource.notification,
+          activeCaloriesFromNotification:
+              cached.source == HealthSampleSource.notification,
           message: '读取 Health Connect 失败，当前显示上次同步的数据，请稍后重试。',
         );
       }
@@ -711,14 +798,13 @@ class HealthService {
   }
 
   Future<double> sevenDayAverageActiveCalories() async {
-    final today = startOfDay(DateTime.now());
+    final today = startOfDay(_clock());
     final start = today.subtract(const Duration(days: 7));
     final samples = await db.getHealthSamplesBetween(start, today);
     return averageCompletedDayActiveCalories(samples: samples, today: today);
   }
 
-  HealthSummary _demoSummary() {
-    final now = DateTime.now();
+  HealthSummary _demoSummary(DateTime now) {
     final dayFraction = ((now.hour * 60 + now.minute) / (24 * 60)).clamp(
       0.15,
       1.0,

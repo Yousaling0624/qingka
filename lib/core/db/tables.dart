@@ -112,6 +112,7 @@ class HealthSamples extends Table {
 class AppSettings extends Table {
   TextColumn get key => text()();
   TextColumn get value => text()();
+  DateTimeColumn get updatedAt => dateTime().nullable()();
 
   @override
   Set<Column> get primaryKey => {key};

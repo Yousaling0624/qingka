@@ -96,7 +96,7 @@ class BackupCodec {
       'profile': profiles.map((row) => row.toJson()).toList(),
       'targets': targets.map((row) => row.toJson()).toList(),
       'foods': foods.map((row) => row.toJson()).toList(),
-      'mealEntries': entries.map((row) => row.toJson()).toList(),
+      'mealEntries': entries.map(_entryJson).toList(),
       'weightLogs': weights.map((row) => row.toJson()).toList(),
       'healthSamples': health.map((row) => row.toJson()).toList(),
       'settings': settings.map((row) => row.toJson()).toList(),
@@ -217,6 +217,14 @@ class BackupCodec {
       'unitLabel': json['unitLabel'] as String? ?? '',
       'unitGrams': json['unitGrams'],
       'unitAmount': json['unitAmount'],
+      // Dish crops live in device-private storage and are never transferred.
+      'photoPath': null,
     };
+  }
+
+  static Map<String, dynamic> _entryJson(MealEntry row) {
+    final json = row.toJson();
+    json['photoPath'] = null;
+    return json;
   }
 }

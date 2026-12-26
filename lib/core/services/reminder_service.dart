@@ -45,6 +45,15 @@ abstract class ReminderBackend {
   Future<void> showNow(ScheduledReminder reminder);
 }
 
+class ReminderSyncResult {
+  const ReminderSyncResult.success() : ok = true, message = null;
+
+  const ReminderSyncResult.failure(this.message) : ok = false;
+
+  final bool ok;
+  final String? message;
+}
+
 /// Reads the device's IANA time zone name from Android so scheduled reminders
 /// line up with the system clock (including DST) without another plugin.
 class PlatformTimezoneChannel {
@@ -248,9 +257,9 @@ class ReminderService {
   }
 
   /// Cancels every reminder this app owns and reschedules the ones that are
-  /// currently enabled. Failures are logged, never thrown, so a missing
-  /// platform plugin cannot break the rest of the app.
-  Future<void> sync({
+  /// currently enabled. Failures are logged and returned rather than thrown,
+  /// so a missing platform plugin cannot break the rest of the app.
+  Future<ReminderSyncResult> sync({
     required ReminderSettings settings,
     required FastingPlan fastingPlan,
   }) async {
@@ -270,8 +279,12 @@ class ReminderService {
           await _backend.scheduleWeekly(reminder);
         }
       }
+      return const ReminderSyncResult.success();
     } catch (e) {
       debugPrint('ReminderService.sync failed: $e');
+      return const ReminderSyncResult.failure(
+        '提醒设置已保存，但系统提醒调度失败，请检查通知权限或稍后重试。',
+      );
     }
   }
 

@@ -143,8 +143,9 @@ class BarcodeLookupResult {
 /// catalogs: Open Food Facts, the China CDC prepackaged food nutrition label
 /// database, and the China traceability platform.
 ///
-/// Scanned products use deterministic ids (`barcode-<code>`) so repeat scans
-/// work offline without adding a separate table or schema migration.
+/// Scanned products use deterministic ids (`barcode-<code>`), or a settings
+/// alias when an existing same-name food is reused, so repeat scans work
+/// offline without adding a separate table or schema migration.
 class BarcodeFoodService {
   BarcodeFoodService(this.db, {Dio? dio, this.foodLibrary, this.aiConfigLoader})
     : _dio = dio ?? _defaultDio();
@@ -231,9 +232,12 @@ class BarcodeFoodService {
 
   /// Prefix of deterministic `Foods.id` values bound to a scanned barcode.
   static const foodIdPrefix = 'barcode-';
+  static const _aliasKeyPrefix = 'barcode.alias.';
 
   /// Deterministic `Foods.id` for a normalized barcode.
   static String foodIdFor(String barcode) => '$foodIdPrefix$barcode';
+
+  static String _aliasKeyFor(String barcode) => '$_aliasKeyPrefix$barcode';
 
   Future<BarcodeLookupResult> lookup(String rawCode) async {
     final code = normalizeBarcode(rawCode);
@@ -250,6 +254,15 @@ class BarcodeFoodService {
         return BarcodeLookupResult.foundLocal(
           _productFromFood(local.id.replaceFirst(foodIdPrefix, ''), local),
         );
+      }
+      final aliasId = (await db.getSetting(_aliasKeyFor(candidate)))?.trim();
+      if (aliasId != null && aliasId.isNotEmpty) {
+        final aliased = await db.getFoodById(aliasId);
+        if (aliased != null) {
+          return BarcodeLookupResult.foundLocal(
+            _productFromFood(candidate, aliased),
+          );
+        }
       }
     }
 
@@ -935,14 +948,25 @@ class BarcodeFoodService {
 
   /// Persists a scanned product into `Foods` so future scans resolve offline
   /// and meal entries carry a valid `foodId`. When a food with the same name
-  /// already exists, reuses that entry's nutrition/units under the barcode id
-  /// instead of failing on duplicates.
+  /// already exists, keeps that row and stores a barcode-to-food alias instead
+  /// of creating a duplicate id for the same product.
   Future<Food> saveToLibrary(BarcodeProduct product) async {
-    final barcodeId = foodIdFor(product.barcode);
+    final barcode = normalizeBarcode(product.barcode);
+    final barcodeId = foodIdFor(barcode);
     final byBarcode = await db.getFoodById(barcodeId);
     if (byBarcode != null) return byBarcode;
-    if (product.existingFood != null) return product.existingFood!;
+    final existing = product.existingFood;
+    if (existing != null) {
+      await db.setSetting(_aliasKeyFor(barcode), existing.id);
+      return existing;
+    }
+    final sameName = await db.findFoodByName(product.name);
+    if (sameName != null) {
+      await db.setSetting(_aliasKeyFor(barcode), sameName.id);
+      return sameName;
+    }
     await db.updateFood(product.toCompanion().copyWith(id: Value(barcodeId)));
+    await db.setSetting(_aliasKeyFor(barcode), barcodeId);
     return (await db.getFoodById(barcodeId)) ?? product.toFood();
   }
 

@@ -100,17 +100,16 @@ void main() {
     expect(backend.weekly, isEmpty);
   });
 
-  test('sync swallows backend errors instead of throwing', () async {
+  test('sync reports backend errors instead of throwing', () async {
     final backend = _FakeReminderBackend()..failSync = true;
     final service = ReminderService(backend);
 
-    await expectLater(
-      service.sync(
-        settings: const ReminderSettings(enabled: true, lunchEnabled: true),
-        fastingPlan: _plan,
-      ),
-      completes,
+    final result = await service.sync(
+      settings: const ReminderSettings(enabled: true, lunchEnabled: true),
+      fastingPlan: _plan,
     );
+    expect(result.ok, isFalse);
+    expect(result.message, contains('系统提醒调度失败'));
     expect(backend.daily, isEmpty);
   });
 

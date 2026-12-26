@@ -116,6 +116,11 @@ Future<AppDatabase> _newDb() async {
       sodiumPer100g: 2,
     ),
   );
+  await db.setSettings({
+    SettingsKeys.foodSeedVersion: AppDatabase.currentFoodSeedVersion.toString(),
+    SettingsKeys.foodComboSeedVersion: AppDatabase.currentComboSeedVersion
+        .toString(),
+  });
   return db;
 }
 

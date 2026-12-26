@@ -154,8 +154,9 @@ HealthSample makeHealthSample() {
 AppSetting makeSetting({
   String key = 'ui.reduceGlass',
   String value = 'false',
+  DateTime? updatedAt,
 }) {
-  return AppSetting(key: key, value: value);
+  return AppSetting(key: key, value: value, updatedAt: updatedAt);
 }
 
 FastingSession makeFastingSession({String id = 'fasting-1'}) {

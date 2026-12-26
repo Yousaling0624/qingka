@@ -7,6 +7,28 @@ import 'package:qingka/core/services/local_model_store.dart';
 
 const _ggufMagic = [0x47, 0x55, 0x47, 0x46];
 const _elfMagic = [0x7f, 0x45, 0x4c, 0x46];
+const _elfAarch64 = [
+  0x7f,
+  0x45,
+  0x4c,
+  0x46,
+  2,
+  1,
+  1,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  3,
+  0,
+  0xb7,
+  0,
+];
 
 void main() {
   late Directory root;
@@ -178,7 +200,7 @@ void main() {
 
   test('saves, locates and removes NPU runtime libraries', () async {
     final store = makeStore();
-    final bytes = <int>[..._elfMagic, 1, 2, 3];
+    final bytes = <int>[..._elfAarch64, 1, 2, 3];
 
     final dispatch = await store.saveNpuLibrary(
       fileName: 'libLiteRtDispatch_Qualcomm.so',
@@ -212,11 +234,11 @@ void main() {
       final store = makeStore();
       await store.saveNpuLibrary(
         fileName: 'libLiteRtDispatch_Qualcomm.so',
-        openRead: () => Stream<List<int>>.value(const [..._elfMagic, 1]),
+        openRead: () => Stream<List<int>>.value(const [..._elfAarch64, 1]),
       );
       await store.saveNpuLibrary(
         fileName: 'libLiteRtCompilerPlugin_Qualcomm.so',
-        openRead: () => Stream<List<int>>.value(const [..._elfMagic, 2]),
+        openRead: () => Stream<List<int>>.value(const [..._elfAarch64, 2]),
       );
       var located = await store.locateNpuDispatch();
       expect(located?.fileNames, [
@@ -227,7 +249,7 @@ void main() {
 
       await store.saveNpuLibrary(
         fileName: 'libLiteRtDispatch_MediaTek.so',
-        openRead: () => Stream<List<int>>.value(const [..._elfMagic, 3, 4]),
+        openRead: () => Stream<List<int>>.value(const [..._elfAarch64, 3, 4]),
       );
       located = await store.locateNpuDispatch();
       expect(located?.fileNames, [
@@ -251,7 +273,7 @@ void main() {
       final store = makeStore();
       await store.saveNpuLibrary(
         fileName: 'libLiteRtDispatch_Qualcomm.so',
-        openRead: () => Stream<List<int>>.value(const [..._elfMagic, 9]),
+        openRead: () => Stream<List<int>>.value(const [..._elfAarch64, 9]),
       );
 
       await expectLater(
@@ -284,7 +306,7 @@ void main() {
         store.saveNpuLibrary(
           fileName: 'libLiteRtDispatch_Huge.so',
           expectedBytes: LocalModelCatalog.npuLibraryMaxBytes + 1,
-          openRead: () => Stream<List<int>>.value(_elfMagic),
+          openRead: () => Stream<List<int>>.value(_elfAarch64),
         ),
         throwsA(
           isA<LocalModelException>().having(
@@ -297,7 +319,7 @@ void main() {
       await expectLater(
         store.saveNpuLibrary(
           fileName: 'not-a-library.txt',
-          openRead: () => Stream<List<int>>.value(_elfMagic),
+          openRead: () => Stream<List<int>>.value(_elfAarch64),
         ),
         throwsA(
           isA<LocalModelException>().having(
@@ -309,7 +331,7 @@ void main() {
       );
 
       Stream<List<int>> failingStream() async* {
-        yield _elfMagic;
+        yield _elfAarch64;
         throw Exception('read failed');
       }
 
@@ -334,7 +356,7 @@ void main() {
           '${located!.directoryPath}${Platform.pathSeparator}'
           'libLiteRtDispatch_Qualcomm.so',
         ).readAsBytes(),
-        [..._elfMagic, 9],
+        [..._elfAarch64, 9],
       );
       final names = Directory(located.directoryPath)
           .listSync()
@@ -343,4 +365,28 @@ void main() {
       expect(names, ['libLiteRtDispatch_Qualcomm.so']);
     },
   );
+
+  test('rejects non-AArch64, 32-bit and big-endian NPU libraries', () async {
+    final store = makeStore();
+    final x86Header = [..._elfAarch64]..[18] = 62;
+    final elf32Header = [..._elfAarch64]..[4] = 1;
+    final bigEndianHeader = [..._elfAarch64]..[5] = 2;
+
+    for (final header in [x86Header, elf32Header, bigEndianHeader, _elfMagic]) {
+      await expectLater(
+        store.saveNpuLibrary(
+          fileName: 'libLiteRtDispatch_Wrong.so',
+          openRead: () => Stream<List<int>>.value(header),
+        ),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            anyOf(contains('AArch64'), contains('ELF')),
+          ),
+        ),
+      );
+    }
+    expect(await store.locateNpuDispatch(), isNull);
+  });
 }

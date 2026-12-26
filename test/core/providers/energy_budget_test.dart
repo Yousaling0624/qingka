@@ -19,6 +19,19 @@ class _FixedSelectedDayNotifier extends SelectedDayNotifier {
   DateTime build() => day;
 }
 
+Future<void> _seedProfile(AppDatabase db) => db.saveProfile(
+  ProfilesCompanion.insert(
+    sex: 'male',
+    birthYear: 1996,
+    heightCm: 175,
+    weightKg: 75,
+    goalWeightKg: 65,
+    activityLevel: 'moderate',
+    weeklyRateKg: -0.5,
+    onboardingDone: const Value(true),
+  ),
+);
+
 void main() {
   late DateTime today;
   late DateTime yesterday;
@@ -39,10 +52,12 @@ void main() {
     double sevenDayAverage = 300,
     double plannedDeficit = 550,
     List<MealEntry> entries = const <MealEntry>[],
+    DateTime? now,
   }) async {
     final container = ProviderContainer(
       overrides: [
         databaseProvider.overrideWithValue(db),
+        if (now != null) clockProvider.overrideWithValue(() => now),
         profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
         selectedDayProvider.overrideWith(
           () => _FixedSelectedDayNotifier(selectedDay),
@@ -183,4 +198,68 @@ void main() {
       expect(budget.activeCalories, 450);
     },
   );
+
+  test(
+    'today trend uses the same planned activity as the home budget',
+    () async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      await _seedProfile(db);
+      final fixedNow = DateTime(today.year, today.month, today.day, 12);
+
+      final container = await containerWith(
+        db: db,
+        selectedDay: today,
+        now: fixedNow,
+        sevenDayAverage: 320,
+        todayHealth: const HealthSummary(
+          activeCalories: 1,
+          steps: 20,
+          source: 'Health Connect',
+          basalGranted: true,
+          basalCalories: 2365,
+        ),
+      );
+      addTearDown(container.dispose);
+
+      final summaries = await container.read(daySummariesProvider.future);
+      final todaySummary = summaries.firstWhere(
+        (summary) => isSameDay(summary.day, today),
+      );
+
+      expect(todaySummary.activeCalories, 320);
+      expect(todaySummary.burn, closeTo(2365 + 320, 0.01));
+    },
+  );
+
+  test('legacy demo health samples do not enter trend history', () async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    await _seedProfile(db);
+    await db.upsertHealthSample(
+      HealthSamplesCompanion.insert(
+        day: yesterday,
+        source: HealthSampleSource.demo,
+        activeCalories: const Value(999),
+        totalCalories: const Value(999),
+        steps: const Value(15000),
+      ),
+    );
+    final fixedNow = DateTime(today.year, today.month, today.day, 12);
+
+    final container = await containerWith(
+      db: db,
+      selectedDay: today,
+      now: fixedNow,
+      sevenDayAverage: 320,
+    );
+    addTearDown(container.dispose);
+
+    final summaries = await container.read(daySummariesProvider.future);
+    final yesterdaySummary = summaries.firstWhere(
+      (summary) => isSameDay(summary.day, yesterday),
+    );
+
+    expect(yesterdaySummary.activeCalories, 320);
+  });
 }

@@ -121,6 +121,13 @@ enum HealthAccessState {
   demo,
 }
 
+abstract final class HealthSampleSource {
+  static const demo = 'demo';
+  static const healthConnect = 'health_connect';
+  static const notification = 'notification';
+  static const mixed = 'mixed';
+}
+
 class HealthSummary {
   const HealthSummary({
     required this.activeCalories,
@@ -139,6 +146,9 @@ class HealthSummary {
     this.weightAt,
     this.canInstall = false,
     this.fromNotification = false,
+    this.stepsFromNotification = false,
+    this.activeCaloriesFromNotification = false,
+    this.notificationSourceLabel,
   });
 
   final double activeCalories;
@@ -168,7 +178,24 @@ class HealthSummary {
   /// notification instead of Health Connect.
   final bool fromNotification;
 
+  /// Per-metric provenance for summaries that combine Health Connect with a
+  /// health notification. Health Connect remains authoritative for each metric
+  /// it can provide, while notifications fill only missing metrics.
+  final bool stepsFromNotification;
+  final bool activeCaloriesFromNotification;
+  final String? notificationSourceLabel;
+
   bool get hasData => activeCalories > 0 || steps > 0;
+
+  bool get usesNotification =>
+      fromNotification ||
+      stepsFromNotification ||
+      activeCaloriesFromNotification;
+
+  bool get hasHealthConnectActivity =>
+      (!fromNotification && (activeCalories > 0 || steps > 0)) ||
+      (activeCalories > 0 && !activeCaloriesFromNotification) ||
+      (steps > 0 && !stepsFromNotification);
 
   bool get hasBasalCalories => (basalCalories ?? 0) > 0;
 
@@ -195,6 +222,9 @@ class HealthSummary {
     weightAt: other.weightAt,
     canInstall: canInstall,
     fromNotification: fromNotification,
+    stepsFromNotification: stepsFromNotification,
+    activeCaloriesFromNotification: activeCaloriesFromNotification,
+    notificationSourceLabel: notificationSourceLabel,
   );
 
   bool get authorized =>

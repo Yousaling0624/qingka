@@ -5,9 +5,12 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qingka/core/db/app_database.dart';
 import 'package:qingka/core/models/models.dart';
+import 'package:qingka/core/services/backup_codec.dart';
 import 'package:qingka/core/services/backup_service.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   late AppDatabase db;
   late BackupService service;
 
@@ -56,6 +59,13 @@ void main() {
     await db.setSetting(SettingsKeys.localModelPerformance, 'performance');
     await db.setSetting(SettingsKeys.localModelLoraEnabled, 'false');
     await db.setSetting(SettingsKeys.localModelLoraScale, '0.70');
+    await db.setSetting(SettingsKeys.demoHealth, 'true');
+    await db.setSetting(SettingsKeys.notificationsEnabled, 'true');
+    await db.setSetting(SettingsKeys.aiCopyDate, '2026-01-15');
+    await db.setSetting(
+      SettingsKeys.foodSeedVersion,
+      AppDatabase.currentFoodSeedVersion.toString(),
+    );
 
     final data = await service.exportData();
     final keys = {
@@ -74,6 +84,10 @@ void main() {
     expect(keys, isNot(contains(SettingsKeys.localModelPerformance)));
     expect(keys, isNot(contains(SettingsKeys.localModelLoraEnabled)));
     expect(keys, isNot(contains(SettingsKeys.localModelLoraScale)));
+    expect(keys, isNot(contains(SettingsKeys.demoHealth)));
+    expect(keys, isNot(contains(SettingsKeys.notificationsEnabled)));
+    expect(keys, isNot(contains(SettingsKeys.aiCopyDate)));
+    expect(keys, isNot(contains(SettingsKeys.foodSeedVersion)));
   });
 
   test('import preserves local WebDAV settings', () async {
@@ -128,4 +142,75 @@ void main() {
     expect(await db.getSetting(SettingsKeys.localModelLoraEnabled), 'false');
     expect(await db.getSetting(SettingsKeys.localModelLoraScale), '0.70');
   });
+
+  test(
+    'import restores bundled foods missing from a non-empty old backup',
+    () async {
+      final restored = {
+        'app': BackupCodec.appId,
+        'version': 1,
+        'profile': [(await db.getProfile())!.toJson()],
+        'foods': [
+          {
+            'id': 'custom-1',
+            'name': '我的自制饭',
+            'pinyin': '',
+            'category': '主食',
+            'caloriesPer100g': 150,
+            'proteinPer100g': 5,
+            'fatPer100g': 3,
+            'carbsPer100g': 25,
+            'sodiumPer100g': 100,
+            'defaultPortionGrams': 150,
+            'portionLabel': '1碗',
+            'source': 'custom',
+            'isCustom': true,
+            'createdAt': DateTime(2025, 1, 1).toIso8601String(),
+            'updatedAt': DateTime(2025, 1, 1).toIso8601String(),
+          },
+        ],
+      };
+
+      await service.importFromJson(jsonEncode(restored));
+
+      expect(
+        await db.getSetting(SettingsKeys.foodSeedVersion),
+        AppDatabase.currentFoodSeedVersion.toString(),
+      );
+      expect(await db.getFoodById('custom-1'), isNotNull);
+      final foods = await db.select(db.foods).get();
+      expect(foods.length, greaterThan(100));
+      expect(foods.any((food) => food.name == '米饭'), isTrue);
+    },
+  );
+
+  test(
+    'restore keeps local photo references without exporting their paths',
+    () async {
+      await db.addMealEntry(
+        MealEntriesCompanion.insert(
+          id: 'entry-photo',
+          eatenAt: DateTime(2026, 1, 15, 12),
+          mealType: 'lunch',
+          foodId: const Value('food-1'),
+          name: '米饭',
+          grams: 150,
+          calories: 174,
+          proteinG: 3.9,
+          fatG: 0.45,
+          carbsG: 38.85,
+          sodiumMg: 3,
+          photoPath: const Value('/private/dish.jpg'),
+        ),
+      );
+
+      final exported = await service.exportData();
+      expect(jsonEncode(exported), isNot(contains('/private/dish.jpg')));
+
+      await service.importFromJson(jsonEncode(exported));
+
+      final restored = await db.select(db.mealEntries).getSingle();
+      expect(restored.photoPath, '/private/dish.jpg');
+    },
+  );
 }
