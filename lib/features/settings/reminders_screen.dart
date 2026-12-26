@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -97,12 +99,24 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen>
     }
   }
 
+  void _retrySync() {
+    unawaited(
+      ref
+          .read(reminderSyncProvider.notifier)
+          .sync(
+            settings: ref.read(reminderSettingsProvider),
+            fastingPlan: ref.read(fastingPlanProvider),
+          ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final settings = ref.watch(reminderSettingsProvider);
     final plan = ref.watch(fastingPlanProvider);
     final permission = ref.watch(reminderPermissionProvider);
+    final syncState = ref.watch(reminderSyncProvider);
     final denied = permission.value == false;
 
     return AppDetailScaffold(
@@ -165,6 +179,18 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen>
               onPressed: () =>
                   ref.read(reminderServiceProvider).openSystemSettings(),
               child: const Text('去设置'),
+            ),
+          ),
+        ],
+        if (syncState.error != null) ...[
+          SizedBox(height: t.space.md),
+          InlineNotice(
+            message: syncState.error!,
+            icon: Icons.notifications_paused_outlined,
+            color: t.warningStrong,
+            action: TextButton(
+              onPressed: syncState.syncing ? null : _retrySync,
+              child: const Text('重试'),
             ),
           ),
         ],

@@ -14,6 +14,7 @@ import 'models/trend_advice.dart';
 import 'services/ai_recommendation_service.dart';
 import 'services/ai_service.dart';
 import 'services/ai_target_service.dart';
+import 'services/app_startup_service.dart';
 import 'services/backup_service.dart';
 import 'services/barcode_food_service.dart';
 import 'services/daily_copy_service.dart';
@@ -175,79 +176,7 @@ final photoCropServiceProvider = Provider<PhotoCropService>(
 
 final seedProvider = FutureProvider<void>((ref) async {
   final db = ref.watch(databaseProvider);
-  await db.seedIfNeeded();
-
-  final profile = await db.getProfile();
-  if (profile == null) return;
-  // Backfill milestone records for installs that already have weight history.
-  final existingWeights = await db.getWeightLogs();
-  if (existingWeights.isNotEmpty) {
-    await MilestoneService(db).syncWeightMilestones(
-      goalWeightKg: profile.goalWeightKg,
-      logs: existingWeights,
-    );
-  }
-  // Repair targets produced by the old macro split. Manual targets are
-  // normally left untouched, but a saved row whose protein/fat exactly match
-  // the legacy 1.6/0.8 g/kg formula came from the auto-calculator before the
-  // macro rebalancing fix, so it is safe to repair in place.
-  final latest = await db.getLatestTarget();
-  if (latest != null) {
-    final macroCalories = latest.proteinG * 4 + latest.fatG * 9;
-    final pathological =
-        latest.carbsG < 50 && macroCalories >= latest.calories - 40;
-    final legacyAuto =
-        (latest.proteinG - 1.6 * profile.weightKg).abs() <= 1.5 &&
-        (latest.fatG - 0.8 * profile.weightKg).abs() <= 1.5;
-    if (pathological && (!latest.manual || legacyAuto)) {
-      // The old split could also sit below BMR. Lift the repaired target to
-      // the formula BMR; the next AI/local estimate can still use the
-      // measured Health Connect BMR.
-      final formulaBmr = NutritionMath.bmr(
-        sex: profile.sex,
-        weightKg: profile.weightKg,
-        heightCm: profile.heightCm,
-        age: NutritionMath.ageFromBirthYear(profile.birthYear),
-      );
-      final repairedCalories = latest.calories < formulaBmr
-          ? formulaBmr.round()
-          : latest.calories;
-      final macros = NutritionMath.macrosFor(
-        calories: repairedCalories,
-        weightKg: profile.weightKg,
-      );
-      if (macros.carbsG >= 50) {
-        await db.addTarget(
-          TargetsCompanion.insert(
-            calories: repairedCalories,
-            proteinG: macros.proteinG,
-            fatG: macros.fatG,
-            carbsG: macros.carbsG,
-            sodiumMg: latest.sodiumMg,
-          ),
-        );
-      }
-    }
-  }
-
-  // Installs created before the plan-deficit field get it backfilled once
-  // from their existing weekly rate. An explicit saved 0 is left untouched.
-  final stored = await db.getSetting(SettingsKeys.fixedDeficit);
-  if (stored == null || stored.trim().isEmpty) {
-    final deficit = NutritionMath.dailyDeficitFromWeeklyRate(
-      profile.weeklyRateKg,
-    );
-    if (deficit > 0) {
-      await db.setSetting(
-        SettingsKeys.fixedDeficit,
-        deficit.round().toString(),
-      );
-    }
-  }
-
-  // Older installs predate multi-plan support; backfill one active plan from
-  // the existing profile/target so plan management has something to show.
-  await WeightPlanService(db).ensureActivePlan();
+  await AppStartupService(db).run();
 });
 
 final profileProvider = StreamProvider<Profile?>((ref) {
@@ -324,16 +253,23 @@ final macroTargetsProvider = Provider<MacroTargets?>((ref) {
   return NutritionMath.scaleMacros(stored, budget.calorieBudget.round());
 });
 
+/// Injectable wall clock for date-boundary logic and deterministic tests.
+final clockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+
 class SelectedDayNotifier extends Notifier<DateTime> {
-  DateTime _lastToday = startOfDay(DateTime.now());
+  late DateTime _lastToday;
 
   @override
-  DateTime build() => startOfDay(DateTime.now());
+  DateTime build() {
+    final today = startOfDay(ref.read(clockProvider)());
+    _lastToday = today;
+    return today;
+  }
 
   void select(DateTime day) => state = startOfDay(day);
 
   void today() {
-    _lastToday = startOfDay(DateTime.now());
+    _lastToday = startOfDay(ref.read(clockProvider)());
     state = _lastToday;
   }
 
@@ -353,17 +289,15 @@ final selectedDayProvider = NotifierProvider<SelectedDayNotifier, DateTime>(
 );
 
 final nowProvider = StreamProvider<DateTime>((ref) {
-  return Stream<DateTime>.periodic(
-    const Duration(seconds: 20),
-    (_) => DateTime.now(),
-  );
+  final clock = ref.watch(clockProvider);
+  return Stream<DateTime>.periodic(const Duration(seconds: 20), (_) => clock());
 });
 
 /// Hour-bucketed clock. The 20-second [nowProvider] tick rebuilds dependents
 /// only when the hour changes, so fallback copy and meal boundaries stay
 /// correct without churning network providers every tick.
 final clockHourProvider = Provider<DateTime>((ref) {
-  final now = ref.watch(nowProvider).value ?? DateTime.now();
+  final now = ref.watch(nowProvider).value ?? ref.watch(clockProvider)();
   return DateTime(now.year, now.month, now.day, now.hour);
 });
 
@@ -390,7 +324,7 @@ final previousDayEntriesProvider = StreamProvider<List<MealEntry>>((ref) {
 /// screen shortcuts. Invalidate after changing the foods table.
 final foodHistoryProvider = StreamProvider<FoodHistory>((ref) {
   final db = ref.watch(databaseProvider);
-  final now = DateTime.now();
+  final now = ref.watch(clockProvider)();
   final start = DateTime(now.year, now.month, now.day - 59);
   final end = DateTime(now.year, now.month, now.day + 1);
   return db.watchEntriesBetween(start, end).asyncMap((entries) async {
@@ -418,7 +352,11 @@ final dayTotalsProvider = Provider<DayTotals>((ref) {
 final selectedDayHealthSampleProvider = StreamProvider<HealthSample?>((ref) {
   final db = ref.watch(databaseProvider);
   final day = ref.watch(selectedDayProvider);
-  return db.watchHealthSample(day);
+  return db
+      .watchHealthSample(day)
+      .map(
+        (sample) => sample?.source == HealthSampleSource.demo ? null : sample,
+      );
 });
 
 /// The single source of truth for "还可吃" and the selected day's calorie
@@ -432,7 +370,7 @@ final dailyEnergyBudgetProvider = Provider<DailyEnergyBudget?>((ref) {
   final profile = ref.watch(profileProvider).value;
   if (profile == null) return null;
   final selectedDay = ref.watch(selectedDayProvider);
-  final today = startOfDay(DateTime.now());
+  final today = startOfDay(ref.watch(clockProvider)());
   final average = ref.watch(sevenDayAverageProvider).value ?? 0;
   final plannedDeficit = ref.watch(plannedDeficitProvider);
   final intake = ref.watch(dayTotalsProvider).calories;
@@ -463,6 +401,15 @@ double _formulaBmr(Profile profile) => NutritionMath.bmr(
   age: NutritionMath.ageFromBirthYear(profile.birthYear),
 );
 
+double _plannedActiveCalories({
+  required Profile profile,
+  required double sevenDayAverage,
+}) {
+  return sevenDayAverage > 0
+      ? sevenDayAverage
+      : NutritionMath.estimatedActiveCalories(profile.activityLevel);
+}
+
 DailyEnergyBudget _historicalEnergyBudget({
   required Profile profile,
   required HealthSample? sample,
@@ -470,9 +417,10 @@ DailyEnergyBudget _historicalEnergyBudget({
   required double plannedDeficit,
   required double intake,
 }) {
-  final fallbackActive = sevenDayAverage > 0
-      ? sevenDayAverage
-      : NutritionMath.estimatedActiveCalories(profile.activityLevel);
+  final fallbackActive = _plannedActiveCalories(
+    profile: profile,
+    sevenDayAverage: sevenDayAverage,
+  );
   return DailyEnergyBudget(
     bmr: _formulaBmr(profile),
     activeCalories: sample?.activeCalories ?? fallbackActive,
@@ -493,9 +441,10 @@ DailyEnergyBudget _dailyEnergyBudget({
   // partial-day reading: a morning sync of a few kcal must not collapse the
   // target onto BMR and diverge from the AI/local target plan. Before any
   // complete day exists (first day), fall back to the profile activity level.
-  final targetActive = sevenDayAverage > 0
-      ? sevenDayAverage
-      : NutritionMath.estimatedActiveCalories(profile.activityLevel);
+  final targetActive = _plannedActiveCalories(
+    profile: profile,
+    sevenDayAverage: sevenDayAverage,
+  );
   // Health Connect's BMR record (when the user has granted it) is the best
   // available measurement; fall back to Mifflin-St Jeor otherwise.
   final bmr = health?.hasBasalCalories == true
@@ -542,7 +491,7 @@ final homeWidgetPayloadProvider = Provider<HomeWidgetPayload?>((ref) {
   return buildHomeWidgetPayload(
     budget: budget,
     totals: totals,
-    now: DateTime.now(),
+    now: ref.watch(clockProvider)(),
   );
 });
 
@@ -556,7 +505,7 @@ final healthDemoProvider = Provider<bool>((ref) {
 });
 
 final notificationHealthServiceProvider = Provider<NotificationHealthService>(
-  (ref) => NotificationHealthService(),
+  (ref) => NotificationHealthService(clock: ref.watch(clockProvider)),
 );
 
 /// In-app switch for reading health notifications. Defaults on until the
@@ -587,6 +536,7 @@ final healthServiceProvider = Provider<HealthService>((ref) {
   return HealthService(
     ref.watch(databaseProvider),
     notificationHealth: ref.watch(notificationHealthServiceProvider),
+    clock: ref.watch(clockProvider),
   );
 });
 
@@ -631,7 +581,7 @@ final fastingPlanProvider = Provider<FastingPlan>((ref) {
 
 final fastingStatusProvider = Provider<FastingStatus>((ref) {
   final plan = ref.watch(fastingPlanProvider);
-  final now = ref.watch(nowProvider).value ?? DateTime.now();
+  final now = ref.watch(nowProvider).value ?? ref.watch(clockProvider)();
   return plan.status(now);
 });
 
@@ -643,6 +593,34 @@ final reminderSettingsProvider = Provider<ReminderSettings>((ref) {
 final reminderServiceProvider = Provider<ReminderService>((ref) {
   return ReminderService(LocalNotificationBackend());
 });
+
+class ReminderSyncState {
+  const ReminderSyncState({this.syncing = false, this.error});
+
+  final bool syncing;
+  final String? error;
+}
+
+class ReminderSyncNotifier extends Notifier<ReminderSyncState> {
+  @override
+  ReminderSyncState build() => const ReminderSyncState();
+
+  Future<void> sync({
+    required ReminderSettings settings,
+    required FastingPlan fastingPlan,
+  }) async {
+    state = const ReminderSyncState(syncing: true);
+    final result = await ref
+        .read(reminderServiceProvider)
+        .sync(settings: settings, fastingPlan: fastingPlan);
+    state = ReminderSyncState(error: result.ok ? null : result.message);
+  }
+}
+
+final reminderSyncProvider =
+    NotifierProvider<ReminderSyncNotifier, ReminderSyncState>(
+      ReminderSyncNotifier.new,
+    );
 
 final reminderSettingsStoreProvider = Provider<ReminderSettingsStore>((ref) {
   return DbReminderSettingsStore(ref.watch(databaseProvider));
@@ -751,7 +729,7 @@ final recommendationsProvider = FutureProvider<RecommendationResult>((
   final avoid = ref.watch(preferencesAvoidProvider);
   // Rebuild only when the meal bucket changes, never on every clock tick.
   ref.watch(mealTypeProvider);
-  final now = DateTime.now();
+  final now = ref.watch(clockProvider)();
 
   List<MealRecommendation> buildLocal() => const RecommendationEngine().build(
     foods: foods,
@@ -1053,7 +1031,7 @@ class DailyCopyNotifier extends Notifier<DailyCopy> {
   Future<void> _generate() async {
     if (_generating) return;
     _generating = true;
-    final now = DateTime.now();
+    final now = ref.read(clockProvider)();
     final today = dateKey(now);
     final context = _context(now);
     final signature = DailyCopyService.signature(context);
@@ -1083,7 +1061,7 @@ class DailyCopyNotifier extends Notifier<DailyCopy> {
       // A meal may have been logged while the request was in flight. Drop the
       // stale result and let the newer signature request a fresh copy.
       final currentSignature = DailyCopyService.signature(
-        _context(DateTime.now()),
+        _context(ref.read(clockProvider)()),
       );
       if (currentSignature != signature) {
         unawaited(Future<void>.microtask(_generate));
@@ -1118,15 +1096,15 @@ final daySummariesProvider = FutureProvider<List<DaySummary>>((ref) async {
   final db = ref.watch(databaseProvider);
   // 饮食记录变化时重新汇总，避免趋势页一直显示旧的平均值。
   ref.watch(todayEntriesProvider);
-  // Today's burn must match the home card. TodayHealthProvider applies the
-  // demo/Health Connect source and falls back to the 7-day average; the
-  // historical loop below uses stored samples for past days.
+  // Today's burn must match the home card. TodayHealthProvider supplies the
+  // measured BMR when available; active calories share the home budget's
+  // planned-activity rule, while past days use their stored samples.
   final todayHealth = ref.watch(todayHealthProvider).value;
   final sevenDayAverage = ref.watch(sevenDayAverageProvider).value ?? 0;
+  final now = ref.watch(clockProvider)();
   final profile = await db.getProfile();
   if (profile == null) return const [];
 
-  final now = DateTime.now();
   final today = startOfDay(now);
   final end = today.add(const Duration(days: 1));
   // 31 days so the trends page can switch between 7 / 14 / 30 and the monthly
@@ -1134,7 +1112,10 @@ final daySummariesProvider = FutureProvider<List<DaySummary>>((ref) async {
   // consumers keep their own windows.
   final start = end.subtract(const Duration(days: 31));
   final entries = await db.getEntriesBetween(start, end);
-  final samples = await db.getHealthSamplesBetween(start, end);
+  final samples = (await db.getHealthSamplesBetween(
+    start,
+    end,
+  )).where((sample) => sample.source != HealthSampleSource.demo).toList();
 
   final formulaBmr = NutritionMath.bmr(
     sex: profile.sex,
@@ -1152,12 +1133,14 @@ final daySummariesProvider = FutureProvider<List<DaySummary>>((ref) async {
   // Past days without a stored sample use the same complete-day average as
   // the plan. Averaging every stored row here would include today's partial
   // sample and understate historical expenditure.
-  final fallbackActive = sevenDayAverage > 0
-      ? sevenDayAverage
-      : NutritionMath.estimatedActiveCalories(profile.activityLevel);
-  final todayActive =
-      todayHealth?.activeCalories ??
-      (sevenDayAverage > 0 ? sevenDayAverage : fallbackActive);
+  final plannedActive = _plannedActiveCalories(
+    profile: profile,
+    sevenDayAverage: sevenDayAverage,
+  );
+  final fallbackActive = plannedActive;
+  // Today's trend must use the same forward-looking activity target as the
+  // home budget rather than the current partial-day Health Connect total.
+  final todayActive = plannedActive;
 
   final result = <DaySummary>[];
   final entriesByDay = <DateTime, List<MealEntry>>{};
@@ -1229,7 +1212,7 @@ final periodReportProvider = Provider.family<PeriodReport, ReportPeriod>((
       : NutritionMath.calorieFloor(profile.sex);
   return PeriodReport.fromData(
     period: period,
-    now: DateTime.now(),
+    now: ref.watch(clockProvider)(),
     summaries: summaries,
     weights: weights,
     calorieTarget: targets?.calories.toDouble(),
@@ -1262,7 +1245,7 @@ class TrendAdviceNotifier extends Notifier<TrendAdviceState> {
 
   @override
   TrendAdviceState build() {
-    final now = DateTime.now();
+    final now = ref.watch(clockProvider)();
     final today = dateKey(now);
     final summaries =
         ref.watch(daySummariesProvider).value ?? const <DaySummary>[];
@@ -1331,7 +1314,7 @@ class TrendAdviceNotifier extends Notifier<TrendAdviceState> {
     if (summary == null) return;
     _error = null;
     state = TrendAdviceState(advice: state.advice, loading: true);
-    await _generate(summary, dateKey(DateTime.now()));
+    await _generate(summary, dateKey(ref.read(clockProvider)()));
   }
 
   Future<void> _generate(TrendSummary summary, String today) async {

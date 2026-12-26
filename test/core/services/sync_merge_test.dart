@@ -1,4 +1,6 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qingka/core/db/app_database.dart';
 import 'package:qingka/core/models/models.dart';
 import 'package:qingka/core/services/backup_codec.dart';
 import 'package:qingka/core/services/sync_merge.dart';
@@ -169,30 +171,100 @@ void main() {
     expect(result.changedLocal, isTrue);
   });
 
-  test('same-name foods from different devices dedupe and remap entries', () {
+  test(
+    'bundled seed foods converge on deterministic ids and remap entries',
+    () {
+      final local = payload(
+        profiles: [makeProfile()],
+        foods: [makeFood(id: 'food-local', name: '米饭')],
+        entries: [makeMealEntry(id: 'e1', foodId: 'food-local')],
+      );
+      final remote = payload(
+        profiles: [makeProfile()],
+        foods: [
+          makeFood(
+            id: 'food-remote',
+            name: '米饭',
+          ).copyWith(updatedAt: DateTime(2026, 2, 1)),
+        ],
+        entries: [makeMealEntry(id: 'e2', foodId: 'food-remote')],
+      );
+
+      final result = SyncMerger.merge(local: local, remote: remote, base: null);
+      final stableId = AppDatabase.seededFoodId('米饭');
+
+      expect(result.payload.foods, hasLength(1));
+      expect(result.payload.foods.single.id, stableId);
+      expect(result.payload.entries.map((entry) => entry.foodId).toSet(), {
+        stableId,
+      });
+    },
+  );
+
+  test('same-name custom foods keep distinct ids and entry references', () {
     final local = payload(
       profiles: [makeProfile()],
-      foods: [makeFood(id: 'food-local', name: '米饭')],
-      entries: [makeMealEntry(id: 'e1', foodId: 'food-local')],
+      foods: [
+        makeFood(
+          id: 'custom-local',
+          name: '自制拌饭',
+          source: 'custom',
+          isCustom: true,
+        ),
+      ],
+      entries: [makeMealEntry(id: 'e-local', foodId: 'custom-local')],
     );
     final remote = payload(
       profiles: [makeProfile()],
       foods: [
         makeFood(
-          id: 'food-remote',
-          name: '米饭',
-        ).copyWith(updatedAt: DateTime(2026, 2, 1)),
+          id: 'custom-remote',
+          name: '自制拌饭',
+          source: 'custom',
+          isCustom: true,
+        ),
       ],
-      entries: [makeMealEntry(id: 'e2', foodId: 'food-remote')],
+      entries: [makeMealEntry(id: 'e-remote', foodId: 'custom-remote')],
     );
 
     final result = SyncMerger.merge(local: local, remote: remote, base: null);
 
-    expect(result.payload.foods, hasLength(1));
-    expect(result.payload.foods.single.id, 'food-remote');
-    expect(result.payload.entries.map((entry) => entry.foodId).toSet(), {
-      'food-remote',
+    expect(result.payload.foods.map((food) => food.id).toSet(), {
+      'custom-local',
+      'custom-remote',
     });
+    expect(result.payload.entries.map((entry) => entry.foodId).toSet(), {
+      'custom-local',
+      'custom-remote',
+    });
+  });
+
+  test('renaming a custom food keeps its identity and history link', () {
+    final base = payload(
+      profiles: [makeProfile()],
+      foods: [
+        makeFood(id: 'custom-1', name: '炒饭', source: 'custom', isCustom: true),
+      ],
+      entries: [makeMealEntry(id: 'e1', foodId: 'custom-1')],
+    );
+    final local = payload(
+      profiles: [makeProfile()],
+      foods: [
+        makeFood(
+          id: 'custom-1',
+          name: '蛋炒饭',
+          source: 'custom',
+          isCustom: true,
+        ).copyWith(updatedAt: DateTime(2026, 2, 1)),
+      ],
+      entries: [makeMealEntry(id: 'e1', foodId: 'custom-1')],
+    );
+
+    final result = SyncMerger.merge(local: local, remote: base, base: base);
+
+    expect(result.payload.foods.single.id, 'custom-1');
+    expect(result.payload.foods.single.name, '蛋炒饭');
+    expect(result.payload.entries.single.foodId, 'custom-1');
   });
 
   test('targets dedupe by effectiveFrom and renumber ids', () {
@@ -322,4 +394,105 @@ void main() {
       );
     },
   );
+
+  test('settings conflict resolves by updatedAt instead of canonical text', () {
+    const key = SettingsKeys.preferencesAvoid;
+    final base = payload(
+      profiles: [makeProfile()],
+      foods: [makeFood()],
+      settings: [
+        makeSetting(
+          key: key,
+          value: '旧值',
+        ).copyWith(updatedAt: Value(DateTime(2026, 1, 1))),
+      ],
+    );
+    final newerLocal = payload(
+      profiles: [makeProfile()],
+      foods: [makeFood()],
+      settings: [
+        makeSetting(
+          key: key,
+          value: '本地新值',
+        ).copyWith(updatedAt: Value(DateTime(2026, 1, 12))),
+      ],
+    );
+    final olderRemote = payload(
+      profiles: [makeProfile()],
+      foods: [makeFood()],
+      settings: [
+        makeSetting(
+          key: key,
+          value: '远端旧值',
+        ).copyWith(updatedAt: Value(DateTime(2026, 1, 11))),
+      ],
+    );
+
+    final localWins = SyncMerger.merge(
+      local: newerLocal,
+      remote: olderRemote,
+      base: base,
+    );
+    expect(localWins.payload.settings.single.value, '本地新值');
+
+    final remoteWins = SyncMerger.merge(
+      local: olderRemote,
+      remote: newerLocal,
+      base: base,
+    );
+    expect(remoteWins.payload.settings.single.value, '本地新值');
+  });
+
+  test('legacy settings without updatedAt lose to timestamped edits', () {
+    const key = SettingsKeys.preferencesAvoid;
+    final base = payload(
+      profiles: [makeProfile()],
+      foods: [makeFood()],
+      settings: [makeSetting(key: key, value: '旧值')],
+    );
+    final local = payload(
+      profiles: [makeProfile()],
+      foods: [makeFood()],
+      settings: [makeSetting(key: key, value: '旧设备值')],
+    );
+    final remote = payload(
+      profiles: [makeProfile()],
+      foods: [makeFood()],
+      settings: [
+        makeSetting(
+          key: key,
+          value: '新设备值',
+        ).copyWith(updatedAt: Value(DateTime(2026, 1, 15))),
+      ],
+    );
+
+    final result = SyncMerger.merge(local: local, remote: remote, base: base);
+
+    expect(result.payload.settings.single.value, '新设备值');
+  });
+
+  test('backup and sync policies share one source of truth', () {
+    expect(SettingsPolicy.isBackupable(SettingsKeys.aiModel), isTrue);
+    expect(SettingsPolicy.isBackupable(SettingsKeys.remindersEnabled), isTrue);
+    expect(SettingsPolicy.isBackupable(SettingsKeys.webdavUrl), isFalse);
+    expect(SettingsPolicy.isBackupable(SettingsKeys.aiEngine), isFalse);
+    expect(SettingsPolicy.isBackupable(SettingsKeys.aiCopyDate), isFalse);
+    expect(SettingsPolicy.isBackupable(SettingsKeys.foodSeedVersion), isFalse);
+
+    for (final key in [
+      SettingsKeys.aiModel,
+      SettingsKeys.fastingEnabled,
+      SettingsKeys.reduceGlass,
+      SettingsKeys.remindersEnabled,
+      SettingsKeys.aiCopyDate,
+      SettingsKeys.foodSeedVersion,
+    ]) {
+      if (SettingsPolicy.isSyncable(key)) {
+        expect(SettingsPolicy.isBackupable(key), isTrue, reason: key);
+      }
+    }
+    expect(SettingsPolicy.isSyncable(SettingsKeys.aiModel), isTrue);
+    expect(SettingsPolicy.isSyncable(SettingsKeys.reduceGlass), isFalse);
+    expect(SettingsPolicy.isSyncable(SettingsKeys.remindersEnabled), isFalse);
+  });
 }

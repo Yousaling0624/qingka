@@ -1,13 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../db/app_database.dart';
-import '../models/models.dart';
 import 'backup_codec.dart';
 import 'milestone_service.dart';
+import 'settings_policy.dart';
 import 'weight_plan_service.dart';
 
 export 'backup_codec.dart' show BackupException;
@@ -16,13 +17,6 @@ class BackupService {
   BackupService(this.db);
 
   final AppDatabase db;
-
-  /// Settings whose value only makes sense on this device and must survive
-  /// backup replacement without being exported.
-  static bool _isDeviceLocalSetting(String key) =>
-      key.startsWith('webdav.') ||
-      key.startsWith('ai.local.') ||
-      key == SettingsKeys.aiEngine;
 
   /// Reads every table into a typed payload. Settings are returned unfiltered
   /// so sync can split device-local keys out before uploading.
@@ -58,7 +52,7 @@ class BackupService {
     // The local model tier is also device-specific: its files are never
     // transferred with a backup.
     final settings = payload.settings
-        .where((row) => !_isDeviceLocalSetting(row.key))
+        .where((row) => SettingsPolicy.isBackupable(row.key))
         .toList();
     return BackupCodec.encodePayload(payload.copyWith(settings: settings));
   }
@@ -79,10 +73,10 @@ class BackupService {
     final payload = BackupCodec.decode(content);
     final currentSettings = await db.select(db.appSettings).get();
     final localDeviceSettings = currentSettings
-        .where((row) => _isDeviceLocalSetting(row.key))
+        .where((row) => SettingsPolicy.shouldPreserveOnImport(row.key))
         .toList();
     final importedSettings = payload.settings
-        .where((row) => !_isDeviceLocalSetting(row.key))
+        .where((row) => SettingsPolicy.isBackupable(row.key))
         .toList();
     await applyPayload(
       payload.copyWith(settings: [...importedSettings, ...localDeviceSettings]),
@@ -90,13 +84,26 @@ class BackupService {
   }
 
   /// Replaces all local data with [payload] in one transaction, then repairs
-  /// derived rows (active plan, milestones, empty food library).
+  /// derived rows (active plan, milestones) and reconciles bundled foods.
   Future<void> applyPayload(BackupPayload payload) async {
+    final localPhotos = {
+      for (final entry in await db.select(db.mealEntries).get())
+        if (entry.photoPath != null) entry.id: entry.photoPath!,
+    };
+    final entries = [
+      for (final entry in payload.entries)
+        localPhotos.containsKey(entry.id)
+            ? entry.copyWith(photoPath: Value(localPhotos[entry.id]))
+            : entry,
+    ];
+    final normalizeFoodIds = payload.foods.any(
+      AppDatabase.needsBundledIdNormalization,
+    );
     await db.replaceAllData(
       profile: payload.profiles.first,
       targetRows: payload.targets,
       foodRows: payload.foods,
-      entryRows: payload.entries,
+      entryRows: entries,
       weightRows: payload.weights,
       healthRows: payload.health,
       settingRows: payload.settings,
@@ -115,8 +122,7 @@ class BackupService {
       startWeightKg: activePlan?.startWeightKg,
       logs: payload.weights,
     );
-    if (payload.foods.isEmpty) {
-      await db.seedIfNeeded();
-    }
+    if (normalizeFoodIds) await db.stabilizeBundledFoodIds();
+    await db.seedIfNeeded();
   }
 }

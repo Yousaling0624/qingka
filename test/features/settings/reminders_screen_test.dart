@@ -17,6 +17,7 @@ class _FakeBackend implements ReminderBackend {
   int requestPermissionCalls = 0;
   bool enabled = true;
   bool permissionResult = true;
+  bool failSync = false;
   int openSettingsCalls = 0;
   final shown = <ScheduledReminder>[];
   final canceled = <int>[];
@@ -44,6 +45,7 @@ class _FakeBackend implements ReminderBackend {
 
   @override
   Future<void> cancel(int id) async {
+    if (failSync) throw StateError('backend unavailable');
     canceled.add(id);
   }
 
@@ -163,6 +165,27 @@ void main() {
     expect(_switch(tester, 'reminder-weigh-switch').value, isFalse);
     expect(_switch(tester, 'reminder-weekly-switch').value, isFalse);
     expect(_switch(tester, 'reminder-fasting-switch').value, isTrue);
+  });
+
+  testWidgets('shows a retry notice when reminder scheduling fails', (
+    tester,
+  ) async {
+    final harness = await _pump(tester);
+    harness.backend.failSync = true;
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(RemindersScreen)),
+    );
+
+    await container
+        .read(reminderSyncProvider.notifier)
+        .sync(
+          settings: const ReminderSettings(enabled: true, lunchEnabled: true),
+          fastingPlan: FastingPlan.defaults,
+        );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('系统提醒调度失败'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
   });
 
   testWidgets('fasting tile reflects a disabled fasting plan', (tester) async {

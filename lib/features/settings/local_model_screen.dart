@@ -166,6 +166,16 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
 
   Future<void> _importNpu() async {
     if (_busy) return;
+    final trusted = await confirmAction(
+      context,
+      title: '导入第三方 NPU 运行库？',
+      message:
+          '该 .so 是会在应用进程中执行的原生代码。应用会校验 arm64 ELF 格式，'
+          '但无法验证文件来源和内容安全性；请只选择手机厂商提供的可信文件。',
+      confirmLabel: '继续选择',
+      destructive: true,
+    );
+    if (!trusted || !mounted) return;
     PlatformFile? picked;
     try {
       picked = await FilePicker.pickFile(

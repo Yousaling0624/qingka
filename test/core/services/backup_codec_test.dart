@@ -138,6 +138,38 @@ void main() {
     expect(encoded, isNot(contains('sk-')));
   });
 
+  test('strips device-private meal photo paths from backups', () {
+    final payload = BackupPayload(
+      profiles: [makeProfile()],
+      targets: const [],
+      foods: const [],
+      entries: [makeMealEntry(photoPath: '/private/dish_photos/dish.jpg')],
+      weights: const [],
+      health: const [],
+      settings: const [],
+      fasting: const [],
+    );
+    final data = encodeFull(payload, DateTime(2026, 1, 2));
+    final encoded = jsonEncode(data);
+
+    expect(encoded, isNot(contains('/private/dish_photos')));
+    expect(BackupCodec.decode(encoded).entries.single.photoPath, isNull);
+  });
+
+  test('drops photo paths even when decoding an older backup', () {
+    final entry = makeMealEntry(photoPath: '/old/device/dish.jpg').toJson();
+    final content = jsonEncode({
+      'app': BackupCodec.appId,
+      'version': 1,
+      'profile': [makeProfile().toJson()],
+      'mealEntries': [entry],
+    });
+
+    final payload = BackupCodec.decode(content);
+
+    expect(payload.entries.single.photoPath, isNull);
+  });
+
   test('accepts a minimal document and defaults missing lists to empty', () {
     final content = jsonEncode({
       'app': 'qingka',

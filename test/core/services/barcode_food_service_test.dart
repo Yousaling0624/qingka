@@ -555,6 +555,57 @@ void main() {
       expect(adapter.calls, 1);
     });
 
+    test(
+      'reuses a same-name food and keeps the barcode mapping offline',
+      () async {
+        await db.addCustomFood(
+          FoodsCompanion.insert(
+            id: 'custom-coke',
+            name: '可口可乐 零度可乐',
+            category: '饮品',
+            caloriesPer100g: 0,
+            proteinPer100g: 0,
+            fatPer100g: 0,
+            carbsPer100g: 0,
+            sodiumPer100g: 12,
+            source: const Value('custom'),
+            isCustom: const Value(true),
+          ),
+        );
+        final adapter = _StubAdapter(
+          (_) => _jsonResponse({
+            'status': 1,
+            'product': {
+              'product_name_zh': '零度可乐',
+              'brands': '可口可乐',
+              'categories_tags': ['en:beverages'],
+              'nutriments': {
+                'energy-kcal_100g': 0,
+                'proteins_100g': 0,
+                'fat_100g': 0,
+                'carbohydrates_100g': 0,
+                'sodium_100g': 0.012,
+              },
+            },
+          }),
+        );
+        final dio = Dio()..httpClientAdapter = adapter;
+        final service = BarcodeFoodService(db, dio: dio);
+
+        final lookup = await service.lookup('6901939621257');
+        expect(lookup.status, BarcodeLookupStatus.foundRemote);
+        final saved = await service.saveToLibrary(lookup.product!);
+        expect(saved.id, 'custom-coke');
+        expect(await db.select(db.foods).get(), hasLength(1));
+
+        final restarted = BarcodeFoodService(db, dio: dio);
+        final second = await restarted.lookup('6901939621257');
+        expect(second.status, BarcodeLookupStatus.foundLocal);
+        expect(second.product?.existingFood?.id, 'custom-coke');
+        expect(adapter.calls, 1);
+      },
+    );
+
     test('returns notFound on 404 or status 0', () async {
       final adapter = _StubAdapter(
         (_) => _jsonResponse({'status': 0}, statusCode: 404),

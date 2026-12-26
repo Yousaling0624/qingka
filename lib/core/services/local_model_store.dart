@@ -543,13 +543,13 @@ class LlamadartModelStore implements LocalModelStore {
       if (await temp.exists()) await temp.delete();
       sink = temp.openWrite();
       var total = 0;
-      final magic = <int>[];
+      final header = <int>[];
       await for (final chunk in openRead()) {
         if (chunk.isEmpty) continue;
-        if (magic.length < 4) {
+        if (header.length < _elfHeaderBytes) {
           for (final byte in chunk) {
-            if (magic.length >= 4) break;
-            magic.add(byte);
+            header.add(byte);
+            if (header.length >= _elfHeaderBytes) break;
           }
         }
         total += chunk.length;
@@ -565,13 +565,8 @@ class LlamadartModelStore implements LocalModelStore {
       if (total == 0) {
         throw LocalModelException(_npuEmptyMessage);
       }
-      if (magic.length < 4 ||
-          magic[0] != 0x7f ||
-          magic[1] != 0x45 ||
-          magic[2] != 0x4c ||
-          magic[3] != 0x46) {
-        throw LocalModelException(_npuInvalidMessage);
-      }
+      final invalid = _validateNpuElfHeader(header);
+      if (invalid != null) throw LocalModelException(invalid);
       if (await target.exists()) await target.delete();
       await temp.rename(target.path);
       temp = null;
@@ -640,7 +635,28 @@ class LlamadartModelStore implements LocalModelStore {
   static const _npuInvalidNameMessage =
       '请选择 .so 格式的厂商 NPU 运行库（如 libLiteRtDispatch_Qualcomm.so）';
   static const _npuInvalidMessage = '文件不是有效的 Android 原生库（ELF .so）';
+  static const _npuUnsupportedArchMessage =
+      'NPU 运行库必须为 64 位小端 AArch64 ELF 文件（Android arm64）';
   static const _npuSaveFailedMessage = '保存 NPU 运行库失败，请检查文件是否可读后重试';
+  static const _elfHeaderBytes = 20;
+
+  static String? _validateNpuElfHeader(List<int> header) {
+    if (header.length < _elfHeaderBytes ||
+        header[0] != 0x7f ||
+        header[1] != 0x45 ||
+        header[2] != 0x4c ||
+        header[3] != 0x46) {
+      return _npuInvalidMessage;
+    }
+    final elfClass = header[4];
+    final byteOrder = header[5];
+    final objectType = header[16] | (header[17] << 8);
+    final machine = header[18] | (header[19] << 8);
+    if (elfClass != 2 || byteOrder != 1 || objectType != 3 || machine != 183) {
+      return _npuUnsupportedArchMessage;
+    }
+    return null;
+  }
 
   static Future<void> _cleanupTemp(IOSink? sink, File? temp) async {
     if (sink != null) {

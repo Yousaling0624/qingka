@@ -67,7 +67,7 @@ class _QingKaAppState extends ConsumerState<QingKaApp>
     final plan = ref.read(fastingPlanProvider);
     unawaited(
       ref
-          .read(reminderServiceProvider)
+          .read(reminderSyncProvider.notifier)
           .sync(settings: settings, fastingPlan: plan),
     );
   }

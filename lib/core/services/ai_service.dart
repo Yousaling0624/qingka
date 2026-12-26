@@ -9,6 +9,8 @@ import '../db/app_database.dart';
 import '../models/food_units.dart';
 import '../models/local_model.dart';
 import '../models/models.dart';
+import 'ai_request_compat.dart';
+import 'ai_response_parser.dart';
 import 'local_model_runtime.dart';
 import 'local_model_service.dart';
 
@@ -1205,8 +1207,7 @@ class AiService {
       } on DioException catch (e) {
         final text = '${e.response?.data ?? ''} ${e.message ?? ''}'
             .toLowerCase();
-        final isParamError =
-            text.contains('response_format') || text.contains('json_object');
+        final isParamError = AiRequestCompatibility.rejectsJsonMode(text);
         if (visionRequest && _isVisionUnsupported(e) && !isParamError) {
           throw AiException('当前模型不支持图片输入，请切换到支持视觉的模型');
         }
@@ -1214,15 +1215,14 @@ class AiService {
         if (status == 400 || status == 422) {
           if (withJsonMode &&
               !retriedJsonMode &&
-              (text.contains('response_format') ||
-                  text.contains('json_object'))) {
+              AiRequestCompatibility.rejectsJsonMode(text)) {
             withJsonMode = false;
             retriedJsonMode = true;
             continue;
           }
           if (effectiveTemperature != null &&
               !retriedTemperature &&
-              text.contains('temperature')) {
+              AiRequestCompatibility.rejectsTemperature(text)) {
             // Reasoning models (o-series, gpt-5, deepseek-reasoner) only accept
             // their default temperature; omit it rather than sending a value.
             effectiveTemperature = null;
@@ -1231,7 +1231,7 @@ class AiService {
           }
           if (!useCompletionTokens &&
               !retriedTokenParam &&
-              text.contains('max_completion_tokens')) {
+              AiRequestCompatibility.rejectsMaxTokens(text)) {
             useCompletionTokens = true;
             retriedTokenParam = true;
             continue;
@@ -1242,7 +1242,7 @@ class AiService {
         // finish_reason=length. Treat those like a truncated reply and retry
         // with a larger token budget.
         if (effectiveMaxTokens < _maxCloudMaxTokens &&
-            _isReasoningBudgetError(text)) {
+            AiRequestCompatibility.isReasoningBudgetError(text)) {
           effectiveMaxTokens = (effectiveMaxTokens * 2)
               .clamp(0, _maxCloudMaxTokens)
               .toInt();
@@ -1266,15 +1266,6 @@ class AiService {
       }
       return _extractContent(candidate.data, jsonMode: jsonMode);
     }
-  }
-
-  static bool _isReasoningBudgetError(String lowerText) {
-    if (!lowerText.contains('reasoning')) return false;
-    return lowerText.contains('empty reply') ||
-        lowerText.contains('cut at its length') ||
-        lowerText.contains('spent on reasoning') ||
-        lowerText.contains('reasoning tokens') ||
-        lowerText.contains('reasoning budget');
   }
 
   bool _isTruncatedOrEmptyCompletion(dynamic data) {
@@ -1318,9 +1309,7 @@ class AiService {
     final haystack =
         '${e.message ?? ''} ${e.response?.statusMessage ?? ''} $body'
             .toLowerCase();
-    return haystack.contains('image') ||
-        haystack.contains('vision') ||
-        haystack.contains('multimodal');
+    return AiRequestCompatibility.rejectsImages(haystack);
   }
 
   String _stringify(dynamic data) {
@@ -1531,64 +1520,7 @@ class AiService {
   static Map<String, dynamic>? decodeJsonObject(String content) {
     var text = _stripThinkingBlocks(content).trim();
     if (text.isEmpty) return null;
-    if (text.startsWith('```')) {
-      text = text.replaceFirst(RegExp(r'^```[a-zA-Z]*\s*'), '');
-      text = text.replaceFirst(RegExp(r'\s*```$'), '');
-    }
-
-    // Collect `{` positions with their brace depth so outermost candidates are
-    // tried before nested `{` objects (e.g. a single item inside `dishes`).
-    final positions = <(int, int)>[]; // (index, depth)
-    var depth = 0;
-    var inString = false;
-    var escaped = false;
-    for (var i = 0; i < text.length; i++) {
-      final ch = text[i];
-      if (inString) {
-        if (escaped) {
-          escaped = false;
-        } else if (ch == r'\') {
-          escaped = true;
-        } else if (ch == '"') {
-          inString = false;
-        }
-        continue;
-      }
-      if (ch == '"') {
-        inString = true;
-      } else if (ch == '{') {
-        positions.add((i, depth));
-        depth++;
-      } else if (ch == '}' && depth > 0) {
-        depth--;
-      }
-    }
-
-    for (var targetDepth = 0; positions.isNotEmpty; targetDepth++) {
-      var foundAnyAtDepth = false;
-      for (final (index, positionDepth) in positions) {
-        if (positionDepth != targetDepth) continue;
-        foundAnyAtDepth = true;
-        final candidate = _balancedObjectSubstring(text, index);
-        if (candidate != null) {
-          final decoded =
-              _tryDecodeObject(candidate) ??
-              _tryDecodeObject(_repairCommonJson(candidate));
-          if (decoded != null) return decoded;
-        }
-        // Also try closing a truncated JSON object at this position before
-        // descending into nested objects.
-        final repaired = _closeTruncatedJson(text.substring(index));
-        if (repaired != null) {
-          final decoded =
-              _tryDecodeObject(repaired) ??
-              _tryDecodeObject(_repairCommonJson(repaired));
-          if (decoded != null) return decoded;
-        }
-      }
-      if (!foundAnyAtDepth) break;
-    }
-    return null;
+    return AiResponseParser.extractJsonObject(text);
   }
 
   static String _stripThinkingBlocks(String content) {
@@ -1605,92 +1537,6 @@ class AiService {
       text = text.substring(0, openThink);
     }
     return text;
-  }
-
-  static Map<String, dynamic>? _tryDecodeObject(String source) {
-    try {
-      final decoded = jsonDecode(source);
-      if (decoded is Map<String, dynamic>) return decoded;
-      if (decoded is Map) return Map<String, dynamic>.from(decoded);
-    } on FormatException {
-      return null;
-    }
-    return null;
-  }
-
-  /// Returns `source[start..end]` for the balanced `{...}` starting at [start]
-  /// (ignoring braces inside strings), or null if unbalanced.
-  static String? _balancedObjectSubstring(String source, int start) {
-    var depth = 0;
-    var inString = false;
-    var escaped = false;
-    for (var i = start; i < source.length; i++) {
-      final ch = source[i];
-      if (inString) {
-        if (escaped) {
-          escaped = false;
-        } else if (ch == r'\') {
-          escaped = true;
-        } else if (ch == '"') {
-          inString = false;
-        }
-        continue;
-      }
-      if (ch == '"') {
-        inString = true;
-      } else if (ch == '{') {
-        depth++;
-      } else if (ch == '}') {
-        depth--;
-        if (depth == 0) return source.substring(start, i + 1);
-      }
-    }
-    return null;
-  }
-
-  static String _repairCommonJson(String source) {
-    var text = source.replaceAll(RegExp(r'//[^\n\r]*|/\*[\s\S]*?\*/'), '');
-    // Strip trailing commas before } or ].
-    text = text.replaceAllMapped(RegExp(r',\s*([}\]])'), (m) => m[1]!);
-    return text;
-  }
-
-  static String? _closeTruncatedJson(String source) {
-    final closers = <String>[];
-    var inString = false;
-    var escaped = false;
-    for (var i = 0; i < source.length; i++) {
-      final ch = source[i];
-      if (inString) {
-        if (escaped) {
-          escaped = false;
-        } else if (ch == r'\') {
-          escaped = true;
-        } else if (ch == '"') {
-          inString = false;
-        }
-        continue;
-      }
-      if (ch == '"') {
-        inString = true;
-      } else if (ch == '{') {
-        closers.add('}');
-      } else if (ch == '[') {
-        closers.add(']');
-      } else if (ch == '}' || ch == ']') {
-        final match = ch == '}' ? '}' : ']';
-        final index = closers.lastIndexOf(match);
-        if (index < 0) return null;
-        closers.removeAt(index);
-      }
-    }
-    if (closers.isEmpty && !inString) return null;
-    var text = inString ? '$source"' : source;
-    // Strip a dangling key ("...") or trailing comma before closing.
-    text = text.replaceAll(RegExp(r',\s*"[^"\\]*"\s*$'), '');
-    text = text.replaceAll(RegExp(r'\s*,\s*$'), '');
-    text = text.replaceAll(RegExp(r':\s*$'), ':null');
-    return '$text${closers.reversed.join()}';
   }
 
   static num _num(dynamic value, num fallback) {

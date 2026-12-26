@@ -1045,6 +1045,28 @@ void main() {
     expect(find.text('性能优先'), findsOneWidget);
   });
 
+  testWidgets('asks for confirmation before importing native NPU code', (
+    tester,
+  ) async {
+    final store = FakeLocalStore();
+    final service = makeLocalModelService(db, store: store);
+    addTearDown(service.dispose);
+
+    await _pumpScreen(tester, service);
+    await _expandAdvanced(tester);
+    final importButton = find.widgetWithText(PillButton, '导入 NPU 运行库');
+    await tester.ensureVisible(importButton);
+    await tester.tap(importButton);
+    await tester.pumpAndSettle();
+
+    expect(find.text('导入第三方 NPU 运行库？'), findsOneWidget);
+    expect(find.textContaining('会在应用进程中执行的原生代码'), findsOneWidget);
+
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('导入第三方 NPU 运行库？'), findsNothing);
+  });
+
   testWidgets('switches to NPU-first and shows the NPU device', (tester) async {
     final runtime = FakeLocalRuntime()
       ..activeDeviceValue = LocalModelDevice.npu;

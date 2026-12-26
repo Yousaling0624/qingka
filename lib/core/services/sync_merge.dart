@@ -3,42 +3,10 @@ import 'dart:convert';
 import 'package:drift/drift.dart' show Value;
 
 import '../db/app_database.dart';
-import '../models/models.dart';
 import 'backup_codec.dart';
+import 'settings_policy.dart';
 
-/// Which settings take part in multi-device sync.
-///
-/// Device-local keys (caches, notification permissions, UI preferences, seed
-/// versions, backup/sync bookkeeping) stay on the device that wrote them.
-class SyncSettingsPolicy {
-  const SyncSettingsPolicy._();
-
-  static const _excludedPrefixes = <String>[
-    'ai.copy.',
-    'ai.local.',
-    'ai.targets.',
-    'ai.trendAdvice.',
-    'webdav.',
-  ];
-
-  static const _excludedKeys = <String>{
-    SettingsKeys.aiEngine,
-    SettingsKeys.demoHealth,
-    SettingsKeys.notificationHealthEnabled,
-    SettingsKeys.notificationsEnabled,
-    SettingsKeys.healthWeightSyncedAt,
-    SettingsKeys.reduceGlass,
-    SettingsKeys.lastBackupAt,
-    SettingsKeys.foodSeedVersion,
-    SettingsKeys.foodComboSeedVersion,
-  };
-
-  static bool isSyncable(String key) {
-    if (key.startsWith('reminders.')) return false;
-    if (_excludedKeys.contains(key)) return false;
-    return !_excludedPrefixes.any(key.startsWith);
-  }
-}
+export 'settings_policy.dart';
 
 class SyncMergeResult {
   const SyncMergeResult({
@@ -93,28 +61,21 @@ class SyncMerger {
       settings: [],
       fasting: [],
     );
-    final remoteRows = remote ?? empty;
-    final baseRows = base ?? empty;
+    final normalizedLocal = _normalizeBundledFoodIds(local);
+    final remoteRows = _normalizeBundledFoodIds(remote ?? empty);
+    final baseRows = _normalizeBundledFoodIds(base ?? empty);
 
-    // ---- foods (keyed by name so each device's seeded library dedupes) ----
-    final localFoods = _index(local.foods, _foodRow);
+    // ---- foods (bundled rows use deterministic ids; user rows use their uuid)
+    final localFoods = _index(normalizedLocal.foods, _foodRow);
     final remoteFoods = _index(remoteRows.foods, _foodRow);
     final baseFoods = _index(baseRows.foods, _foodRow);
-    final mergedFoodRows = _mergeTable(localFoods, remoteFoods, baseFoods);
-    final mergedFoods = mergedFoodRows.values.map((row) => row.row).toList()
+    final pickedFoodRows = _mergeTable(localFoods, remoteFoods, baseFoods);
+    final mergedFoods = pickedFoodRows.values.map((row) => row.row).toList()
       ..sort((a, b) => a.name.compareTo(b.name));
-
-    final foodIdRemap = <String, String>{};
-    final finalFoodByName = {for (final food in mergedFoods) food.name: food};
-    for (final food in [...local.foods, ...remoteRows.foods]) {
-      final winner = finalFoodByName[food.name];
-      if (winner != null && winner.id != food.id) {
-        foodIdRemap[food.id] = winner.id;
-      }
-    }
+    final mergedFoodRows = _index(mergedFoods, _foodRow);
 
     // ---- meal entries ----
-    final localEntries = _index(local.entries, _entryRow);
+    final localEntries = _index(normalizedLocal.entries, _entryRow);
     final remoteEntries = _index(remoteRows.entries, _entryRow);
     final baseEntries = _index(baseRows.entries, _entryRow);
     final mergedEntryRows = _mergeTable(
@@ -122,21 +83,12 @@ class SyncMerger {
       remoteEntries,
       baseEntries,
     );
-    var mergedEntries = mergedEntryRows.values.map((row) => row.row).toList();
-    if (foodIdRemap.isNotEmpty) {
-      mergedEntries = [
-        for (final entry in mergedEntries)
-          if (entry.foodId != null && foodIdRemap.containsKey(entry.foodId))
-            entry.copyWith(foodId: Value(foodIdRemap[entry.foodId]))
-          else
-            entry,
-      ];
-    }
+    final mergedEntries = mergedEntryRows.values.map((row) => row.row).toList();
     mergedEntries.sort((a, b) => a.id.compareTo(b.id));
     final finalEntryRows = _index(mergedEntries, _entryRow);
 
     // ---- profile ----
-    final localProfile = _index(local.profiles, _profileRow);
+    final localProfile = _index(normalizedLocal.profiles, _profileRow);
     final remoteProfile = _index(remoteRows.profiles, _profileRow);
     final baseProfile = _index(baseRows.profiles, _profileRow);
     final mergedProfiles = _mergeTable(
@@ -146,7 +98,7 @@ class SyncMerger {
     ).values.map((row) => row.row).toList();
 
     // ---- targets (natural key: effectiveFrom) ----
-    final localTargets = _index(local.targets, _targetRow);
+    final localTargets = _index(normalizedLocal.targets, _targetRow);
     final remoteTargets = _index(remoteRows.targets, _targetRow);
     final baseTargets = _index(baseRows.targets, _targetRow);
     final mergedTargetRows =
@@ -170,7 +122,7 @@ class SyncMerger {
     // ---- weight logs ----
     final mergedWeights =
         _mergeTable(
-            _index(local.weights, _weightRow),
+            _index(normalizedLocal.weights, _weightRow),
             _index(remoteRows.weights, _weightRow),
             _index(baseRows.weights, _weightRow),
           ).values.map((row) => row.row).toList()
@@ -179,7 +131,7 @@ class SyncMerger {
     // ---- health samples (keyed by local calendar day) ----
     final mergedHealth =
         _mergeTable(
-            _index(local.health, _healthRow),
+            _index(normalizedLocal.health, _healthRow),
             _index(remoteRows.health, _healthRow),
             _index(baseRows.health, _healthRow),
           ).values.map((row) => row.row).toList()
@@ -187,7 +139,9 @@ class SyncMerger {
 
     // ---- settings ----
     final localSettings = _index(
-      local.settings.where((row) => SyncSettingsPolicy.isSyncable(row.key)),
+      normalizedLocal.settings.where(
+        (row) => SyncSettingsPolicy.isSyncable(row.key),
+      ),
       _settingRow,
     );
     final remoteSettings = _index(
@@ -211,7 +165,7 @@ class SyncMerger {
     // ---- fasting sessions ----
     final mergedFasting =
         _mergeTable(
-            _index(local.fasting, _fastingRow),
+            _index(normalizedLocal.fasting, _fastingRow),
             _index(remoteRows.fasting, _fastingRow),
             _index(baseRows.fasting, _fastingRow),
           ).values.map((row) => row.row).toList()
@@ -220,7 +174,7 @@ class SyncMerger {
     // ---- goal milestones (deterministic ids) ----
     final mergedMilestones =
         _mergeTable(
-            _index(local.goalMilestones, _milestoneRow),
+            _index(normalizedLocal.goalMilestones, _milestoneRow),
             _index(remoteRows.goalMilestones, _milestoneRow),
             _index(baseRows.goalMilestones, _milestoneRow),
           ).values.map((row) => row.row).toList()
@@ -229,7 +183,7 @@ class SyncMerger {
     // ---- weight plans ----
     final mergedPlans =
         _mergeTable(
-            _index(local.weightPlans, _planRow),
+            _index(normalizedLocal.weightPlans, _planRow),
             _index(remoteRows.weightPlans, _planRow),
             _index(baseRows.weightPlans, _planRow),
           ).values.map((row) => row.row).toList()
@@ -255,24 +209,24 @@ class SyncMerger {
             _countDiff(_index(mergedTargets, _targetRow), localTargets) +
             _countDiff(
               _index(mergedWeights, _weightRow),
-              _index(local.weights, _weightRow),
+              _index(normalizedLocal.weights, _weightRow),
             ) +
             _countDiff(
               _index(mergedHealth, _healthRow),
-              _index(local.health, _healthRow),
+              _index(normalizedLocal.health, _healthRow),
             ) +
             _countDiff(_index(mergedSettings, _settingRow), localSettings) +
             _countDiff(
               _index(mergedFasting, _fastingRow),
-              _index(local.fasting, _fastingRow),
+              _index(normalizedLocal.fasting, _fastingRow),
             ) +
             _countDiff(
               _index(mergedMilestones, _milestoneRow),
-              _index(local.goalMilestones, _milestoneRow),
+              _index(normalizedLocal.goalMilestones, _milestoneRow),
             ) +
             _countDiff(
               _index(mergedPlans, _planRow),
-              _index(local.weightPlans, _planRow),
+              _index(normalizedLocal.weightPlans, _planRow),
             ) >
         0;
 
@@ -313,6 +267,8 @@ class SyncMerger {
 
   /// Returns true when two payloads carry the same syncable data.
   static bool payloadsEqual(BackupPayload a, BackupPayload b) {
+    a = _normalizeBundledFoodIds(a);
+    b = _normalizeBundledFoodIds(b);
     if (_countDiff(_index(a.foods, _foodRow), _index(b.foods, _foodRow)) > 0) {
       return false;
     }
@@ -378,6 +334,25 @@ class SyncMerger {
     return true;
   }
 
+  static BackupPayload _normalizeBundledFoodIds(BackupPayload payload) {
+    final remap = <String, String>{};
+    final foods = <Food>[];
+    for (final food in payload.foods) {
+      final stableId = AppDatabase.stableFoodId(food);
+      if (stableId != food.id) remap[food.id] = stableId;
+      foods.add(stableId == food.id ? food : food.copyWith(id: stableId));
+    }
+    if (remap.isEmpty) return payload;
+    final entries = [
+      for (final entry in payload.entries)
+        if (entry.foodId != null && remap.containsKey(entry.foodId))
+          entry.copyWith(foodId: Value(remap[entry.foodId]))
+        else
+          entry,
+    ];
+    return payload.copyWith(foods: foods, entries: entries);
+  }
+
   static Map<String, _Row<T>> _index<T>(
     Iterable<T> rows,
     _Row<T> Function(T row) build,
@@ -385,7 +360,8 @@ class SyncMerger {
     final result = <String, _Row<T>>{};
     for (final row in rows) {
       final entry = build(row);
-      result[entry.key] = entry;
+      final previous = result[entry.key];
+      result[entry.key] = previous == null ? entry : _newer(previous, entry);
     }
     return result;
   }
@@ -431,6 +407,8 @@ class SyncMerger {
     if (localTime != null && remoteTime != null && localTime != remoteTime) {
       return localTime.isAfter(remoteTime) ? local : remote;
     }
+    if (localTime != null && remoteTime == null) return local;
+    if (localTime == null && remoteTime != null) return remote;
     return local.canonical.compareTo(remote.canonical) >= 0 ? local : remote;
   }
 
@@ -469,18 +447,20 @@ class SyncMerger {
   }
 
   static _Row<Food> _foodRow(Food row) {
+    final json = row.toJson()..remove('id');
     return _Row(
-      key: row.name,
-      canonical: _canonicalJson(row.toJson()),
+      key: AppDatabase.foodIdentity(row),
+      canonical: _canonicalJson(json),
       timestamp: row.updatedAt,
       row: row,
     );
   }
 
   static _Row<MealEntry> _entryRow(MealEntry row) {
+    final json = row.toJson()..remove('photoPath');
     return _Row(
       key: row.id,
-      canonical: _canonicalJson(row.toJson()),
+      canonical: _canonicalJson(json),
       timestamp: row.updatedAt,
       row: row,
     );
@@ -510,10 +490,11 @@ class SyncMerger {
   }
 
   static _Row<AppSetting> _settingRow(AppSetting row) {
+    final json = row.toJson()..remove('updatedAt');
     return _Row(
       key: row.key,
-      canonical: _canonicalJson(row.toJson()),
-      timestamp: null,
+      canonical: _canonicalJson(json),
+      timestamp: row.updatedAt,
       row: row,
     );
   }
