@@ -314,8 +314,85 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('近7天活动 280'), findsOneWidget);
+    expect(find.text('近7天活动'), findsOneWidget);
+    expect(find.text('280'), findsOneWidget);
     expect(find.text('演示健康数据 · 在「我的 → 健康数据」接入真实数据'), findsNothing);
+  });
+
+  testWidgets('home fits a 360x640 dark screen at 1.5x text', (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    final now = DateTime(2026, 1, 15, 12);
+    const plan = FastingPlan(enabled: true, startHour: 12);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          activePlanProvider.overrideWith((ref) => Stream.value(null)),
+          todayEntriesProvider.overrideWith(
+            (ref) => Stream.value([makeMealEntry()]),
+          ),
+          macroTargetsProvider.overrideWith(
+            (ref) => const MacroTargets(
+              calories: 1800,
+              proteinG: 120,
+              fatG: 60,
+              carbsG: 195,
+              sodiumMg: 2000,
+            ),
+          ),
+          todayHealthProvider.overrideWith(
+            (ref) async => const HealthSummary(
+              activeCalories: 300,
+              steps: 5000,
+              source: '演示数据',
+            ),
+          ),
+          sevenDayAverageProvider.overrideWith((ref) async => 300),
+          healthDemoProvider.overrideWithValue(true),
+          plannedDeficitProvider.overrideWithValue(500),
+          nowProvider.overrideWith((ref) => Stream.value(now)),
+          fastingPlanProvider.overrideWithValue(plan),
+          fastingStatusProvider.overrideWithValue(plan.status(now)),
+          recommendationsProvider.overrideWith(
+            (ref) async => const RecommendationResult(),
+          ),
+          weightLogsProvider.overrideWith(
+            (ref) => Stream.value([makeWeightLog(weightKg: 74.2)]),
+          ),
+          logStreakProvider.overrideWithValue(
+            const LogStreak(current: 0, longest: 0, todayLogged: false),
+          ),
+          daySummariesProvider.overrideWith(
+            (ref) async => const <DaySummary>[],
+          ),
+          dailyCopyProvider.overrideWith(_FallbackCopyNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark(),
+          home: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(1.5)),
+              child: Scaffold(body: HomeScreen(onOpenLog: () {})),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('今日能量'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('下一餐 · 午餐'), 200);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 }
 

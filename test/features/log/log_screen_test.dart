@@ -123,6 +123,8 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(tester.getSize(find.byType(PageView)).height, greaterThan(78));
+    expect(find.text('剩余'), findsOneWidget);
+    expect(find.text('1800'), findsWidgets);
   });
 
   testWidgets('past day target keeps that day stored activity', (tester) async {
@@ -226,9 +228,7 @@ void main() {
     expect(find.text('2049'), findsNothing);
   });
 
-  testWidgets('horizontal flick over meal cards moves one day forward', (
-    tester,
-  ) async {
+  testWidgets('header arrows step one day forward and back', (tester) async {
     _useTallViewport(tester);
 
     await tester.pumpWidget(_app(overrides: _overrides()));
@@ -240,11 +240,17 @@ void main() {
     );
     expect(find.text(todayLabel), findsOneWidget);
 
-    await tester.fling(find.text('早餐'), const Offset(-320, 0), 1200);
+    await tester.tap(find.byTooltip('后一天'));
     await tester.pumpAndSettle();
 
     expect(find.text(todayLabel), findsNothing);
     expect(find.text(tomorrowLabel), findsOneWidget);
+
+    await tester.tap(find.byTooltip('前一天'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(todayLabel), findsOneWidget);
+    expect(find.text(tomorrowLabel), findsNothing);
   });
 
   testWidgets('horizontal flick on a food row does not change the day', (
@@ -419,6 +425,119 @@ void main() {
     await tester.pump();
     expect(_field(tester, '热量').controller!.text, '349.12');
     expect(_field(tester, '蛋白质').controller!.text, '7.88');
+  });
+
+  testWidgets('quick log bar opens each capture flow for the selected day', (
+    tester,
+  ) async {
+    _useTallViewport(tester);
+
+    final visits = <(String, String?, String?)>[];
+    final router = GoRouter(
+      initialLocation: '/',
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, state) => const Scaffold(body: LogScreen()),
+        ),
+        for (final path in ['/photo', '/describe', '/scan', '/add-food'])
+          GoRoute(
+            path: path,
+            builder: (context, state) {
+              visits.add((
+                state.uri.path,
+                state.uri.queryParameters['meal'],
+                state.uri.queryParameters['day'],
+              ));
+              return const Scaffold(body: Center(child: Text('快捷入口')));
+            },
+          ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: _overrides(),
+        child: MaterialApp.router(
+          theme: AppTheme.light(),
+          routerConfig: router,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    for (final label in ['拍照', '一句话', '扫码', '搜索']) {
+      expect(find.text(label), findsOneWidget);
+    }
+
+    Future<void> open(String label) async {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(find.text('快捷入口'), findsOneWidget);
+      router.go('/');
+      await tester.pumpAndSettle();
+    }
+
+    await open('拍照');
+    await open('一句话');
+    await open('扫码');
+    await open('搜索');
+
+    expect(visits.map((visit) => visit.$1).toList(), [
+      '/photo',
+      '/describe',
+      '/scan',
+      '/add-food',
+    ]);
+    for (final visit in visits) {
+      expect(visit.$2, isNotNull);
+      expect(visit.$3, isNotNull);
+      expect(
+        isSameDay(DateTime.parse(Uri.decodeComponent(visit.$3!)), _selectedDay),
+        isTrue,
+      );
+    }
+    // Camera quick entry requests the camera source explicitly.
+    expect(visits.first.$1, '/photo');
+  });
+
+  testWidgets('log page fits a 360x640 dark screen at 1.5x text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: _overrides(entries: [makeMealEntry()]),
+        child: MaterialApp(
+          theme: AppTheme.dark(),
+          home: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(1.5)),
+              child: const Scaffold(body: LogScreen()),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.scrollUntilVisible(
+      find.text('加餐'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('加餐'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('copy card duplicates the previous day with preserved times', (

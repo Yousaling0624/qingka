@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -15,7 +17,6 @@ import '../../../core/widgets/common.dart';
 /// Card height tuned for two food rows. Every extra ingredient extends the
 /// card, so a recommendation never hides part of its list behind a count hint.
 const double _baseTileHeight = 344;
-const int _compactItemCount = 2;
 
 double _tileHeightFor(BuildContext context, int maxItems) {
   final t = context.tokens;
@@ -28,10 +29,21 @@ double _tileHeightFor(BuildContext context, int maxItems) {
       lineHeight(t.text.bodyStrong) +
       lineHeight(t.text.caption) +
       t.space.hairline;
-  final extraRows = maxItems > _compactItemCount
-      ? maxItems - _compactItemCount
-      : 0;
-  return _baseTileHeight + extraRows * rowExtent;
+  final itemCount = math.max(1, maxItems);
+  // Padding + vertical gaps + the fixed-height log button.
+  final chrome =
+      t.space.card * 2 + t.space.md * 5 + AppMetrics.secondaryButtonHeight;
+  // Tag row, two-line reason, food rows and the macro summary line all scale
+  // with the system text size instead of relying on a fixed card height.
+  final header = math.max(
+    AppMetrics.iconTileSize.toDouble(),
+    lineHeight(t.text.caption) + t.space.sm,
+  );
+  final reason = lineHeight(t.text.caption) * 2;
+  final rows = itemCount * rowExtent;
+  final totals = lineHeight(t.text.caption);
+  final content = chrome + header + reason + rows + totals;
+  return math.max(_baseTileHeight, content.ceilToDouble());
 }
 
 /// "下一餐" suggestions as a paged carousel. Each page is a bento card with

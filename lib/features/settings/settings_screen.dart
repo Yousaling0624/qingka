@@ -84,7 +84,7 @@ class SettingsScreen extends ConsumerWidget {
           ),
         ),
         SizedBox(height: t.space.xxl),
-        const AppSectionTitle(title: '目标'),
+        const AppSectionTitle(title: '计划与方案'),
         SettingsGroup(
           children: [
             SettingsTile(
@@ -108,12 +108,29 @@ class SettingsScreen extends ConsumerWidget {
                         '脂肪 ${targets.fatG.round()}g / 碳水 ${targets.carbsG.round()}g',
               onTap: () => context.push('/settings/targets'),
             ),
+            SettingsTile(
+              icon: Icons.timelapse_rounded,
+              iconColor: t.featureFasting,
+              title: '轻断食',
+              subtitle: plan.enabled
+                  ? '16:8 · ${formatHour(plan.startHour)}–'
+                        '${formatHour(plan.endHour)} · ${plan.mealPlan.label}'
+                  : '三餐模式',
+              onTap: () => context.push('/settings/fasting'),
+            ),
           ],
         ),
         SizedBox(height: t.space.xxl),
-        const AppSectionTitle(title: '记录与数据'),
+        const AppSectionTitle(title: '数据与工具'),
         SettingsGroup(
           children: [
+            SettingsTile(
+              icon: Icons.watch_rounded,
+              iconColor: t.featureHealth,
+              title: '健康数据',
+              subtitle: demo ? '演示数据' : 'Health Connect / 健康通知 · 含基础代谢',
+              onTap: () => context.push('/settings/health'),
+            ),
             SettingsTile(
               icon: Icons.auto_awesome_rounded,
               iconColor: t.featureAi,
@@ -139,29 +156,18 @@ class SettingsScreen extends ConsumerWidget {
               onTap: () => context.push('/settings/ai'),
             ),
             SettingsTile(
-              icon: Icons.watch_rounded,
-              iconColor: t.featureHealth,
-              title: '健康数据',
-              subtitle: demo ? '演示数据' : 'Health Connect / 健康通知 · 含基础代谢',
-              onTap: () => context.push('/settings/health'),
-            ),
-            SettingsTile(
-              icon: Icons.timelapse_rounded,
-              iconColor: t.featureFasting,
-              title: '轻断食',
-              subtitle: plan.enabled
-                  ? '16:8 · ${formatHour(plan.startHour)}–'
-                        '${formatHour(plan.endHour)} · ${plan.mealPlan.label}'
-                  : '三餐模式',
-              onTap: () => context.push('/settings/fasting'),
-            ),
-            SettingsTile(
               icon: Icons.restaurant_menu_rounded,
               iconColor: t.accentStrong,
               title: '我的食物',
               subtitle: '管理自定义食物与 AI 识别菜品',
               onTap: () => context.push('/food/manage'),
             ),
+          ],
+        ),
+        SizedBox(height: t.space.xxl),
+        const AppSectionTitle(title: '备份与同步'),
+        SettingsGroup(
+          children: [
             SettingsTile(
               icon: Icons.backup_rounded,
               iconColor: t.featureBackup,
@@ -179,10 +185,9 @@ class SettingsScreen extends ConsumerWidget {
           ],
         ),
         SizedBox(height: t.space.xxl),
-        const AppSectionTitle(title: '外观'),
+        const AppSectionTitle(title: '外观与通用'),
         const _AppearanceCard(),
-        SizedBox(height: t.space.xxl),
-        const AppSectionTitle(title: '通用'),
+        SizedBox(height: t.space.md),
         SettingsGroup(
           children: [
             SettingsTile(
@@ -358,7 +363,7 @@ class _AppearanceCard extends ConsumerWidget {
     final prefs = ref.watch(uiPreferencesProvider);
     final labels = {for (final (mode, label) in _modes) mode: label};
     return BentoCard(
-      padding: EdgeInsets.all(t.space.lg),
+      padding: EdgeInsets.all(t.space.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -368,7 +373,7 @@ class _AppearanceCard extends ConsumerWidget {
               Text(labels[prefs.themeMode] ?? '', style: t.text.caption),
             ],
           ),
-          SizedBox(height: t.space.md),
+          SizedBox(height: t.space.sm),
           AppSegmentedControl<ThemeMode>(
             values: _modes.map((entry) => entry.$1).toList(),
             selected: prefs.themeMode,
@@ -376,9 +381,9 @@ class _AppearanceCard extends ConsumerWidget {
             onChanged: (mode) =>
                 ref.read(uiPreferencesProvider.notifier).setThemeMode(mode),
           ),
-          SizedBox(height: t.space.lg),
+          SizedBox(height: t.space.md),
           Container(height: t.space.hairline, color: t.divider),
-          SizedBox(height: t.space.lg),
+          SizedBox(height: t.space.md),
           Row(
             children: [
               Text('强调色', style: t.text.bodyStrong),
@@ -386,7 +391,7 @@ class _AppearanceCard extends ConsumerWidget {
               Text(prefs.accentLabel, style: t.text.caption),
             ],
           ),
-          SizedBox(height: t.space.md),
+          SizedBox(height: t.space.sm),
           const AccentPicker(),
         ],
       ),

@@ -107,6 +107,14 @@ void main() {
     expect(find.text('调整建议'), findsOneWidget);
     expect(find.text('本地建议'), findsOneWidget);
     expect(find.text('去调整计划'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('每日热量缺口')).dy,
+      lessThan(tester.getTopLeft(find.text('体重趋势')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('体重趋势')).dy,
+      lessThan(tester.getTopLeft(find.text('AI 建议')).dy),
+    );
 
     await tester.tap(find.text('7 天'));
     await tester.pump();

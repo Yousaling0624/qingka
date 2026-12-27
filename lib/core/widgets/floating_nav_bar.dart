@@ -674,7 +674,10 @@ class _NavItem extends StatelessWidget {
                             ? FontWeight.w600
                             : FontWeight.w500,
                       ),
-                      child: Text(label),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(label, maxLines: 1, softWrap: false),
+                      ),
                     ),
                   ],
                 ),
@@ -698,7 +701,7 @@ class _CameraSlot extends StatelessWidget {
     final t = context.tokens;
     return Semantics(
       button: true,
-      label: '拍照记录，长按查看更多方式',
+      label: '快捷记录，长按直接拍照',
       child: PressableScale(
         onTap: onTap,
         onLongPress: onLongPress,

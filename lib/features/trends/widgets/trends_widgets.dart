@@ -34,33 +34,37 @@ class _AverageRow extends StatelessWidget {
         ? '实际缺口'
         : '摄入超出消耗';
 
-    return SizedBox(
-      height: AppMetrics.halfCardHeight,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: _AverageHalfCard(
-              icon: Icons.restaurant_rounded,
-              accent: t.carbs,
-              label: '平均摄入',
-              value: averageIntake,
-              unit: 'kcal',
-              hint: averageIntake == null ? '记录后显示' : '近 $rangeDays 天',
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: AppMetrics.halfCardHeight),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: _AverageHalfCard(
+                icon: Icons.restaurant_rounded,
+                accent: t.carbs,
+                valueColor: t.textPrimary,
+                label: '平均摄入',
+                value: averageIntake,
+                unit: 'kcal',
+                hint: averageIntake == null ? '记录后显示' : '近 $rangeDays 天',
+              ),
             ),
-          ),
-          SizedBox(width: t.space.gap),
-          Expanded(
-            child: _AverageHalfCard(
-              icon: Icons.trending_down_rounded,
-              accent: deficitColor,
-              label: '平均实际缺口',
-              value: deficit,
-              unit: 'kcal',
-              hint: deficitHint,
+            SizedBox(width: t.space.gap),
+            Expanded(
+              child: _AverageHalfCard(
+                icon: Icons.trending_down_rounded,
+                accent: deficitColor,
+                valueColor: deficitColor,
+                label: '平均实际缺口',
+                value: deficit,
+                unit: 'kcal',
+                hint: deficitHint,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -70,6 +74,7 @@ class _AverageHalfCard extends StatelessWidget {
   const _AverageHalfCard({
     required this.icon,
     required this.accent,
+    required this.valueColor,
     required this.label,
     required this.value,
     required this.unit,
@@ -78,6 +83,7 @@ class _AverageHalfCard extends StatelessWidget {
 
   final IconData icon;
   final Color accent;
+  final Color valueColor;
   final String label;
   final double? value;
   final String unit;
@@ -90,22 +96,28 @@ class _AverageHalfCard extends StatelessWidget {
     return HalfCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           _CardGlyph(icon: icon, color: accent),
-          const Spacer(),
-          StatBlock(
-            label: label,
-            value: amount == null ? '—' : '${amount.round()}',
-            unit: amount == null ? null : unit,
-            color: amount == null ? t.textSecondary : accent,
-            valueStyle: t.text.number,
-          ),
-          SizedBox(height: t.space.xxs),
-          Text(
-            hint,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.text.caption,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              StatBlock(
+                label: label,
+                value: amount == null ? '—' : '${amount.round()}',
+                unit: amount == null ? null : unit,
+                color: amount == null ? t.textSecondary : valueColor,
+                valueStyle: t.text.number,
+              ),
+              SizedBox(height: t.space.xxs),
+              Text(
+                hint,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.text.caption,
+              ),
+            ],
           ),
         ],
       ),
@@ -196,16 +208,20 @@ class _TrendAdviceCard extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('AI 建议', style: t.text.cardTitle),
+                    Row(
+                      children: [
+                        Expanded(child: Text('AI 建议', style: t.text.cardTitle)),
+                        AppTag(
+                          label: fromAi ? 'AI 生成' : '本地建议',
+                          foreground: fromAi ? t.accentStrong : t.textSecondary,
+                          background: fromAi ? t.accentSoft : t.cardMuted,
+                        ),
+                      ],
+                    ),
                     SizedBox(height: t.space.xxxs),
                     Text('基于近 $rangeDays 天的记录', style: t.text.caption),
                   ],
                 ),
-              ),
-              AppTag(
-                label: fromAi ? 'AI 生成' : '本地建议',
-                foreground: fromAi ? t.accentStrong : t.textSecondary,
-                background: fromAi ? t.accentSoft : t.cardMuted,
               ),
               SizedBox(width: t.space.xxs),
               if (state.loading)
@@ -234,11 +250,19 @@ class _TrendAdviceCard extends ConsumerWidget {
             ],
           ),
           SizedBox(height: t.space.md),
-          _AdviceSection(
-            icon: Icons.favorite_rounded,
-            color: t.accentStrong,
-            label: '鼓励',
-            text: advice.encouragement,
+          Container(
+            width: double.infinity,
+            padding: EdgeInsets.all(t.space.md),
+            decoration: BoxDecoration(
+              color: t.accentSoft,
+              borderRadius: BorderRadius.circular(t.radii.nested),
+            ),
+            child: _AdviceSection(
+              icon: Icons.favorite_rounded,
+              color: t.accentStrong,
+              label: '鼓励',
+              text: advice.encouragement,
+            ),
           ),
           SizedBox(height: t.space.md),
           _AdviceSection(
@@ -248,39 +272,52 @@ class _TrendAdviceCard extends ConsumerWidget {
             text: advice.observation,
           ),
           SizedBox(height: t.space.md),
-          Row(
-            children: [
-              Icon(Icons.tune_rounded, size: 16, color: t.carbs),
-              SizedBox(width: t.space.xxs),
-              Text('调整建议', style: t.text.captionStrong),
-            ],
-          ),
-          SizedBox(height: t.space.xs),
-          for (final suggestion in advice.suggestions)
-            Padding(
-              padding: EdgeInsets.only(bottom: t.space.xs),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    margin: EdgeInsets.only(top: t.space.xs),
-                    width: t.space.xs,
-                    height: t.space.xs,
-                    decoration: BoxDecoration(
-                      color: t.accent,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  SizedBox(width: t.space.sm),
-                  Expanded(
-                    child: Text(
-                      suggestion,
-                      style: t.text.body.copyWith(height: 1.45),
-                    ),
-                  ),
-                ],
-              ),
+          Container(
+            width: double.infinity,
+            padding: EdgeInsets.all(t.space.md),
+            decoration: BoxDecoration(
+              color: t.cardMuted,
+              borderRadius: BorderRadius.circular(t.radii.nested),
             ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.tune_rounded, size: 16, color: t.carbs),
+                    SizedBox(width: t.space.xxs),
+                    Text('调整建议', style: t.text.captionStrong),
+                  ],
+                ),
+                SizedBox(height: t.space.xs),
+                for (final suggestion in advice.suggestions)
+                  Padding(
+                    padding: EdgeInsets.only(bottom: t.space.xs),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          margin: EdgeInsets.only(top: t.space.xs),
+                          width: t.space.xs,
+                          height: t.space.xs,
+                          decoration: BoxDecoration(
+                            color: t.accent,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        SizedBox(width: t.space.sm),
+                        Expanded(
+                          child: Text(
+                            suggestion,
+                            style: t.text.body.copyWith(height: 1.45),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
           if (state.error != null) ...[
             SizedBox(height: t.space.xs),
             Row(

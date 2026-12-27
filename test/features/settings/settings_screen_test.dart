@@ -45,7 +45,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('外观'), findsOneWidget);
+    expect(find.text('外观与通用'), findsOneWidget);
+    expect(find.text('计划与方案'), findsOneWidget);
+    expect(find.text('数据与工具'), findsOneWidget);
+    expect(find.text('备份与同步'), findsOneWidget);
     expect(find.text('主题'), findsOneWidget);
     expect(find.text('跟随系统'), findsWidgets);
     expect(find.text('强调色'), findsOneWidget);
@@ -105,5 +108,57 @@ void main() {
     expect(find.text('管理自定义食物与 AI 识别菜品'), findsOneWidget);
     expect(find.text('WebDAV 同步'), findsOneWidget);
     expect(find.text('多设备同步记录、体重与目标'), findsOneWidget);
+  });
+
+  testWidgets('settings fits a 360x640 dark screen at 1.5x text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          profileProvider.overrideWith((ref) => Stream.value(makeProfile())),
+          activePlanProvider.overrideWith((ref) => Stream.value(makePlan())),
+          settingsProvider.overrideWith(
+            (ref) => Stream.value(const <String, String>{}),
+          ),
+          macroTargetsProvider.overrideWithValue(
+            const MacroTargets(
+              calories: 1800,
+              proteinG: 120,
+              fatG: 60,
+              carbsG: 195,
+              sodiumMg: 2000,
+            ),
+          ),
+          aiConfigProvider.overrideWith((ref) async => AiConfig.defaults),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark(),
+          home: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(1.5)),
+              child: const Scaffold(body: SettingsScreen()),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.scrollUntilVisible(find.text('外观与通用'), 200);
+    await tester.pumpAndSettle();
+    expect(find.text('强调色'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('清空本机数据'), 200);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 }

@@ -61,6 +61,32 @@ void main() {
     expect(selected, 2);
   });
 
+  testWidgets('nav fits a narrow 360dp screen at 1.5x text', (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    await tester.pumpWidget(_host(index: 0));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    for (final label in ['首页', '记录', '趋势', '我的']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    expect(find.byIcon(Icons.photo_camera_rounded), findsOneWidget);
+  });
+
+  testWidgets('camera semantics advertise the quick-log sheet', (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(_host(index: 0));
+
+    expect(find.bySemanticsLabel('快捷记录，长按直接拍照'), findsOneWidget);
+    handle.dispose();
+  });
+
   testWidgets('camera supports tap and long press', (tester) async {
     var taps = 0;
     var longPresses = 0;

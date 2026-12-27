@@ -23,18 +23,33 @@ class _DeficitTrendCard extends StatelessWidget {
     final deficit = averageDeficit;
     final burn = averageBurn;
     final hasPlan = plannedDeficit > 0;
+    final stackedHeader = MediaQuery.textScalerOf(context).scale(1) > 1.25;
+    final burnLabel = burn == null
+        ? null
+        : Text('日均消耗 ${burn.round()} kcal', style: t.text.caption);
 
     return BentoCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(child: Text('每日热量缺口', style: t.text.cardTitle)),
-              if (burn != null)
-                Text('日均消耗 ${burn.round()} kcal', style: t.text.caption),
-            ],
-          ),
+          if (stackedHeader)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('每日热量缺口', style: t.text.cardTitle),
+                if (burnLabel != null) ...[
+                  SizedBox(height: t.space.xxs),
+                  burnLabel,
+                ],
+              ],
+            )
+          else
+            Row(
+              children: [
+                Expanded(child: Text('每日热量缺口', style: t.text.cardTitle)),
+                ?burnLabel,
+              ],
+            ),
           if (!hasData) ...[
             SizedBox(height: t.space.md),
             const _DeficitPlaceholder(),
@@ -62,7 +77,7 @@ class _DeficitTrendCard extends StatelessWidget {
                     positive: t.accent,
                     negative: t.warning,
                     zero: t.track,
-                    missing: t.divider,
+                    missing: t.textTertiary,
                     baseline: t.divider,
                     planned: t.textSecondary,
                     barWidth: t.space.sm,
@@ -111,7 +126,7 @@ class _DeficitTrendCard extends StatelessWidget {
                     color: t.textSecondary,
                     label: '计划 ${plannedDeficit.round()}',
                   ),
-                _LegendDot(color: t.divider, label: '未记录'),
+                _LegendDot(color: t.textTertiary, label: '未记录'),
               ],
             ),
           ],
@@ -183,40 +198,52 @@ class _DeficitBarPainter extends CustomPainter {
     if (values.isEmpty) return;
 
     final mid = size.height / 2;
-    canvas.drawRect(
-      Rect.fromLTWH(0, mid - 0.5, size.width, 1),
-      Paint()..color = baseline,
-    );
-
+    var hasPositive = false;
+    var hasNegative = false;
     var maxAbs = 200.0;
     for (final value in values) {
-      if (value != null) maxAbs = math.max(maxAbs, value.abs());
+      if (value == null) continue;
+      if (value > 0) hasPositive = true;
+      if (value < 0) hasNegative = true;
+      maxAbs = math.max(maxAbs, value.abs());
     }
     if (plannedDeficit > 0) {
+      hasPositive = true;
       maxAbs = math.max(maxAbs, plannedDeficit);
     }
+
+    final baselineY = hasPositive && !hasNegative
+        ? size.height - 2
+        : hasNegative && !hasPositive
+        ? 2.0
+        : mid;
+    canvas.drawRect(
+      Rect.fromLTWH(0, baselineY - 0.5, size.width, 1),
+      Paint()..color = baseline,
+    );
 
     final slot = size.width / values.length;
     final width = math.min(barWidth, slot * 0.62);
     final corner = Radius.circular(math.min(radius, width / 2));
-    final maxBar = math.max(0.0, mid - 4);
+    final maxUp = math.max(0.0, baselineY - 4);
+    final maxDown = math.max(0.0, size.height - baselineY - 4);
 
     for (var i = 0; i < values.length; i++) {
       final value = values[i];
       final left = slot * i + (slot - width) / 2;
       if (value == null) {
-        _drawStub(canvas, mid, left, width, corner, missing);
+        _drawStub(canvas, baselineY, left, width, corner, missing);
         continue;
       }
       if (value == 0) {
-        _drawStub(canvas, mid, left, width, corner, zero);
+        _drawStub(canvas, baselineY, left, width, corner, zero);
         continue;
       }
       final ratio = value.abs() / maxAbs;
-      final barHeight = math.max(3.0, maxBar * ratio);
+      final barHeight = math.max(3.0, (value > 0 ? maxUp : maxDown) * ratio);
       final rect = value > 0
-          ? Rect.fromLTWH(left, mid - barHeight, width, barHeight)
-          : Rect.fromLTWH(left, mid, width, barHeight);
+          ? Rect.fromLTWH(left, baselineY - barHeight, width, barHeight)
+          : Rect.fromLTWH(left, baselineY, width, barHeight);
       canvas.drawRRect(
         RRect.fromRectAndRadius(rect, corner),
         Paint()..color = value > 0 ? positive : negative,
@@ -225,7 +252,7 @@ class _DeficitBarPainter extends CustomPainter {
 
     if (plannedDeficit > 0) {
       final ratio = plannedDeficit / maxAbs;
-      final y = (mid - maxBar * ratio).clamp(1.0, size.height - 1);
+      final y = (baselineY - maxUp * ratio).clamp(1.0, size.height - 1);
       _drawDashedLine(canvas, size.width, y);
     }
   }
@@ -249,13 +276,13 @@ class _DeficitBarPainter extends CustomPainter {
 
   void _drawStub(
     Canvas canvas,
-    double mid,
+    double baseline,
     double left,
     double width,
     Radius corner,
     Color color,
   ) {
-    final rect = Rect.fromLTWH(left, mid - 1, width, 2);
+    final rect = Rect.fromLTWH(left, baseline - 1, width, 2);
     canvas.drawRRect(
       RRect.fromRectAndRadius(rect, corner),
       Paint()..color = color,
