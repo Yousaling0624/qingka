@@ -1,5 +1,31 @@
 part of '../trends_screen.dart';
 
+({double min, double max, double interval}) _weightScale(
+  Iterable<double> values, {
+  int targetTicks = 4,
+  double minimumInterval = 0,
+}) {
+  final low = values.reduce(math.min);
+  final high = values.reduce(math.max);
+  final pad = math.max(0.5, (high - low) * 0.12);
+  final paddedSpan = high - low + pad * 2;
+  final rawInterval = paddedSpan / targetTicks;
+  final exponent = (math.log(rawInterval) / math.ln10).floor();
+  final magnitude = math.pow(10, exponent).toDouble();
+  final fraction = rawInterval / magnitude;
+  final niceFraction = fraction < 1.5
+      ? 1.0
+      : fraction < 3.0
+      ? 2.0
+      : fraction < 7.0
+      ? 5.0
+      : 10.0;
+  final interval = math.max(niceFraction * magnitude, minimumInterval);
+  final min = ((low - pad) / interval).floorToDouble() * interval;
+  final max = ((high + pad) / interval).ceilToDouble() * interval;
+  return (min: min, max: max, interval: interval);
+}
+
 class _WeightTrendCard extends StatelessWidget {
   const _WeightTrendCard({
     required this.weights,
@@ -17,6 +43,7 @@ class _WeightTrendCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final hasChart = weights.length >= 2;
+    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.25;
 
     if (weights.isEmpty) {
       return BentoCard(
@@ -63,7 +90,7 @@ class _WeightTrendCard extends StatelessWidget {
             goalWeight: goalWeight,
           ),
           if (hasChart) ...[
-            SizedBox(height: t.space.lg),
+            SizedBox(height: largeText ? t.space.xl : t.space.lg),
             _WeightChart(weights: weights),
           ],
         ],
@@ -198,10 +225,18 @@ class _WeightChartState extends State<_WeightChart> {
     final weights = widget.weights;
     final selectedIndex = _safeIndex;
     final selected = selectedIndex == null ? null : weights[selectedIndex];
-    final minY = weights.map((weight) => weight.weightKg).reduce(math.min) - 2;
-    final maxY = weights.map((weight) => weight.weightKg).reduce(math.max) + 2;
-    final range = maxY - minY;
-    final interval = range <= 4.5 ? 1.0 : (range / 4).ceilToDouble();
+    final textScale = MediaQuery.textScalerOf(context)
+        .scale(1)
+        .clamp(1.0, 1.5)
+        .toDouble();
+    final scale = _weightScale(
+      weights.map((weight) => weight.weightKg),
+      targetTicks: textScale > 1.25 ? 3 : 4,
+      minimumInterval: textScale > 1.25 ? 1 : 0,
+    );
+    final minY = scale.min;
+    final maxY = scale.max;
+    final interval = scale.interval;
     final spots = [
       for (var i = 0; i < weights.length; i++)
         FlSpot(i.toDouble(), weights[i].weightKg),
@@ -211,7 +246,7 @@ class _WeightChartState extends State<_WeightChart> {
     return Semantics(
       label: '体重趋势折线图，共 ${weights.length} 次记录',
       child: SizedBox(
-        height: 200,
+        height: 200 + (textScale - 1) * 40,
         width: double.infinity,
         child: LineChart(
           key: ValueKey<int>(weights.length),
@@ -250,15 +285,17 @@ class _WeightChartState extends State<_WeightChart> {
               leftTitles: AxisTitles(
                 sideTitles: SideTitles(
                   showTitles: true,
-                  reservedSize: 38,
+                  reservedSize: 38 + (textScale - 1) * 40,
                   interval: interval,
                   getTitlesWidget: (value, meta) => SideTitleWidget(
                     meta: meta,
                     space: t.space.xs,
                     child: Text(
-                      interval < 1
-                          ? value.toStringAsFixed(1)
-                          : value.round().toString(),
+                      interval == interval.roundToDouble()
+                          ? value.round().toString()
+                          : value.toStringAsFixed(1),
+                      maxLines: 1,
+                      softWrap: false,
                       style: t.text.caption,
                     ),
                   ),
@@ -267,7 +304,7 @@ class _WeightChartState extends State<_WeightChart> {
               bottomTitles: AxisTitles(
                 sideTitles: SideTitles(
                   showTitles: true,
-                  reservedSize: 24,
+                  reservedSize: 24 + (textScale - 1) * 24,
                   interval: 1,
                   getTitlesWidget: (value, meta) {
                     final index = value.round();
@@ -287,6 +324,8 @@ class _WeightChartState extends State<_WeightChart> {
                       space: t.space.xs,
                       child: Text(
                         formatShortDate(weights[index].loggedAt),
+                        maxLines: 1,
+                        softWrap: false,
                         style: t.text.caption,
                       ),
                     );

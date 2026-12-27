@@ -111,15 +111,7 @@ class HomeScreen extends ConsumerWidget {
 
     return AppPageScaffold(
       title: dailyCopy.greeting,
-      titleSuffix: dailyCopy.fromAi
-          ? Icon(
-              Icons.auto_awesome_rounded,
-              size: AppFontSizes.s14,
-              color: t.featureAi,
-            )
-          : null,
       subtitle: formatDateCn(now),
-      subtitleSecondary: dailyCopy.tip,
       actions: [
         AppTag(
           label: streak.current > 1
@@ -141,13 +133,15 @@ class HomeScreen extends ConsumerWidget {
         await ref.read(todayHealthProvider.future);
       },
       children: [
+        _DailyTipLine(tip: dailyCopy.tip, fromAi: dailyCopy.fromAi),
         if (demoHealth) ...[
+          SizedBox(height: t.space.xs),
           PressableScale(
             onTap: () => context.push('/settings/health'),
             child: const _DemoLine(),
           ),
-          SizedBox(height: t.space.gap),
         ],
+        SizedBox(height: t.space.gap),
         StaggeredEntrance(
           index: 0,
           child: _EnergyCard(
@@ -165,57 +159,41 @@ class HomeScreen extends ConsumerWidget {
         SizedBox(height: t.space.gap),
         StaggeredEntrance(
           index: 1,
-          child: SizedBox(
-            height: AppMetrics.halfCardHeight,
-            child: Row(
-              children: [
-                Expanded(
-                  child: _FastingHalfCard(
-                    plan: plan,
-                    status: fasting,
-                    now: now,
-                    onTap: () => context.push('/settings/fasting'),
-                  ),
-                ),
-                SizedBox(width: t.space.gap),
-                Expanded(
-                  child: _WeightHalfCard(
-                    weights: planLogs,
-                    fallbackWeight: profile.weightKg,
-                    onTap: addWeight,
-                  ),
-                ),
-              ],
-            ),
+          child: _HalfCardRow(
+            children: [
+              _FastingHalfCard(
+                plan: plan,
+                status: fasting,
+                now: now,
+                onTap: () => context.push('/settings/fasting'),
+              ),
+              _WeightHalfCard(
+                weights: planLogs,
+                fallbackWeight: profile.weightKg,
+                onTap: addWeight,
+              ),
+            ],
           ),
         ),
         SizedBox(height: t.space.gap),
         StaggeredEntrance(
           index: 2,
-          child: SizedBox(
-            height: AppMetrics.halfCardHeight,
-            child: Row(
-              children: [
-                Expanded(
-                  child: _TodayHalfCard(
-                    entryCount: entries.length,
-                    calories: totals.calories,
-                    onTap: onOpenLog,
-                  ),
-                ),
-                SizedBox(width: t.space.gap),
-                Expanded(
-                  child: _SevenDayHalfCard(
-                    summaries: summaries,
-                    deficit: actualDeficit,
-                    plannedDeficit: plannedDeficit,
-                  ),
-                ),
-              ],
-            ),
+          child: _HalfCardRow(
+            children: [
+              _TodayHalfCard(
+                entryCount: entries.length,
+                calories: totals.calories,
+                onTap: onOpenLog,
+              ),
+              _SevenDayHalfCard(
+                summaries: summaries,
+                deficit: actualDeficit,
+                plannedDeficit: plannedDeficit,
+              ),
+            ],
           ),
         ),
-        SizedBox(height: t.space.xxl),
+        SizedBox(height: t.space.gap),
         const StaggeredEntrance(index: 3, child: RecommendationCard()),
       ],
     );

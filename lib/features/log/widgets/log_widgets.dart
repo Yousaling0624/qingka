@@ -197,65 +197,280 @@ class _SummaryCard extends StatelessWidget {
     final t = context.tokens;
     final hasTarget = targetCalories != null;
     final over = remaining < 0;
+    final remainingColor = !hasTarget
+        ? t.textSecondary
+        : over
+        ? t.warningStrong
+        : t.accentStrong;
+    final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.25;
+    final hero = _SummaryHero(
+      label: over ? '超出' : '剩余',
+      value: hasTarget ? formatNutrient(remaining.abs()) : '暂无',
+      unit: hasTarget ? 'kcal' : null,
+      color: remainingColor,
+    );
+    final facts = _SummaryFacts(
+      intake: formatNutrient(intake),
+      target: hasTarget ? formatNutrient(targetCalories!) : '暂无',
+      hasTarget: hasTarget,
+      align: stacked ? CrossAxisAlignment.start : CrossAxisAlignment.end,
+    );
 
     return BentoCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: StatBlock(
-                  label: '摄入',
-                  value: formatNutrient(intake),
-                  unit: 'kcal',
-                  align: CrossAxisAlignment.center,
-                  valueStyle: t.text.number,
-                ),
-              ),
-              _StatDivider(color: t.divider),
-              Expanded(
-                child: StatBlock(
-                  label: '目标',
-                  value: hasTarget ? formatNutrient(targetCalories!) : '暂无',
-                  unit: hasTarget ? 'kcal' : null,
-                  align: CrossAxisAlignment.center,
-                  valueStyle: t.text.number,
-                ),
-              ),
-              _StatDivider(color: t.divider),
-              Expanded(
-                child: StatBlock(
-                  label: over ? '超出' : '剩余',
-                  value: hasTarget ? formatNutrient(remaining.abs()) : '暂无',
-                  unit: hasTarget ? 'kcal' : null,
-                  color: !hasTarget
-                      ? t.textSecondary
-                      : over
-                      ? t.warningStrong
-                      : t.accentStrong,
-                  align: CrossAxisAlignment.center,
-                  valueStyle: t.text.number,
-                ),
-              ),
-            ],
-          ),
+          if (stacked) ...[
+            hero,
+            SizedBox(height: t.space.md),
+            facts,
+          ] else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(child: hero),
+                SizedBox(width: t.space.md),
+                facts,
+              ],
+            ),
           SizedBox(height: t.space.lg),
-          ProgressBar(value: progress, color: accent, height: t.space.sm),
+          ProgressBar(value: progress, color: accent, height: t.space.xs),
         ],
       ),
     );
   }
 }
 
-class _StatDivider extends StatelessWidget {
-  const _StatDivider({required this.color});
+class _SummaryHero extends StatelessWidget {
+  const _SummaryHero({
+    required this.label,
+    required this.value,
+    required this.unit,
+    required this.color,
+  });
 
+  final String label;
+  final String value;
+  final String? unit;
   final Color color;
 
   @override
   Widget build(BuildContext context) {
-    return Container(width: 1, height: 32, color: color);
+    final t = context.tokens;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: t.text.captionStrong),
+        SizedBox(height: t.space.xxs),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Flexible(
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.text.numberLarge.copyWith(color: color),
+              ),
+            ),
+            if (unit != null) ...[
+              SizedBox(width: t.space.xs),
+              Text(unit!, style: t.text.unit),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _SummaryFacts extends StatelessWidget {
+  const _SummaryFacts({
+    required this.intake,
+    required this.target,
+    required this.hasTarget,
+    required this.align,
+  });
+
+  final String intake;
+  final String target;
+  final bool hasTarget;
+  final CrossAxisAlignment align;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: align,
+      children: [
+        _SummaryMetric(label: '摄入', value: intake, unit: 'kcal'),
+        SizedBox(height: t.space.xs),
+        _SummaryMetric(
+          label: '目标',
+          value: target,
+          unit: hasTarget ? 'kcal' : null,
+        ),
+      ],
+    );
+  }
+}
+
+class _SummaryMetric extends StatelessWidget {
+  const _SummaryMetric({
+    required this.label,
+    required this.value,
+    required this.unit,
+  });
+
+  final String label;
+  final String value;
+  final String? unit;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        Text(label, style: t.text.caption),
+        SizedBox(width: t.space.sm),
+        Flexible(
+          child: Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.text.numberSmall,
+          ),
+        ),
+        if (unit != null) ...[
+          SizedBox(width: t.space.xxs),
+          Text(unit!, style: t.text.nav),
+        ],
+      ],
+    );
+  }
+}
+
+/// Compact quick-entry strip on the log page: camera, one-line AI log,
+/// barcode scan and food search all start from here for the selected day.
+class _QuickLogBar extends StatelessWidget {
+  const _QuickLogBar({
+    required this.onCamera,
+    required this.onDescribe,
+    required this.onScan,
+    required this.onSearch,
+  });
+
+  final VoidCallback onCamera;
+  final VoidCallback onDescribe;
+  final VoidCallback onScan;
+  final VoidCallback onSearch;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return BentoCard(
+      padding: EdgeInsets.symmetric(
+        horizontal: t.space.xs,
+        vertical: t.space.xxs,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _QuickLogAction(
+              icon: Icons.photo_camera_rounded,
+              color: t.accentStrong,
+              label: '拍照',
+              semanticLabel: '拍照识别',
+              onTap: onCamera,
+            ),
+          ),
+          Expanded(
+            child: _QuickLogAction(
+              icon: Icons.auto_awesome_rounded,
+              color: t.featureAi,
+              label: '一句话',
+              semanticLabel: '一句话记录',
+              onTap: onDescribe,
+            ),
+          ),
+          Expanded(
+            child: _QuickLogAction(
+              icon: Icons.qr_code_scanner_rounded,
+              color: t.protein,
+              label: '扫码',
+              semanticLabel: '扫码添加',
+              onTap: onScan,
+            ),
+          ),
+          Expanded(
+            child: _QuickLogAction(
+              icon: Icons.search_rounded,
+              color: t.carbs,
+              label: '搜索',
+              semanticLabel: '搜索添加食物',
+              onTap: onSearch,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickLogAction extends StatelessWidget {
+  const _QuickLogAction({
+    required this.icon,
+    required this.color,
+    required this.label,
+    required this.semanticLabel,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String label;
+  final String semanticLabel;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      excludeSemantics: true,
+      child: PressableScale(
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: t.space.xs),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              FeatureIcon(
+                icon: icon,
+                color: color,
+                size: AppSpacing.s32,
+                iconSize: AppSpacing.s18,
+              ),
+              SizedBox(height: t.space.xs),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.text.captionStrong.copyWith(color: t.textPrimary),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -388,27 +603,28 @@ class _MealSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final total = entries.fold<double>(0, (sum, entry) => sum + entry.calories);
-    final addButton = AppIconButton(
-      icon: Icons.add_rounded,
-      tooltip: '添加${mealTypeLabel(mealType)}',
-      filled: true,
-      size: AppSpacing.s32,
-      iconSize: AppSpacing.s18,
-      onTap: onAdd,
-    );
+    final addButton = _MealAddButton(mealType: mealType, onTap: onAdd);
 
     if (entries.isEmpty) {
-      return SizedBox(
-        height: AppMetrics.compactRowHeight,
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: t.space.lg),
-          child: Row(
-            children: [
-              Text(mealTypeLabel(mealType), style: t.text.bodyStrong),
-              SizedBox(width: t.space.sm),
-              Expanded(child: Text('还没记录', style: t.text.caption)),
-              addButton,
-            ],
+      // The whole empty row is the tap target, so an unlogged meal is one
+      // comfortable press instead of hunting for a small plus.
+      return Tooltip(
+        message: '添加${mealTypeLabel(mealType)}',
+        child: PressableScale(
+          onTap: onAdd,
+          child: Container(
+            constraints: const BoxConstraints(
+              minHeight: AppMetrics.compactRowHeight,
+            ),
+            padding: EdgeInsets.only(left: t.space.lg, right: t.space.md),
+            child: Row(
+              children: [
+                Text(mealTypeLabel(mealType), style: t.text.bodyStrong),
+                SizedBox(width: t.space.sm),
+                Expanded(child: Text('还没记录', style: t.text.caption)),
+                const _MealAddCircle(),
+              ],
+            ),
           ),
         ),
       );
@@ -420,7 +636,7 @@ class _MealSection extends StatelessWidget {
         SizedBox(
           height: AppMetrics.compactRowHeight,
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: t.space.lg),
+            padding: EdgeInsets.only(left: t.space.lg, right: t.space.sm),
             child: Row(
               children: [
                 Expanded(
@@ -431,9 +647,9 @@ class _MealSection extends StatelessWidget {
                 ),
                 Text(
                   '${formatNutrient(total)} kcal',
-                  style: t.text.numberSmall.copyWith(color: t.textSecondary),
+                  style: t.text.captionStrong,
                 ),
-                SizedBox(width: t.space.sm),
+                SizedBox(width: t.space.xs),
                 addButton,
               ],
             ),
@@ -447,6 +663,48 @@ class _MealSection extends StatelessWidget {
             onDelete: () => onDelete(entry),
           ),
       ],
+    );
+  }
+}
+
+class _MealAddCircle extends StatelessWidget {
+  const _MealAddCircle();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Container(
+      width: AppSpacing.s32,
+      height: AppSpacing.s32,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: t.cardMuted, shape: BoxShape.circle),
+      child: Icon(
+        Icons.add_rounded,
+        size: AppSpacing.s18,
+        color: t.textSecondary,
+      ),
+    );
+  }
+}
+
+class _MealAddButton extends StatelessWidget {
+  const _MealAddButton({required this.mealType, required this.onTap});
+
+  final String mealType;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: '添加${mealTypeLabel(mealType)}',
+      child: PressableScale(
+        onTap: onTap,
+        child: const SizedBox(
+          width: AppSpacing.s44,
+          height: AppSpacing.s44,
+          child: Center(child: _MealAddCircle()),
+        ),
+      ),
     );
   }
 }
@@ -551,7 +809,7 @@ class _EntryThumbnail extends StatelessWidget {
     final t = context.tokens;
     final fallback = FeatureIcon(
       icon: _mealIcon(entry.mealType),
-      color: t.accentStrong,
+      color: t.textSecondary,
       size: AppSpacing.s40,
       iconSize: AppSpacing.s20,
     );

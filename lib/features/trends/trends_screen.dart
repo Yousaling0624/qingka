@@ -105,21 +105,12 @@ class _TrendsScreenState extends ConsumerState<TrendsScreen> {
           onChanged: (range) => setState(() => _range = range),
         ),
         SizedBox(height: t.space.gap),
-        _PeriodReportCard(
-          period: _reportPeriod,
-          onPeriodChanged: (period) => setState(() => _reportPeriod = period),
+        _AverageRow(
+          averageIntake: avgIntake,
+          averageDeficit: avgDeficit,
+          rangeDays: _range,
+          plannedDeficit: plannedDeficit,
         ),
-        SizedBox(height: t.space.gap),
-        _WeightTrendCard(
-          weights: selectedWeights,
-          projection: projection,
-          goalWeight: goalWeight,
-          onAddWeight: () => _addWeight(context, profile, planLogs),
-        ),
-        SizedBox(height: t.space.gap),
-        _GoalMilestoneCard(progress: progress),
-        SizedBox(height: t.space.gap),
-        _StreakCard(streak: streak, now: now),
         SizedBox(height: t.space.gap),
         _DeficitTrendCard(
           summaries: selectedSummaries,
@@ -129,14 +120,21 @@ class _TrendsScreenState extends ConsumerState<TrendsScreen> {
           plannedDeficit: plannedDeficit,
         ),
         SizedBox(height: t.space.gap),
-        _AverageRow(
-          averageIntake: avgIntake,
-          averageDeficit: avgDeficit,
-          rangeDays: _range,
-          plannedDeficit: plannedDeficit,
+        _WeightTrendCard(
+          weights: selectedWeights,
+          projection: projection,
+          goalWeight: goalWeight,
+          onAddWeight: () => _addWeight(context, profile, planLogs),
         ),
         SizedBox(height: t.space.gap),
         _TrendAdviceCard(rangeDays: _range),
+        SizedBox(height: t.space.gap),
+        _GoalAndStreakCard(progress: progress, streak: streak, now: now),
+        SizedBox(height: t.space.gap),
+        _PeriodReportCard(
+          period: _reportPeriod,
+          onPeriodChanged: (period) => setState(() => _reportPeriod = period),
+        ),
       ],
     );
   }

@@ -68,7 +68,18 @@ class _PeriodReportCard extends ConsumerWidget {
             onChanged: onPeriodChanged,
           ),
           SizedBox(height: t.space.md),
-          Text(report.conclusion, style: t.text.body.copyWith(height: 1.45)),
+          Container(
+            width: double.infinity,
+            padding: EdgeInsets.all(t.space.md),
+            decoration: BoxDecoration(
+              color: t.accentSoft,
+              borderRadius: BorderRadius.circular(t.radii.nested),
+            ),
+            child: Text(
+              report.conclusion,
+              style: t.text.body.copyWith(height: 1.45),
+            ),
+          ),
           SizedBox(height: t.space.md),
           _ReportMetricRow(
             children: [
@@ -141,39 +152,52 @@ class _PeriodReportCard extends ConsumerWidget {
             ),
           ],
           SizedBox(height: t.space.md),
-          Row(
-            children: [
-              Icon(Icons.tune_rounded, size: 16, color: t.carbs),
-              SizedBox(width: t.space.xxs),
-              Text('下阶段建议', style: t.text.captionStrong),
-            ],
-          ),
-          SizedBox(height: t.space.xs),
-          for (final suggestion in report.suggestions)
-            Padding(
-              padding: EdgeInsets.only(bottom: t.space.xs),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    margin: EdgeInsets.only(top: t.space.xs),
-                    width: t.space.xs,
-                    height: t.space.xs,
-                    decoration: BoxDecoration(
-                      color: t.accent,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  SizedBox(width: t.space.sm),
-                  Expanded(
-                    child: Text(
-                      suggestion,
-                      style: t.text.body.copyWith(height: 1.45),
-                    ),
-                  ),
-                ],
-              ),
+          Container(
+            width: double.infinity,
+            padding: EdgeInsets.all(t.space.md),
+            decoration: BoxDecoration(
+              color: t.cardMuted,
+              borderRadius: BorderRadius.circular(t.radii.nested),
             ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.tune_rounded, size: 16, color: t.carbs),
+                    SizedBox(width: t.space.xxs),
+                    Text('下阶段建议', style: t.text.captionStrong),
+                  ],
+                ),
+                SizedBox(height: t.space.xs),
+                for (final suggestion in report.suggestions)
+                  Padding(
+                    padding: EdgeInsets.only(bottom: t.space.xs),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          margin: EdgeInsets.only(top: t.space.xs),
+                          width: t.space.xs,
+                          height: t.space.xs,
+                          decoration: BoxDecoration(
+                            color: t.accent,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        SizedBox(width: t.space.sm),
+                        Expanded(
+                          child: Text(
+                            suggestion,
+                            style: t.text.body.copyWith(height: 1.45),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ],
       ),
     );

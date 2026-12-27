@@ -1,7 +1,39 @@
 part of '../trends_screen.dart';
 
-class _GoalMilestoneCard extends StatelessWidget {
-  const _GoalMilestoneCard({required this.progress});
+/// Goal milestones and the logging streak share one bento card. They are
+/// secondary to the trend charts, so combining them trims a card of padding
+/// and a gap without burying either summary.
+class _GoalAndStreakCard extends StatelessWidget {
+  const _GoalAndStreakCard({
+    required this.progress,
+    required this.streak,
+    required this.now,
+  });
+
+  final WeightGoalProgress progress;
+  final LogStreak streak;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return BentoCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _GoalMilestoneSection(progress: progress),
+          SizedBox(height: t.space.md),
+          Container(height: t.space.hairline, color: t.divider),
+          SizedBox(height: t.space.md),
+          _StreakSection(streak: streak, now: now),
+        ],
+      ),
+    );
+  }
+}
+
+class _GoalMilestoneSection extends StatelessWidget {
+  const _GoalMilestoneSection({required this.progress});
 
   final WeightGoalProgress progress;
 
@@ -9,15 +41,13 @@ class _GoalMilestoneCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     if (!progress.hasGoal) {
-      return BentoCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('目标进度', style: t.text.cardTitle),
-            SizedBox(height: t.space.xs),
-            Text('设定目标体重并记录后，这里会显示达标里程碑', style: t.text.caption),
-          ],
-        ),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('目标进度', style: t.text.cardTitle),
+          SizedBox(height: t.space.xs),
+          Text('设定目标体重并记录后，这里会显示达标里程碑', style: t.text.caption),
+        ],
       );
     }
 
@@ -27,8 +57,9 @@ class _GoalMilestoneCard extends StatelessWidget {
         : '距目标还差 ${remaining.toStringAsFixed(1)} kg · 已解锁 '
               '${progress.achievedCount}/${progress.milestones.length} 个节点';
 
-    return BentoCard(
-      semanticLabel: '目标进度 ${progress.percent}%',
+    return Semantics(
+      container: true,
+      label: '目标进度 ${progress.percent}%',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -49,9 +80,9 @@ class _GoalMilestoneCard extends StatelessWidget {
               fontWeight: progress.goalReached ? FontWeight.w500 : null,
             ),
           ),
-          SizedBox(height: t.space.md),
+          SizedBox(height: t.space.sm),
           ProgressBar(value: progress.progress, color: t.accentStrong),
-          SizedBox(height: t.space.md),
+          SizedBox(height: t.space.sm),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -78,8 +109,8 @@ class _MilestoneNodeTile extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 26,
-          height: 26,
+          width: AppSpacing.s24,
+          height: AppSpacing.s24,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: achieved ? t.accentStrong : t.cardMuted,
@@ -88,7 +119,7 @@ class _MilestoneNodeTile extends StatelessWidget {
           ),
           child: Icon(
             achieved ? Icons.check_rounded : Icons.flag_outlined,
-            size: 14,
+            size: AppSpacing.s14,
             color: achieved ? t.onAccent : t.textTertiary,
           ),
         ),
@@ -116,8 +147,8 @@ class _MilestoneNodeTile extends StatelessWidget {
   }
 }
 
-class _StreakCard extends StatelessWidget {
-  const _StreakCard({required this.streak, required this.now});
+class _StreakSection extends StatelessWidget {
+  const _StreakSection({required this.streak, required this.now});
 
   final LogStreak streak;
   final DateTime now;
@@ -134,8 +165,9 @@ class _StreakCard extends StatelessWidget {
     ];
     final accent = t.fasting;
 
-    return BentoCard(
-      semanticLabel: '连续记录 ${streak.current} 天',
+    return Semantics(
+      container: true,
+      label: '连续记录 ${streak.current} 天',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -155,7 +187,7 @@ class _StreakCard extends StatelessWidget {
               Text('天', style: t.text.caption),
             ],
           ),
-          SizedBox(height: t.space.md),
+          SizedBox(height: t.space.sm),
           Row(
             children: [
               for (final day in days)
@@ -164,8 +196,8 @@ class _StreakCard extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Container(
-                        width: 24,
-                        height: 24,
+                        width: AppSpacing.s24,
+                        height: AppSpacing.s24,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: streak.isActive(day)
@@ -174,7 +206,11 @@ class _StreakCard extends StatelessWidget {
                           shape: BoxShape.circle,
                         ),
                         child: streak.isActive(day)
-                            ? Icon(Icons.check_rounded, size: 14, color: accent)
+                            ? Icon(
+                                Icons.check_rounded,
+                                size: AppSpacing.s14,
+                                color: accent,
+                              )
                             : null,
                       ),
                       SizedBox(height: t.space.xxs),

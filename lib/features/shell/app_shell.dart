@@ -119,8 +119,11 @@ class _AppShellState extends ConsumerState<AppShell>
         bottomNavigationBar: FloatingNavBar(
           index: _index,
           onSelect: (value) => setState(() => _index = value),
-          onCameraTap: _openCamera,
-          onCameraLongPress: _showCameraMenu,
+          // Tapping the centre button opens the quick-log sheet (camera is the
+          // primary action inside); long-press remains a shortcut straight to
+          // the camera for regular users.
+          onCameraTap: _showCameraMenu,
+          onCameraLongPress: _openCamera,
         ),
       ),
     );

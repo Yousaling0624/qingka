@@ -6,6 +6,42 @@ String _clock(Duration duration) {
   return '${safe.inHours}:$minutes';
 }
 
+class _DailyTipLine extends StatelessWidget {
+  const _DailyTipLine({required this.tip, required this.fromAi});
+
+  final String tip;
+  final bool fromAi;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: EdgeInsets.only(top: t.space.xxxs),
+          child: Icon(
+            fromAi
+                ? Icons.auto_awesome_rounded
+                : Icons.tips_and_updates_outlined,
+            size: AppSpacing.s16,
+            color: fromAi ? t.featureAi : t.textTertiary,
+          ),
+        ),
+        SizedBox(width: t.space.xs),
+        Expanded(
+          child: Text(
+            tip,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: t.text.caption,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _DemoLine extends StatelessWidget {
   const _DemoLine();
 
@@ -89,6 +125,34 @@ class _HalfHeader extends StatelessWidget {
   }
 }
 
+/// Two half-width cards that share the taller card's height. A minimum height
+/// keeps the rhythm on regular screens while intrinsic sizing lets the pair
+/// grow instead of clipping at large text scales.
+class _HalfCardRow extends StatelessWidget {
+  const _HalfCardRow({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: AppMetrics.halfCardHeight),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0) SizedBox(width: t.space.gap),
+              Expanded(child: children[i]),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _EnergyCard extends StatelessWidget {
   const _EnergyCard({
     required this.intake,
@@ -155,6 +219,9 @@ class _EnergyCard extends StatelessWidget {
       ),
     ];
 
+    final heroLabel = hasTarget ? (over ? '已超出' : '还可吃') : '今日已摄入';
+    final heroValue = hasTarget ? remaining.abs() : intake;
+
     return BentoCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -171,72 +238,83 @@ class _EnergyCard extends StatelessWidget {
                 TextButton(onPressed: onSetTarget, child: const Text('设置目标')),
             ],
           ),
-          SizedBox(height: t.space.lg),
-          RingGroup(rings: rings),
-          SizedBox(height: t.space.lg),
-          Container(height: t.space.hairline, color: t.divider),
           SizedBox(height: t.space.md),
+          Text(
+            heroLabel,
+            style: t.text.captionStrong.copyWith(
+              color: over ? overColor : t.textSecondary,
+            ),
+          ),
+          SizedBox(height: t.space.xxs),
           Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      hasTarget ? (over ? '已超出' : '还可吃') : '今日已摄入',
-                      style: t.text.caption.copyWith(
-                        color: over ? overColor : null,
-                      ),
-                    ),
-                    SizedBox(height: t.space.xxxs),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        Flexible(
-                          child: AnimatedNumber(
-                            value: hasTarget ? remaining.abs() : intake,
-                            fractionDigits: 1,
-                            formatter: formatNutrient,
-                            style: t.text.numberLarge.copyWith(
-                              color: over ? overColor : t.textPrimary,
-                            ),
-                            semanticsLabel:
-                                '${hasTarget ? (over ? '已超出' : '还可吃') : '今日已摄入'} '
-                                '${formatNutrient(hasTarget ? remaining.abs() : intake)} 千卡',
-                          ),
-                        ),
-                        SizedBox(width: t.space.xs),
-                        Text('kcal', style: t.text.unit),
-                      ],
-                    ),
-                  ],
+              Flexible(
+                child: AnimatedNumber(
+                  value: heroValue,
+                  fractionDigits: 1,
+                  formatter: formatNutrient,
+                  style: t.text.numberHero.copyWith(
+                    color: over ? overColor : t.textPrimary,
+                  ),
+                  semanticsLabel: '$heroLabel ${formatNutrient(heroValue)} 千卡',
                 ),
               ),
-              SizedBox(width: t.space.sm),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text('基础代谢 ${bmr.round()}', style: t.text.caption),
-                  SizedBox(height: t.space.xxxs),
-                  Text(
-                    '近7天活动 ${activeCalories.round()}',
-                    style: t.text.caption,
-                  ),
-                  SizedBox(height: t.space.xxxs),
-                  Text(
-                    '计划缺口 ${plannedDeficit.round()}',
-                    style: t.text.caption.copyWith(
-                      color: plannedDeficit > 0 ? t.accentStrong : null,
-                    ),
-                  ),
-                ],
+              SizedBox(width: t.space.xs),
+              Text('kcal', style: t.text.unit),
+            ],
+          ),
+          SizedBox(height: t.space.lg),
+          RingGroup(rings: rings),
+          SizedBox(height: t.space.md),
+          Container(height: t.space.hairline, color: t.divider),
+          SizedBox(height: t.space.md),
+          Wrap(
+            spacing: t.space.lg,
+            runSpacing: t.space.xs,
+            children: [
+              _MetaStat(label: '基础代谢', value: '${bmr.round()}'),
+              _MetaStat(label: '近7天活动', value: '${activeCalories.round()}'),
+              _MetaStat(
+                label: '计划缺口',
+                value: '${plannedDeficit.round()}',
+                valueColor: plannedDeficit > 0 ? t.accentStrong : null,
               ),
             ],
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Quiet label/value pair for secondary energy facts. The [Wrap] around these
+/// lets them flow onto a second line at narrow widths or large text scales.
+class _MetaStat extends StatelessWidget {
+  const _MetaStat({required this.label, required this.value, this.valueColor});
+
+  final String label;
+  final String value;
+  final Color? valueColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        Text(label, style: t.text.caption),
+        SizedBox(width: t.space.xxs),
+        Text(
+          value,
+          style: t.text.captionStrong.copyWith(
+            color: valueColor ?? t.textPrimary,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -263,25 +341,33 @@ class _FastingHalfCard extends StatelessWidget {
       semanticLabel: '轻断食设置',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           _HalfHeader(
             icon: Icons.timelapse_rounded,
             color: accent,
             title: '轻断食',
           ),
-          const Spacer(),
-          Text(
-            plan.enabled ? _clock(status.remaining(now)) : '未开启',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.text.numberLarge.copyWith(color: accent),
-          ),
-          SizedBox(height: t.space.xxxs),
-          Text(
-            plan.enabled ? '${status.label} · ${plan.mealPlan.label}' : '三餐模式',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.text.caption,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                plan.enabled ? _clock(status.remaining(now)) : '未开启',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.text.numberLarge.copyWith(color: accent),
+              ),
+              SizedBox(height: t.space.xxxs),
+              Text(
+                plan.enabled
+                    ? '${status.label} · ${plan.mealPlan.label}'
+                    : '三餐模式',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.text.caption,
+              ),
+            ],
           ),
         ],
       ),
@@ -313,43 +399,50 @@ class _WeightHalfCard extends StatelessWidget {
       semanticLabel: '记录体重',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           _HalfHeader(
             icon: Icons.monitor_weight_outlined,
             color: t.fat,
             title: '体重',
           ),
-          const Spacer(),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Flexible(
-                child: AnimatedNumber(
-                  value: current,
-                  fractionDigits: 1,
-                  style: t.text.numberLarge,
-                  semanticsLabel: '当前体重 ${current.toStringAsFixed(1)} 千克',
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Flexible(
+                    child: AnimatedNumber(
+                      value: current,
+                      fractionDigits: 1,
+                      style: t.text.numberLarge,
+                      semanticsLabel: '当前体重 ${current.toStringAsFixed(1)} 千克',
+                    ),
+                  ),
+                  SizedBox(width: t.space.xxs),
+                  Text('kg', style: t.text.caption),
+                ],
+              ),
+              SizedBox(height: t.space.xxxs),
+              Text(
+                change == null
+                    ? '点按记录体重'
+                    : '较首次 ${change > 0 ? '+' : ''}'
+                          '${change.toStringAsFixed(1)} kg',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.text.caption.copyWith(
+                  color: change == null
+                      ? t.textSecondary
+                      : change <= 0
+                      ? t.accentStrong
+                      : t.warningStrong,
                 ),
               ),
-              SizedBox(width: t.space.xxs),
-              Text('kg', style: t.text.caption),
             ],
-          ),
-          SizedBox(height: t.space.xxxs),
-          Text(
-            change == null
-                ? '点按记录体重'
-                : '较首次 ${change > 0 ? '+' : ''}${change.toStringAsFixed(1)} kg',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.text.caption.copyWith(
-              color: change == null
-                  ? t.textSecondary
-                  : change <= 0
-                  ? t.accentStrong
-                  : t.warningStrong,
-            ),
           ),
         ],
       ),
@@ -376,34 +469,42 @@ class _TodayHalfCard extends StatelessWidget {
       semanticLabel: '打开今日记录',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           _HalfHeader(
             icon: Icons.restaurant_rounded,
             color: t.carbs,
             title: '今日记录',
           ),
-          const Spacer(),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Flexible(
-                child: AnimatedNumber(
-                  value: entryCount.toDouble(),
-                  style: t.text.numberLarge,
-                  semanticsLabel: '今日 $entryCount 条记录',
-                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Flexible(
+                    child: AnimatedNumber(
+                      value: entryCount.toDouble(),
+                      style: t.text.numberLarge,
+                      semanticsLabel: '今日 $entryCount 条记录',
+                    ),
+                  ),
+                  SizedBox(width: t.space.xxs),
+                  Text('条', style: t.text.caption),
+                ],
               ),
-              SizedBox(width: t.space.xxs),
-              Text('条', style: t.text.caption),
+              SizedBox(height: t.space.xxxs),
+              Text(
+                entryCount == 0
+                    ? '点按开始记录'
+                    : '共 ${formatNutrient(calories)} kcal',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.text.caption,
+              ),
             ],
-          ),
-          SizedBox(height: t.space.xxxs),
-          Text(
-            entryCount == 0 ? '点按开始记录' : '共 ${formatNutrient(calories)} kcal',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.text.caption,
           ),
         ],
       ),
@@ -442,28 +543,34 @@ class _SevenDayHalfCard extends StatelessWidget {
       semanticLabel: '近 7 天热量缺口',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           _HalfHeader(
             icon: Icons.bar_chart_rounded,
             color: t.accent,
             title: '近 7 天实际缺口',
           ),
-          const Spacer(),
-          SizedBox(
-            width: double.infinity,
-            child: MiniBarChart(values: values, height: 40),
-          ),
-          SizedBox(height: t.space.xxs),
-          Text(
-            logged.isEmpty
-                ? '记录几天后看趋势'
-                : plannedDeficit > 0
-                ? '日均 ${average >= 0 ? '+' : ''}${formatNutrient(average)} · '
-                      '计划 ${formatNutrient(plannedDeficit)}'
-                : '日均 ${average >= 0 ? '+' : ''}${formatNutrient(average)} kcal',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.text.caption,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: double.infinity,
+                child: MiniBarChart(values: values, height: 40),
+              ),
+              SizedBox(height: t.space.xxs),
+              Text(
+                logged.isEmpty
+                    ? '记录几天后看趋势'
+                    : plannedDeficit > 0
+                    ? '日均 ${average >= 0 ? '+' : ''}${formatNutrient(average)} · '
+                          '计划 ${formatNutrient(plannedDeficit)}'
+                    : '日均 ${average >= 0 ? '+' : ''}${formatNutrient(average)} kcal',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.text.caption,
+              ),
+            ],
           ),
         ],
       ),
