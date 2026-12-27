@@ -2,17 +2,17 @@ part of '../log_screen.dart';
 
 /// Horizontal week pager. Each page is one Monday-first calendar week; tapping
 /// a day selects it, while swiping only moves the visible week.
-class _WeekPager extends StatefulWidget {
+class _WeekPager extends ConsumerStatefulWidget {
   const _WeekPager({required this.selectedDay, required this.onSelect});
 
   final DateTime selectedDay;
   final ValueChanged<DateTime> onSelect;
 
   @override
-  State<_WeekPager> createState() => _WeekPagerState();
+  ConsumerState<_WeekPager> createState() => _WeekPagerState();
 }
 
-class _WeekPagerState extends State<_WeekPager> {
+class _WeekPagerState extends ConsumerState<_WeekPager> {
   /// Monday before the earliest selectable day (2020-01-01).
   static final DateTime _anchor = DateTime(2019, 12, 30);
   static const int _weekCount = 1040;
@@ -59,7 +59,7 @@ class _WeekPagerState extends State<_WeekPager> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final today = startOfDay(DateTime.now());
+    final today = startOfDay(ref.watch(clockProvider)());
     final caption = t.text.caption;
     final weekdayHeight =
         MediaQuery.textScalerOf(context).scale(caption.fontSize ?? 0) *
@@ -695,7 +695,7 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
   Future<void> _loadUnits() async {
     final foodId = widget.entry.foodId;
     if (foodId == null) return;
-    final food = await ref.read(databaseProvider).getFoodById(foodId);
+    final food = await ref.read(foodRepositoryProvider).getById(foodId);
     if (!mounted || food == null) return;
     final units = resolveFoodUnits(
       unitsJson: food.unitsJson,
@@ -1020,8 +1020,8 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
                       if (!ok) return;
                       if (!context.mounted) return;
                       await ref
-                          .read(databaseProvider)
-                          .deleteMealEntry(entry.id);
+                          .read(mealLogRepositoryProvider)
+                          .deleteEntry(entry.id);
                       if (!context.mounted) return;
                       Navigator.of(context).pop();
                     },
@@ -1064,20 +1064,18 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       await ref
-          .read(databaseProvider)
-          .updateMealEntry(
-            entry.id,
-            MealEntriesCompanion(
-              grams: Value(grams!),
-              unitLabel: Value(unit?.label ?? ''),
-              unitGrams: Value<double?>(unit?.grams),
-              unitAmount: Value<double?>(unit == null ? null : _amountValue),
-              calories: Value(_caloriesValue!),
-              proteinG: Value(_proteinValue!),
-              fatG: Value(_fatValue!),
-              carbsG: Value(_carbsValue!),
-              sodiumMg: Value(_sodiumValue!),
-            ),
+          .read(mealLogRepositoryProvider)
+          .updateEntry(
+            entryId: entry.id,
+            grams: grams!,
+            unitLabel: unit?.label ?? '',
+            unitGrams: unit?.grams,
+            unitAmount: unit == null ? null : _amountValue,
+            calories: _caloriesValue!,
+            proteinG: _proteinValue!,
+            fatG: _fatValue!,
+            carbsG: _carbsValue!,
+            sodiumMg: _sodiumValue!,
           );
       if (!mounted) return;
       Navigator.of(context).pop();

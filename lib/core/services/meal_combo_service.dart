@@ -1,7 +1,28 @@
 import 'dart:math' as math;
 
 import '../data/meal_combos.dart';
+import '../db/app_database.dart';
 import '../models/models.dart';
+
+/// A typed combo alias match and the optional local food row it resolves to.
+class MealComboLookup {
+  const MealComboLookup({required this.combo, this.food});
+
+  final MealCombo combo;
+  final Food? food;
+}
+
+/// Single resolver shared by typed food lookup and conversational logging.
+abstract final class MealComboResolver {
+  static Future<MealComboLookup?> resolve(AppDatabase db, String query) async {
+    final combo = MealComboLibrary.byName(query);
+    if (combo == null) return null;
+    return MealComboLookup(
+      combo: combo,
+      food: await db.findFoodByName(combo.name),
+    );
+  }
+}
 
 /// Folds AI-recognized sub-items back into one whole-meal record when the
 /// result clearly matches a curated combo (rice bowl, bento, noodle soup...).

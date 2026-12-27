@@ -7,9 +7,11 @@ import 'milestone_service.dart';
 /// Single write path for logging a weight so profile weight and goal
 /// milestones stay in sync from every entry point (home and trends).
 class WeightLogService {
-  WeightLogService(this.db);
+  WeightLogService(this.db, {DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
 
   final AppDatabase db;
+  final DateTime Function() _clock;
 
   /// Adds a weight log, updates the profile weight and syncs milestones.
   /// Returns milestones unlocked by this entry (empty when none).
@@ -26,7 +28,7 @@ class WeightLogService {
       WeightLogsCompanion.insert(
         id: const Uuid().v4(),
         weightKg: weightKg,
-        loggedAt: at ?? DateTime.now(),
+        loggedAt: at ?? _clock(),
       ),
     );
     if (profile == null) return const [];
@@ -39,11 +41,12 @@ class WeightLogService {
             final start = startOfDay(plan.startAt);
             return !log.loggedAt.isBefore(start);
           }).toList();
-    final result = await MilestoneService(db).syncWeightMilestones(
-      goalWeightKg: plan?.goalWeightKg ?? profile.goalWeightKg,
-      startWeightKg: plan?.startWeightKg,
-      logs: logs,
-    );
+    final result = await MilestoneService(db, clock: _clock)
+        .syncWeightMilestones(
+          goalWeightKg: plan?.goalWeightKg ?? profile.goalWeightKg,
+          startWeightKg: plan?.startWeightKg,
+          logs: logs,
+        );
     return result.newlyAchieved;
   }
 }

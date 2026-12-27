@@ -1,10 +1,9 @@
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/db/app_database.dart';
 import '../../core/providers.dart';
+import '../../core/repositories/profile_settings_repository.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
 import '../../core/widgets/app_card.dart';
@@ -36,7 +35,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     _age = TextEditingController(
       text: profile == null
           ? '30'
-          : (DateTime.now().year - profile.birthYear).toString(),
+          : ref
+                .read(profileSettingsRepositoryProvider)
+                .ageFromBirthYear(profile.birthYear)
+                .toString(),
     );
     _height = TextEditingController(
       text: profile?.heightCm.toStringAsFixed(0) ?? '175',
@@ -86,27 +88,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final db = ref.read(databaseProvider);
-      await db.transaction(() async {
-        await db.saveProfile(
-          ProfilesCompanion(
-            sex: Value(_sex),
-            birthYear: Value(DateTime.now().year - age),
-            heightCm: Value(height),
-            weightKg: Value(weight),
-            goalWeightKg: Value(goal),
-            activityLevel: Value(_activity),
-            weeklyRateKg: Value(_weeklyRate),
-          ),
-        );
-        await ref
-            .read(weightPlanServiceProvider)
-            .syncProfileGoals(
-              goalWeightKg: goal,
-              weeklyRateKg: _weeklyRate,
-              activityLevel: _activity,
-            );
-      });
+      await ref
+          .read(profileSettingsRepositoryProvider)
+          .saveProfile(
+            sex: _sex,
+            age: age,
+            heightCm: height,
+            weightKg: weight,
+            goalWeightKg: goal,
+            activityLevel: _activity,
+            weeklyRateKg: _weeklyRate,
+          );
       if (!mounted) return;
       Navigator.of(context).pop();
       messenger.showSnackBar(

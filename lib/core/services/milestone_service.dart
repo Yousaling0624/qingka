@@ -14,9 +14,11 @@ class MilestoneSyncResult {
 
 /// Reconciles persisted goal-progress milestones with the weight history.
 class MilestoneService {
-  MilestoneService(this.db);
+  MilestoneService(this.db, {DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
 
   final AppDatabase db;
+  final DateTime Function() _clock;
 
   /// Records any weight milestone nodes newly reached by [logs].
   ///
@@ -29,7 +31,7 @@ class MilestoneService {
     double? startWeightKg,
     DateTime? now,
   }) async {
-    final reference = now ?? DateTime.now();
+    final reference = now ?? _clock();
     final sorted =
         logs.where((log) => !log.loggedAt.isAfter(reference)).toList()
           ..sort((a, b) => a.loggedAt.compareTo(b.loggedAt));

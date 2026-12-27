@@ -264,4 +264,27 @@ void main() {
       expect(plan.dailyDeficit, 420);
     },
   );
+
+  test('plan timestamps use the injected clock when omitted', () async {
+    await seedProfile(weightKg: 80, goalWeightKg: 70);
+    final fixed = DateTime(2026, 4, 1, 9);
+    final clocked = WeightPlanService(db, clock: () => fixed);
+
+    final plan = await clocked.createPlan(
+      startWeightKg: 80,
+      goalWeightKg: 70,
+      weeklyRateKg: -0.5,
+      activityLevel: 'moderate',
+    );
+    expect(plan.startAt, fixed);
+    expect((await db.getWeightLogs()).single.loggedAt, fixed);
+
+    final resetAt = fixed.add(const Duration(days: 3));
+    final reset = await WeightPlanService(
+      db,
+      clock: () => resetAt,
+    ).resetActivePlan();
+    expect(reset.startAt, resetAt);
+    expect((await db.getWeightLogs()).last.loggedAt, resetAt);
+  });
 }

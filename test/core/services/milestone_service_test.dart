@@ -108,4 +108,25 @@ void main() {
       expect(await db.getWeightLogs(), hasLength(2));
     },
   );
+
+  test('WeightLogService stamps loggedAt from the injected clock', () async {
+    final fixed = DateTime(2026, 4, 1, 9);
+    await db.saveProfile(
+      ProfilesCompanion.insert(
+        sex: 'male',
+        birthYear: 1996,
+        heightCm: 175,
+        weightKg: 80,
+        goalWeightKg: 70,
+        activityLevel: 'moderate',
+        weeklyRateKg: -0.5,
+      ),
+    );
+    final profile = await db.getProfile();
+    await WeightLogService(
+      db,
+      clock: () => fixed,
+    ).logWeight(weightKg: 75, profile: profile);
+    expect((await db.getWeightLogs()).single.loggedAt, fixed);
+  });
 }

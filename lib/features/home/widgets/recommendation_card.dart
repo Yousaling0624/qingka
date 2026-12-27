@@ -1,12 +1,10 @@
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:uuid/uuid.dart';
 
-import '../../../core/db/app_database.dart';
 import '../../../core/models/models.dart';
 import '../../../core/providers.dart';
+import '../../../core/repositories/meal_log_repository.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/dates.dart';
@@ -194,27 +192,10 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
   }
 
   Future<void> _log(MealRecommendation recommendation, String meal) async {
-    final db = ref.read(databaseProvider);
-    const uuid = Uuid();
-    final now = DateTime.now();
     try {
-      for (final item in recommendation.items) {
-        await db.addMealEntry(
-          MealEntriesCompanion.insert(
-            id: uuid.v4(),
-            eatenAt: now,
-            mealType: meal,
-            foodId: Value(item.food.id),
-            name: item.food.name,
-            grams: item.grams,
-            calories: item.calories,
-            proteinG: item.proteinG,
-            fatG: item.fatG,
-            carbsG: item.carbsG,
-            sodiumMg: item.sodiumMg,
-          ),
-        );
-      }
+      await ref
+          .read(mealLogRepositoryProvider)
+          .logRecommendation(recommendation, mealType: meal);
       if (!mounted) return;
       AppMotion.successHaptic();
       showAppSnack(

@@ -57,10 +57,9 @@ class BarcodeProduct {
 
   /// Builds a temporary [Food] view for portion sheets or editing forms before
   /// the row is persisted.
-  Food toFood() {
+  Food toFood(DateTime now) {
     final existing = existingFood;
     if (existing != null) return existing;
-    final now = DateTime.now();
     return Food(
       id: foodId,
       name: name,
@@ -147,11 +146,18 @@ class BarcodeLookupResult {
 /// alias when an existing same-name food is reused, so repeat scans work
 /// offline without adding a separate table or schema migration.
 class BarcodeFoodService {
-  BarcodeFoodService(this.db, {Dio? dio, this.foodLibrary, this.aiConfigLoader})
-    : _dio = dio ?? _defaultDio();
+  BarcodeFoodService(
+    this.db, {
+    Dio? dio,
+    this.foodLibrary,
+    this.aiConfigLoader,
+    DateTime Function()? clock,
+  }) : _dio = dio ?? _defaultDio(),
+       _clock = clock ?? DateTime.now;
 
   final AppDatabase db;
   final Dio _dio;
+  final DateTime Function() _clock;
 
   /// Session cache of remote barcode results (keyed by the scanned code) so
   /// rescanning the same barcode doesn't repeat network lookups. Local `Foods`
@@ -967,7 +973,7 @@ class BarcodeFoodService {
     }
     await db.updateFood(product.toCompanion().copyWith(id: Value(barcodeId)));
     await db.setSetting(_aliasKeyFor(barcode), barcodeId);
-    return (await db.getFoodById(barcodeId)) ?? product.toFood();
+    return (await db.getFoodById(barcodeId)) ?? product.toFood(_clock());
   }
 
   static BarcodeProduct _productFromFood(String barcode, Food food) {

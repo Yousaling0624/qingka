@@ -1,16 +1,14 @@
 import 'dart:io';
 
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:uuid/uuid.dart';
 
-import '../../core/db/app_database.dart';
 import '../../core/models/local_model.dart';
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
+import '../../core/repositories/meal_log_repository.dart';
 import '../../core/services/ai_service.dart';
 import '../../core/services/meal_combo_service.dart';
 import '../../core/theme/app_tokens.dart';
@@ -75,17 +73,8 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
   double get _totalCalories =>
       _items.fold(0.0, (sum, item) => sum + item.calories);
 
-  DateTime get _eatenAt {
-    final now = DateTime.now();
-    if (isSameDay(widget.day, now)) return now;
-    final hour = switch (_meal) {
-      'breakfast' => 8,
-      'lunch' => 12,
-      'dinner' => 18,
-      _ => 15,
-    };
-    return DateTime(widget.day.year, widget.day.month, widget.day.day, hour);
-  }
+  DateTime get _eatenAt =>
+      ref.read(mealLogRepositoryProvider).eatenAtFor(widget.day, _meal);
 
   Future<void> _pick(ImageSource source) async {
     try {
@@ -190,41 +179,19 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final db = ref.read(databaseProvider);
       final library = ref.read(foodLibraryServiceProvider);
       final isMock = _result?.mock ?? false;
       final eatenAt = _eatenAt;
-      // One transaction for the whole batch: a failure while saving item N
-      // must not leave items 1..N-1 behind as half a meal.
-      await db.transaction(() async {
-        for (final item in _items) {
-          String? foodId;
-          try {
-            foodId = isMock
-                ? (await db.findFoodByName(item.name))?.id
-                : await library.ensureFood(item);
-          } catch (_) {
-            // A failed library write must not block recording the meal.
-          }
-          await db.addMealEntry(
-            MealEntriesCompanion.insert(
-              id: const Uuid().v4(),
-              eatenAt: eatenAt,
-              mealType: _meal,
-              foodId: Value(foodId),
-              name: item.name,
-              grams: item.grams,
-              calories: item.calories,
-              proteinG: item.proteinG,
-              fatG: item.fatG,
-              carbsG: item.carbsG,
-              sodiumMg: item.sodiumMg,
-              photoPath: Value(item.photoPath ?? _imagePath),
-              aiConfidence: Value(item.confidence),
-            ),
+      await ref
+          .read(mealLogRepositoryProvider)
+          .recordPhotoItems(
+            items: _items,
+            eatenAt: eatenAt,
+            mealType: _meal,
+            mock: isMock,
+            library: library,
+            fallbackPhotoPath: _imagePath,
           );
-        }
-      });
       if (mounted && !isMock) ref.invalidate(foodsProvider);
       if (!mounted) return;
       Navigator.of(context).pop();

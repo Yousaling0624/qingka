@@ -83,6 +83,14 @@ void main() {
       expect(sample.sourceLabel, '华为运动健康');
     });
 
+    test('uses the injected clock when now is omitted', () {
+      final sample = NotificationHealthParser.parseToday([
+        _item('今日步数 6,600 步', at: DateTime(2026, 5, 1, 9)),
+      ], clock: () => DateTime(2026, 5, 1, 12));
+      expect(sample, isNotNull);
+      expect(sample!.steps, 6600);
+    });
+
     test('normalises full-width digits and punctuation', () {
       final sample = _parse('今日步数 ８，２３４ 步\n活动热量 ３２０．５ 千卡');
       expect(sample!.steps, 8234);

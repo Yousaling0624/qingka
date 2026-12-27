@@ -13,9 +13,11 @@ import '../utils/nutrition.dart';
 /// profile keeps the current goal/rate/activity mirrored so existing budget,
 /// AI and trend code continues to read the active plan's numbers.
 class WeightPlanService {
-  WeightPlanService(this.db);
+  WeightPlanService(this.db, {DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
 
   final AppDatabase db;
+  final DateTime Function() _clock;
 
   /// Creates an active plan from the existing profile/target for installs
   /// that predate multi-plan support. No-op when an active plan exists or the
@@ -32,7 +34,7 @@ class WeightPlanService {
       sex: profile.sex,
       weightKg: profile.weightKg,
       heightCm: profile.heightCm,
-      age: NutritionMath.ageFromBirthYear(profile.birthYear),
+      age: NutritionMath.ageFromBirthYear(profile.birthYear, now: _clock()),
     );
     final active = NutritionMath.estimatedActiveCalories(profile.activityLevel);
     final requestedDeficit = NutritionMath.dailyDeficitFromWeeklyRate(
@@ -102,13 +104,13 @@ class WeightPlanService {
     if (profile == null) {
       throw StateError('还没有个人资料，无法创建计划');
     }
-    final now = startAt ?? DateTime.now();
+    final now = startAt ?? _clock();
     final safeRate = weeklyRateKg > 0 ? -weeklyRateKg : weeklyRateKg;
     final bmr = NutritionMath.bmr(
       sex: profile.sex,
       weightKg: startWeightKg,
       heightCm: profile.heightCm,
-      age: NutritionMath.ageFromBirthYear(profile.birthYear),
+      age: NutritionMath.ageFromBirthYear(profile.birthYear, now: _clock()),
     );
     final active = NutritionMath.estimatedActiveCalories(activityLevel);
     final requestedDeficit =
@@ -193,7 +195,7 @@ class WeightPlanService {
     if (active == null) {
       throw StateError('还没有进行中的计划');
     }
-    final now = at ?? DateTime.now();
+    final now = at ?? _clock();
     final logs = await db.getWeightLogs();
     final profile = await db.getProfile();
     final current =

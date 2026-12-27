@@ -18,6 +18,13 @@ void main() {
       final year = DateTime.now().year;
       expect(NutritionMath.ageFromBirthYear(year - 30), 30);
     });
+
+    test('age can be derived from an injected date', () {
+      expect(
+        NutritionMath.ageFromBirthYear(1990, now: DateTime(2026, 1, 1)),
+        36,
+      );
+    });
   });
 
   group('NutritionMath.estimatedActiveCalories', () {

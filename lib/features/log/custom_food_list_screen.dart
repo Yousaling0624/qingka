@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/db/app_database.dart';
 import '../../core/providers.dart';
+import '../../core/repositories/food_repository.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/food_source.dart';
@@ -111,9 +112,9 @@ class CustomFoodListScreen extends ConsumerWidget {
       destructive: true,
     );
     if (!ok || !context.mounted) return;
-    final db = ref.read(databaseProvider);
+    final repository = ref.read(foodRepositoryProvider);
     try {
-      await db.deleteFood(food.id);
+      await repository.deleteFood(food.id);
       ref.invalidate(foodsProvider);
       ref.invalidate(foodHistoryProvider);
       ref.invalidate(manageableFoodsProvider);
@@ -124,7 +125,7 @@ class CustomFoodListScreen extends ConsumerWidget {
         action: SnackBarAction(
           label: '撤销',
           onPressed: () async {
-            await db.updateFood(food.toCompanion(false));
+            await repository.restoreFood(food);
             ref.invalidate(foodsProvider);
             ref.invalidate(foodHistoryProvider);
             ref.invalidate(manageableFoodsProvider);

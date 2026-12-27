@@ -379,8 +379,9 @@ abstract final class NotificationHealthParser {
   static NotificationHealthSample? parseToday(
     List<NotificationHealthItem> items, {
     DateTime? now,
+    DateTime Function()? clock,
   }) {
-    final current = now ?? DateTime.now();
+    final current = now ?? (clock ?? DateTime.now)();
     final candidates =
         items.where((item) => isSameDay(item.postedAt, current)).toList()
           ..sort((a, b) => b.postedAt.compareTo(a.postedAt));

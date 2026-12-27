@@ -51,6 +51,89 @@ void main() {
     expect(row.updatedAt, isNotNull);
   });
 
+  test('write paths stamp timestamps from the injected clock', () async {
+    var now = DateTime(2026, 3, 1, 8);
+    db = AppDatabase.forTesting(NativeDatabase.memory(), clock: () => now);
+
+    await db.saveProfile(
+      ProfilesCompanion.insert(
+        sex: 'male',
+        birthYear: 1996,
+        heightCm: 175,
+        weightKg: 75,
+        goalWeightKg: 65,
+        activityLevel: 'moderate',
+        weeklyRateKg: -0.5,
+      ),
+    );
+    expect((await db.getProfile())!.updatedAt, now);
+
+    await db.addMealEntries([
+      MealEntriesCompanion.insert(
+        id: 'entry-1',
+        eatenAt: DateTime(2026, 3, 1, 8),
+        mealType: 'breakfast',
+        name: '燕麦',
+        grams: 100,
+        calories: 380,
+        proteinG: 12,
+        fatG: 6,
+        carbsG: 65,
+        sodiumMg: 5,
+      ),
+    ]);
+    now = now.add(const Duration(hours: 1));
+    await db.updateMealEntry(
+      'entry-1',
+      const MealEntriesCompanion(name: Value('燕麦粥')),
+    );
+    expect((await db.select(db.mealEntries).getSingle()).updatedAt, now);
+
+    await db.insertWeightPlan(
+      WeightPlansCompanion.insert(
+        id: 'plan-1',
+        name: '减脂计划 1',
+        startWeightKg: 75,
+        goalWeightKg: 65,
+        weeklyRateKg: -0.5,
+        activityLevel: 'moderate',
+        calories: 1800,
+        proteinG: 120,
+        fatG: 60,
+        carbsG: 195,
+        sodiumMg: 2000,
+        dailyDeficit: 500,
+        startAt: now,
+        isActive: const Value(true),
+      ),
+    );
+    now = now.add(const Duration(hours: 1));
+    await db.updateWeightPlan(
+      'plan-1',
+      const WeightPlansCompanion(dailyDeficit: Value(520)),
+    );
+    var plan = (await db.getWeightPlans()).single;
+    expect(plan.updatedAt, now);
+    expect(plan.dailyDeficit, 520);
+
+    now = now.add(const Duration(hours: 1));
+    final endedAt = DateTime(2026, 3, 2, 9);
+    await db.deactivateActivePlans(endedAt);
+    plan = (await db.getWeightPlans()).single;
+    expect(plan.endedAt, endedAt);
+    expect(plan.updatedAt, now);
+
+    await db.startFasting(
+      FastingSessionsCompanion.insert(
+        id: 'fast-1',
+        startAt: now.subtract(const Duration(hours: 16)),
+      ),
+    );
+    now = now.add(const Duration(hours: 1));
+    await db.endFasting('fast-1');
+    expect((await db.select(db.fastingSessions).getSingle()).endAt, now);
+  });
+
   test(
     'stabilizes bundled ids while preserving custom rows and history',
     () async {

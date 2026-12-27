@@ -1,9 +1,9 @@
-import '../data/meal_combos.dart';
 import '../db/app_database.dart';
 import '../models/food_units.dart';
 import '../models/models.dart';
 import 'ai_service.dart';
 import 'food_library_service.dart';
+import 'meal_combo_service.dart';
 
 /// Resolves conversational meal descriptions into nutrition-backed items.
 ///
@@ -70,9 +70,10 @@ class DescribeLogService {
   Future<AiFoodItem?> matchLocal(AiFoodItem item) async {
     final query = item.name.trim();
     if (query.isEmpty || item.grams <= 0) return null;
+    final combo = await MealComboResolver.resolve(_db, query);
     final food =
         await _db.findFoodByName(query) ??
-        await _findByComboAlias(query) ??
+        combo?.food ??
         await _db.findFoodByNameLoose(query);
     if (food == null) return null;
 
@@ -116,12 +117,6 @@ class DescribeLogService {
       }
     }
     return best;
-  }
-
-  Future<Food?> _findByComboAlias(String query) async {
-    final combo = MealComboLibrary.byName(query);
-    if (combo == null) return null;
-    return _db.findFoodByName(combo.name);
   }
 
   Future<List<AiFoodItem>> _resolveItems(List<AiFoodItem> items) async {

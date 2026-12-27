@@ -150,7 +150,9 @@ lib/
 ├── main.dart / app.dart       # 入口、主题与路由装配
 ├── core/
 │   ├── db/                    # Drift 表定义、AppDatabase 与生成代码
+│   ├── data/                  # 食物分类等稳定业务常量
 │   ├── models/                # 领域模型、设置 Key、断食/提醒/AI/趋势建议模型
+│   ├── repositories/          # 页面写入边界与应用服务
 │   ├── services/              # AI、食物库、推荐、文案、趋势建议、备份、健康、通知、提醒、小组件
 │   ├── theme/                 # AppTokens、AppTheme、AppMotion、玻璃组件
 │   ├── utils/                 # 营养计算、日期与格式化

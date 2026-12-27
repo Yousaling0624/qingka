@@ -395,17 +395,14 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> saveProfile(ProfilesCompanion profile) async {
     await into(profiles).insertOnConflictUpdate(
-      profile.copyWith(id: const Value(1), updatedAt: Value(DateTime.now())),
+      profile.copyWith(id: const Value(1), updatedAt: Value(_clock())),
     );
   }
 
   /// 只更新体重，不触碰其他资料字段（saveProfile 需要完整资料）。
   Future<void> updateProfileWeight(double weightKg) async {
     await (update(profiles)..where((t) => t.id.equals(1))).write(
-      ProfilesCompanion(
-        weightKg: Value(weightKg),
-        updatedAt: Value(DateTime.now()),
-      ),
+      ProfilesCompanion(weightKg: Value(weightKg), updatedAt: Value(_clock())),
     );
   }
 
@@ -429,7 +426,7 @@ class AppDatabase extends _$AppDatabase {
         activityLevel: activityLevel == null
             ? const Value.absent()
             : Value(activityLevel),
-        updatedAt: Value(DateTime.now()),
+        updatedAt: Value(_clock()),
       ),
     );
   }
@@ -476,12 +473,12 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> updateWeightPlan(String id, WeightPlansCompanion patch) =>
       (update(weightPlans)..where((p) => p.id.equals(id))).write(
-        patch.copyWith(updatedAt: Value(DateTime.now())),
+        patch.copyWith(updatedAt: Value(_clock())),
       );
 
   Future<void> updateActiveWeightPlan(WeightPlansCompanion patch) =>
       (update(weightPlans)..where((p) => p.isActive.equals(true))).write(
-        patch.copyWith(updatedAt: Value(DateTime.now())),
+        patch.copyWith(updatedAt: Value(_clock())),
       );
 
   Future<int> deactivateActivePlans(DateTime endedAt) =>
@@ -489,7 +486,7 @@ class AppDatabase extends _$AppDatabase {
         WeightPlansCompanion(
           isActive: const Value(false),
           endedAt: Value(endedAt),
-          updatedAt: Value(DateTime.now()),
+          updatedAt: Value(_clock()),
         ),
       );
 
@@ -721,7 +718,7 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> updateMealEntry(String id, MealEntriesCompanion patch) =>
       (update(mealEntries)..where((e) => e.id.equals(id))).write(
-        patch.copyWith(updatedAt: Value(DateTime.now())),
+        patch.copyWith(updatedAt: Value(_clock())),
       );
 
   // ---------- weight ----------
@@ -880,7 +877,7 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> endFasting(String id) =>
       (update(fastingSessions)..where((f) => f.id.equals(id))).write(
-        FastingSessionsCompanion(endAt: Value(DateTime.now())),
+        FastingSessionsCompanion(endAt: Value(_clock())),
       );
 
   // ---------- maintenance ----------

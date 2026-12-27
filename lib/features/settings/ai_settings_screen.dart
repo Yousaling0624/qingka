@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/models/local_model.dart';
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
+import '../../core/repositories/ai_settings_repository.dart';
 import '../../core/services/ai_service.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/widgets/app_card.dart';
@@ -169,9 +170,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
       _resetTestState();
     });
     try {
-      await ref
-          .read(aiServiceProvider)
-          .saveEngine(engine, ref.read(databaseProvider));
+      await ref.read(aiSettingsRepositoryProvider).saveEngine(engine);
       ref.invalidate(aiConfigProvider);
       ref.invalidate(settingsProvider);
       ref.invalidate(dailyCopyProvider);
@@ -204,16 +203,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final db = ref.read(databaseProvider);
-      await ref.read(aiServiceProvider).saveConfig(config, db);
-      await db.setSetting(SettingsKeys.aiCopyDate, '');
-      await db.setSetting(SettingsKeys.aiCopySignature, '');
-      await db.setSetting(SettingsKeys.aiCopyAttemptSignature, '');
-      await db.setSetting(SettingsKeys.aiCopyGreeting, '');
-      await db.setSetting(SettingsKeys.aiCopyTip, '');
-      await db.setSetting(SettingsKeys.aiTargetsSignature, '');
-      await db.setSetting(SettingsKeys.aiTargetsCache, '');
-      await db.setSetting(SettingsKeys.aiTargetsUpdatedAt, '');
+      await ref.read(aiSettingsRepositoryProvider).saveConfig(config);
       ref.invalidate(aiConfigProvider);
       ref.invalidate(dailyCopyProvider);
       ref.invalidate(recommendationsProvider);

@@ -1,11 +1,8 @@
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/db/app_database.dart';
 import '../../core/models/models.dart';
-import '../../core/providers.dart';
-import '../../core/services/weight_plan_service.dart';
+import '../../core/repositories/profile_settings_repository.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
@@ -129,55 +126,34 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     if (_saving) return;
     setState(() => _saving = true);
     try {
-      final db = ref.read(databaseProvider);
       final preview = _preview;
-      final now = DateTime.now();
-      await db.saveProfile(
-        ProfilesCompanion.insert(
-          sex: _sex,
-          birthYear: now.year - _age,
-          heightCm: _height,
-          weightKg: _weight,
-          goalWeightKg: _goal,
-          activityLevel: _activity,
-          weeklyRateKg: _weeklyRate,
-          onboardingDone: const Value(true),
-        ),
-      );
-      await db.addTarget(
-        TargetsCompanion.insert(
-          calories: preview.calories,
-          proteinG: preview.macros.proteinG,
-          fatG: preview.macros.fatG,
-          carbsG: preview.macros.carbsG,
-          sodiumMg: preview.macros.sodiumMg,
-        ),
-      );
-      await db.setSetting(SettingsKeys.fastingEnabled, _fasting.toString());
-      await db.setSetting(SettingsKeys.fastingStartHour, '12');
-      await db.setSetting(SettingsKeys.fastingEndHour, '20');
-      await db.setSetting(
-        SettingsKeys.fastingMealPlan,
-        _fastingMealPlan.storageValue,
-      );
       // Save the effective deficit, not the requested weekly-rate deficit:
       // when the absolute safety floor raises the calorie target, the plan's
       // real deficit is smaller and the home "计划缺口" label must match it.
       final effectiveDeficit = (preview.tdee - preview.calories)
           .clamp(0.0, 1000.0)
           .toDouble();
-      await db.setSetting(
-        SettingsKeys.fixedDeficit,
-        effectiveDeficit.round().toString(),
-      );
-      await db.setSetting(SettingsKeys.demoHealth, _demoHealth.toString());
-      await db.setSetting(
-        SettingsKeys.notificationHealthEnabled,
-        _notificationHealth.toString(),
-      );
-      await db.setSetting(SettingsKeys.notificationsEnabled, 'false');
-      await db.setSetting(SettingsKeys.aiEnabled, 'true');
-      await WeightPlanService(db).ensureActivePlan(now: now);
+      await ref
+          .read(profileSettingsRepositoryProvider)
+          .completeOnboarding(
+            sex: _sex,
+            age: _age,
+            heightCm: _height,
+            weightKg: _weight,
+            goalWeightKg: _goal,
+            activityLevel: _activity,
+            weeklyRateKg: _weeklyRate,
+            calories: preview.calories,
+            proteinG: preview.macros.proteinG,
+            fatG: preview.macros.fatG,
+            carbsG: preview.macros.carbsG,
+            sodiumMg: preview.macros.sodiumMg,
+            effectiveDeficit: effectiveDeficit,
+            fastingEnabled: _fasting,
+            fastingMealPlan: _fastingMealPlan,
+            demoHealth: _demoHealth,
+            notificationHealthEnabled: _notificationHealth,
+          );
       if (!mounted) return;
       setState(() => _saving = false);
     } catch (e) {

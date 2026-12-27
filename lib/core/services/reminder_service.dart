@@ -77,7 +77,9 @@ class LocalNotificationBackend implements ReminderBackend {
   LocalNotificationBackend({
     FlutterLocalNotificationsPlugin? plugin,
     this.timezoneChannel = const PlatformTimezoneChannel(),
-  }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
+    DateTime Function()? clock,
+  }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
+       _clock = clock ?? DateTime.now;
 
   static const channelId = 'qingka_reminders';
   static const channelName = '轻卡提醒';
@@ -86,6 +88,7 @@ class LocalNotificationBackend implements ReminderBackend {
 
   final FlutterLocalNotificationsPlugin _plugin;
   final PlatformTimezoneChannel timezoneChannel;
+  final DateTime Function() _clock;
   bool _initialized = false;
   bool _timezoneReady = false;
 
@@ -124,7 +127,7 @@ class LocalNotificationBackend implements ReminderBackend {
       tz.setLocalLocation(tz.getLocation(name));
     } else {
       // Fall back to any location that currently shares the device's offset.
-      final offset = DateTime.now().timeZoneOffset.inMilliseconds;
+      final offset = _clock().timeZoneOffset.inMilliseconds;
       for (final location in tz.timeZoneDatabase.locations.values) {
         if (location.currentTimeZone.offset.inMilliseconds == offset) {
           tz.setLocalLocation(location);
@@ -163,7 +166,7 @@ class LocalNotificationBackend implements ReminderBackend {
 
   @override
   Future<void> scheduleDaily(ScheduledReminder reminder) async {
-    final now = tz.TZDateTime.now(tz.local);
+    final now = tz.TZDateTime.from(_clock(), tz.local);
     var next = tz.TZDateTime(
       tz.local,
       now.year,
@@ -188,7 +191,7 @@ class LocalNotificationBackend implements ReminderBackend {
 
   @override
   Future<void> scheduleWeekly(ScheduledReminder reminder) async {
-    final now = tz.TZDateTime.now(tz.local);
+    final now = tz.TZDateTime.from(_clock(), tz.local);
     var next = tz.TZDateTime(
       tz.local,
       now.year,

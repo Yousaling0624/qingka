@@ -1,11 +1,10 @@
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/db/app_database.dart';
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
+import '../../core/repositories/profile_settings_repository.dart';
 import '../../core/services/ai_target_service.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/nutrition.dart';
@@ -80,8 +79,9 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
     if (_calculating) return;
     setState(() => _calculating = true);
     try {
-      final db = ref.read(databaseProvider);
-      final profile = await db.getProfile();
+      final profile = await ref
+          .read(profileSettingsRepositoryProvider)
+          .getProfile();
       if (profile == null) {
         if (!mounted) return;
         showAppSnack(context, '还没有个人资料', error: true);
@@ -169,44 +169,17 @@ class _TargetsScreenState extends ConsumerState<TargetsScreen> {
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final db = ref.read(databaseProvider);
-      await db.transaction(() async {
-        await db.addTarget(
-          TargetsCompanion.insert(
+      await ref
+          .read(profileSettingsRepositoryProvider)
+          .saveDailyTargets(
             calories: calories,
             proteinG: protein,
             fatG: fat,
             carbsG: carbs,
             sodiumMg: sodium,
-            manual: const Value(true),
-          ),
-        );
-        await db.setSetting(
-          SettingsKeys.fixedDeficit,
-          deficit.round().toString(),
-        );
-        await ref
-            .read(weightPlanServiceProvider)
-            .syncTargets(
-              calories: calories,
-              proteinG: protein,
-              fatG: fat,
-              carbsG: carbs,
-              sodiumMg: sodium,
-              deficitKcal: deficit,
-            );
-        final profile = await db.getProfile();
-        if (profile != null) {
-          await db.updateProfilePlan(weeklyRateKg: _weeklyRate);
-          await ref
-              .read(weightPlanServiceProvider)
-              .syncProfileGoals(
-                goalWeightKg: profile.goalWeightKg,
-                weeklyRateKg: _weeklyRate,
-                activityLevel: profile.activityLevel,
-              );
-        }
-      });
+            deficitKcal: deficit,
+            weeklyRateKg: _weeklyRate,
+          );
       if (!mounted) return;
       Navigator.of(context).pop();
       messenger.showSnackBar(const SnackBar(content: Text('每日目标已更新')));

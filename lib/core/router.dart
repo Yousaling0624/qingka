@@ -20,35 +20,55 @@ import '../features/settings/sync_settings_screen.dart';
 import '../features/settings/targets_screen.dart';
 import '../features/shell/root_gate.dart';
 import '../core/db/app_database.dart' show Food;
+import 'providers.dart';
 import 'utils/dates.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
+  final clock = ref.watch(clockProvider);
   return GoRouter(
     initialLocation: '/',
     routes: [
       GoRoute(path: '/', builder: (context, state) => const RootGate()),
       GoRoute(
         path: '/add-food',
-        builder: (context, state) =>
-            AddFoodScreen(mealType: _mealFrom(state), day: _dayFrom(state)),
+        builder: (context, state) {
+          final now = clock();
+          return AddFoodScreen(
+            mealType: _mealFrom(state, now),
+            day: _dayFrom(state, now),
+          );
+        },
       ),
       GoRoute(
         path: '/photo',
-        builder: (context, state) => PhotoFlowScreen(
-          mealType: _mealFrom(state),
-          day: _dayFrom(state),
-          initialSource: _sourceFrom(state),
-        ),
+        builder: (context, state) {
+          final now = clock();
+          return PhotoFlowScreen(
+            mealType: _mealFrom(state, now),
+            day: _dayFrom(state, now),
+            initialSource: _sourceFrom(state),
+          );
+        },
       ),
       GoRoute(
         path: '/describe',
-        builder: (context, state) =>
-            DescribeLogScreen(mealType: _mealFrom(state), day: _dayFrom(state)),
+        builder: (context, state) {
+          final now = clock();
+          return DescribeLogScreen(
+            mealType: _mealFrom(state, now),
+            day: _dayFrom(state, now),
+          );
+        },
       ),
       GoRoute(
         path: '/scan',
-        builder: (context, state) =>
-            BarcodeScanScreen(mealType: _mealFrom(state), day: _dayFrom(state)),
+        builder: (context, state) {
+          final now = clock();
+          return BarcodeScanScreen(
+            mealType: _mealFrom(state, now),
+            day: _dayFrom(state, now),
+          );
+        },
       ),
       GoRoute(
         path: '/food/new',
@@ -122,19 +142,19 @@ final routerProvider = Provider<GoRouter>((ref) {
   );
 });
 
-String _mealFrom(GoRouterState state) {
+String _mealFrom(GoRouterState state, DateTime now) {
   final raw = state.uri.queryParameters['meal'];
   if (raw != null &&
       const {'breakfast', 'lunch', 'dinner', 'snack'}.contains(raw)) {
     return raw;
   }
-  return mealTypeForTime(DateTime.now());
+  return mealTypeForTime(now);
 }
 
-DateTime _dayFrom(GoRouterState state) {
+DateTime _dayFrom(GoRouterState state, DateTime now) {
   final raw = state.uri.queryParameters['day'];
   final parsed = raw == null ? null : DateTime.tryParse(raw);
-  return parsed == null ? startOfDay(DateTime.now()) : startOfDay(parsed);
+  return parsed == null ? startOfDay(now) : startOfDay(parsed);
 }
 
 String? _sourceFrom(GoRouterState state) {

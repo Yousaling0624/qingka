@@ -88,11 +88,12 @@ class BackupCodec {
     List<GoalMilestone> goalMilestones = const [],
     List<WeightPlan> weightPlans = const [],
     DateTime? exportedAt,
+    DateTime Function()? clock,
   }) {
     return {
       'app': appId,
       'version': version,
-      'exportedAt': (exportedAt ?? DateTime.now()).toIso8601String(),
+      'exportedAt': (exportedAt ?? (clock ?? DateTime.now)()).toIso8601String(),
       'profile': profiles.map((row) => row.toJson()).toList(),
       'targets': targets.map((row) => row.toJson()).toList(),
       'foods': foods.map((row) => row.toJson()).toList(),
@@ -110,6 +111,7 @@ class BackupCodec {
   static Map<String, dynamic> encodePayload(
     BackupPayload payload, {
     DateTime? exportedAt,
+    DateTime Function()? clock,
   }) {
     return encode(
       profiles: payload.profiles,
@@ -123,6 +125,7 @@ class BackupCodec {
       goalMilestones: payload.goalMilestones,
       weightPlans: payload.weightPlans,
       exportedAt: exportedAt,
+      clock: clock,
     );
   }
 

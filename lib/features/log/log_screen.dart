@@ -1,19 +1,18 @@
 import 'dart:io';
 
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:uuid/uuid.dart';
 
 import '../../core/db/app_database.dart';
 import '../../core/models/food_units.dart';
 import '../../core/providers.dart';
+import '../../core/repositories/food_repository.dart';
+import '../../core/repositories/meal_log_repository.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
 import '../../core/utils/dates.dart';
-import '../../core/utils/meal_copy.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_page_scaffold.dart';
 import '../../core/widgets/bento.dart';
@@ -46,7 +45,7 @@ class LogScreen extends ConsumerWidget {
     // Budget for the selected day (that day's expenditure - planned deficit)
     // instead of the stored Targets row, which is only a stale snapshot.
     final budget = ref.watch(dailyEnergyBudgetProvider);
-    final isToday = isSameDay(selectedDay, DateTime.now());
+    final isToday = isSameDay(selectedDay, ref.watch(clockProvider)());
     final targetCalories = budget?.calorieBudget;
     final remaining = budget?.remainingCalories ?? -totals.calories;
     final progress = budget == null || budget.calorieBudget <= 0
@@ -116,7 +115,7 @@ class LogScreen extends ConsumerWidget {
       context: context,
       initialDate: selectedDay,
       firstDate: DateTime(2020),
-      lastDate: DateTime.now().add(const Duration(days: 1)),
+      lastDate: ref.read(clockProvider)().add(const Duration(days: 1)),
       locale: const Locale('zh', 'CN'),
     );
     if (picked != null) {
@@ -167,17 +166,16 @@ class LogScreen extends ConsumerWidget {
     WidgetRef ref,
     MealEntry entry,
   ) async {
-    final db = ref.read(databaseProvider);
-    final id = const Uuid().v4();
+    final repository = ref.read(mealLogRepositoryProvider);
     try {
-      await db.addMealEntry(repeatEntryToday(entry, DateTime.now(), newId: id));
+      final id = await repository.repeatEntryToday(entry);
       if (!context.mounted) return;
       showAppSnack(
         context,
         '已记到今天 · ${entry.name}',
         action: SnackBarAction(
           label: '撤销',
-          onPressed: () => db.deleteMealEntry(id),
+          onPressed: () => repository.deleteEntry(id),
         ),
       );
     } catch (e) {
@@ -195,24 +193,16 @@ class LogScreen extends ConsumerWidget {
     List<MealEntry> source,
   ) async {
     if (source.isEmpty) return;
-    final db = ref.read(databaseProvider);
-    const uuid = Uuid();
-    final ids = <String>[];
-    final copies = <MealEntriesCompanion>[];
-    for (final entry in source) {
-      final id = uuid.v4();
-      ids.add(id);
-      copies.add(copyEntryToDay(entry, targetDay, newId: id));
-    }
+    final repository = ref.read(mealLogRepositoryProvider);
     try {
-      await db.addMealEntries(copies);
+      final ids = await repository.copyEntriesToDay(source, targetDay);
       if (!context.mounted) return;
       showAppSnack(
         context,
-        '已复制前一天的 ${copies.length} 条记录',
+        '已复制前一天的 ${ids.length} 条记录',
         action: SnackBarAction(
           label: '撤销',
-          onPressed: () => db.deleteMealEntries(ids),
+          onPressed: () => repository.deleteEntries(ids),
         ),
       );
     } catch (e) {
@@ -231,8 +221,8 @@ class LogScreen extends ConsumerWidget {
     WidgetRef ref,
     MealEntry entry,
   ) async {
-    final db = ref.read(databaseProvider);
-    await db.deleteMealEntry(entry.id);
+    final repository = ref.read(mealLogRepositoryProvider);
+    await repository.deleteEntry(entry.id);
     if (!context.mounted) return;
     showAppSnack(
       context,
@@ -240,9 +230,7 @@ class LogScreen extends ConsumerWidget {
       action: SnackBarAction(
         label: '撤销',
         onPressed: () async {
-          await db
-              .into(db.mealEntries)
-              .insertOnConflictUpdate(entry.toCompanion(false));
+          await repository.restoreEntry(entry);
         },
       ),
     );

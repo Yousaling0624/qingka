@@ -14,9 +14,11 @@ import 'weight_plan_service.dart';
 export 'backup_codec.dart' show BackupException;
 
 class BackupService {
-  BackupService(this.db);
+  BackupService(this.db, {DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
 
   final AppDatabase db;
+  final DateTime Function() _clock;
 
   /// Reads every table into a typed payload. Settings are returned unfiltered
   /// so sync can split device-local keys out before uploading.
@@ -54,14 +56,17 @@ class BackupService {
     final settings = payload.settings
         .where((row) => SettingsPolicy.isBackupable(row.key))
         .toList();
-    return BackupCodec.encodePayload(payload.copyWith(settings: settings));
+    return BackupCodec.encodePayload(
+      payload.copyWith(settings: settings),
+      clock: _clock,
+    );
   }
 
   Future<void> shareBackup() async {
     final data = await exportData();
     final dir = await getTemporaryDirectory();
     final file = File(
-      '${dir.path}/qingka-backup-${DateTime.now().millisecondsSinceEpoch}.json',
+      '${dir.path}/qingka-backup-${_clock().millisecondsSinceEpoch}.json',
     );
     await file.writeAsString(const JsonEncoder.withIndent('  ').convert(data));
     await SharePlus.instance.share(
@@ -111,12 +116,12 @@ class BackupService {
       milestoneRows: payload.goalMilestones,
       planRows: payload.weightPlans,
     );
-    final planService = WeightPlanService(db);
+    final planService = WeightPlanService(db, clock: _clock);
     if (payload.weightPlans.isEmpty) {
       await planService.ensureActivePlan();
     }
     final activePlan = await db.getActivePlan();
-    await MilestoneService(db).syncWeightMilestones(
+    await MilestoneService(db, clock: _clock).syncWeightMilestones(
       goalWeightKg:
           activePlan?.goalWeightKg ?? payload.profiles.first.goalWeightKg,
       startWeightKg: activePlan?.startWeightKg,

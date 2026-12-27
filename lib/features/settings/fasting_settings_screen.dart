@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
+import '../../core/repositories/settings_repository.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
@@ -59,14 +60,7 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
       mealPlan: _mealPlan,
     );
     try {
-      final db = ref.read(databaseProvider);
-      await db.setSetting(SettingsKeys.fastingEnabled, _enabled.toString());
-      await db.setSetting(SettingsKeys.fastingStartHour, _start.toString());
-      await db.setSetting(
-        SettingsKeys.fastingEndHour,
-        preview.endHour.toString(),
-      );
-      await db.setSetting(SettingsKeys.fastingMealPlan, _mealPlan.storageValue);
+      await ref.read(settingsRepositoryProvider).saveFastingPlan(preview);
       if (!mounted) return;
       Navigator.of(context).pop();
       messenger.showSnackBar(const SnackBar(content: Text('轻断食设置已保存')));
@@ -135,7 +129,7 @@ class _FastingSettingsScreenState extends ConsumerState<FastingSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final now = ref.watch(nowProvider).value ?? DateTime.now();
+    final now = ref.watch(nowProvider).value ?? ref.watch(clockProvider)();
     final preview = FastingPlan(
       enabled: _enabled,
       startHour: _start,
