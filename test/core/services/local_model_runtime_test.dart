@@ -1007,7 +1007,7 @@ void main() {
       expect(runtime.fellBackToCpu, isTrue);
     });
 
-    test('npu GGUF skips NPU and falls back to GPU', () async {
+    test('npu GGUF silently uses GPU without reporting NPU fallback', () async {
       final engines = <_FakeEngine>[];
       final runtime = LlamaLocalRuntime(
         isAndroid: true,
@@ -1032,11 +1032,11 @@ void main() {
       expect(engines.single.loadParams.single, isA<LlamaCppModelParams>());
       expect(engines.single.loadParams.single.device, ComputeDevice.gpu);
       expect(runtime.activeDevice, LocalModelDevice.gpu);
-      expect(runtime.fellBackFromNpu, isTrue);
+      expect(runtime.fellBackFromNpu, isFalse);
       expect(runtime.fellBackToCpu, isFalse);
     });
 
-    test('npu GGUF reports CPU fallback when GPU also fails', () async {
+    test('npu GGUF silently uses CPU when GPU also fails', () async {
       final engines = <_FakeEngine>[];
       final runtime = LlamaLocalRuntime(
         isAndroid: true,
@@ -1067,7 +1067,7 @@ void main() {
       expect(engines, hasLength(3));
       expect(engines[2].loadParams.single.device, ComputeDevice.cpu);
       expect(runtime.activeDevice, LocalModelDevice.cpu);
-      expect(runtime.fellBackFromNpu, isTrue);
+      expect(runtime.fellBackFromNpu, isFalse);
       expect(runtime.fellBackToCpu, isTrue);
     });
   });

@@ -111,6 +111,8 @@ class LocalModelNotifier extends Notifier<LocalModelState> {
   Future<void> setPerformanceMode(LocalModelPerformanceMode mode) =>
       _service.setPerformanceMode(mode);
 
+  Future<void> adaptNpu() => _service.adaptNpu();
+
   Future<void> importNpuLibrary(LocalNpuLibraryImport source) =>
       _service.importNpuLibrary(source);
 

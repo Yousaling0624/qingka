@@ -12,6 +12,7 @@ import os
 
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
+import argparse
 import json
 import random
 import time
@@ -96,8 +97,29 @@ def image_path_from_sample(sample):
     return None
 
 
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Train the QingKa Qwen3.5-2B vision Chinese-food LoRA."
+    )
+    parser.add_argument(
+        "--language-only-lora",
+        action="store_true",
+        default=os.environ.get("QK_LANGUAGE_ONLY_LORA", "0") == "1",
+        help=(
+            "Freeze the vision tower and train only the language layers. The "
+            "resulting adapter can be exported as a ~33 MB external GGUF LoRA "
+            "for the original 2B GGUF tier with export_vision_text_lora.py."
+        ),
+    )
+    args, _ = parser.parse_known_args(argv)
+    return args
+
+
 def main():
     t_start = time.time()
+    args = parse_args()
+    language_only = bool(args.language_only_lora)
+    run_name = f"{RUN_NAME}_lang" if language_only else RUN_NAME
     RUN_DIR.mkdir(parents=True, exist_ok=True)
     CKPT_DIR.mkdir(exist_ok=True)
 
@@ -146,9 +168,10 @@ def main():
         load_in_4bit=False,
         use_gradient_checkpointing="unsloth",
     )
+    qk(f"lora_scope={'language-only' if language_only else 'vision+language'}")
     model = FastVisionModel.get_peft_model(
         model,
-        finetune_vision_layers=True,
+        finetune_vision_layers=not language_only,
         finetune_language_layers=True,
         finetune_attention_modules=True,
         finetune_mlp_modules=True,
@@ -440,7 +463,9 @@ def main():
     report = {
         "mode": "vision",
         "model": MODEL_NAME,
-        "run_name": RUN_NAME,
+        "run_name": run_name,
+        "language_only_lora": language_only,
+        "finetune_vision_layers": not language_only,
         "val_file": str(val_file),
         "eval_samples": len(eval_samples),
         "eval_sample_ids": eval_ids,
@@ -500,7 +525,8 @@ def main():
     qk("eval report saved")
 
     status = {
-        "run_name": RUN_NAME,
+        "run_name": run_name,
+        "language_only_lora": language_only,
         "total_minutes": round((time.time() - t_start) / 60, 1),
         "train_minutes": round(train_seconds / 60, 1),
         "steps": stats.global_step,

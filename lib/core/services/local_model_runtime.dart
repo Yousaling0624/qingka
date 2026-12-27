@@ -118,8 +118,10 @@ abstract class LocalInferenceEngine {
 /// CPU when no GPU backend can load; LiteRT-LM starts on its GPU delegate and
 /// the runtime itself retries the CPU when the delegate fails.
 /// [LocalModelAccelerator.npu] asks LiteRT-LM for its NPU delegate first
-/// (using the imported vendor dispatch directory when supplied), then falls
-/// back to GPU and CPU; GGUF tiers skip the NPU and fall back to GPU/CPU.
+/// (using the installed vendor dispatch directory when supplied), then falls
+/// back to GPU and CPU. GGUF tiers (the standard, vision and lite tiers) have
+/// no NPU backend in llama.cpp, so they silently use the best GPU path and
+/// never report an NPU fallback.
 /// [LocalModelAccelerator.cpu] skips accelerator paths entirely.
 ///
 /// [LocalModelPerformanceMode.balanced] leaves headroom for the Flutter UI:
@@ -307,7 +309,7 @@ class LlamaLocalRuntime implements LocalModelRuntime {
           tier,
           device: LocalModelDevice.gpu,
           fellBackToCpu: false,
-          fellBackFromNpu: fromNpu,
+          fellBackFromNpu: false,
         );
         await _syncActiveDevice(engine, allowGpuFallback: false);
         return;
@@ -327,7 +329,7 @@ class LlamaLocalRuntime implements LocalModelRuntime {
         tier,
         device: LocalModelDevice.cpu,
         fellBackToCpu: true,
-        fellBackFromNpu: fromNpu,
+        fellBackFromNpu: false,
       );
       await _syncActiveDevice(engine, allowGpuFallback: false);
     } catch (error) {
@@ -537,7 +539,7 @@ class LlamaLocalRuntime implements LocalModelRuntime {
     _loraPath = loraPath;
     _loraScale = loraScale;
     _isLiteRtLm = liteRt;
-    final fromNpu = accelerator == LocalModelAccelerator.npu;
+    final fromNpu = accelerator == LocalModelAccelerator.npu && liteRt;
 
     if (fromDevice == LocalModelDevice.npu) {
       // The NPU admitted the bundle but failed the turn: try LiteRT-LM's GPU
@@ -626,7 +628,7 @@ class LlamaLocalRuntime implements LocalModelRuntime {
       } else if (allowGpuFallback && report.fellBackFromGpu) {
         _fellBackToCpu = true;
       }
-      if (_accelerator == LocalModelAccelerator.npu) {
+      if (_accelerator == LocalModelAccelerator.npu && _isLiteRtLm) {
         _fellBackFromNpu = _activeDevice != LocalModelDevice.npu;
       }
     } catch (_) {

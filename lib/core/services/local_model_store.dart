@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -80,6 +81,17 @@ abstract class LocalModelStore {
 
   /// Deletes every imported NPU runtime library from app storage.
   Future<void> removeNpuDispatch();
+
+  /// Downloads the official NPU runtime archives for [spec], extracts the
+  /// libraries needed for [hexagonVersion] (all when null) into the NPU
+  /// dispatch directory and replaces any previously installed libraries.
+  Future<LocalNpuDispatch> downloadNpuRuntime(
+    LocalNpuRuntimeSpec spec, {
+    String? hexagonVersion,
+    required LocalModelDownloadProgress onProgress,
+    required ModelDownloadCancelToken cancelToken,
+    LocalModelDownloadSource source = LocalModelDownloadSource.domestic,
+  });
 }
 
 class LlamadartModelStore implements LocalModelStore {
@@ -621,6 +633,211 @@ class LlamadartModelStore implements LocalModelStore {
       }
     } catch (_) {
       throw LocalModelException('删除 NPU 运行库失败，请稍后重试');
+    }
+  }
+
+  @override
+  Future<LocalNpuDispatch> downloadNpuRuntime(
+    LocalNpuRuntimeSpec spec, {
+    String? hexagonVersion,
+    required LocalModelDownloadProgress onProgress,
+    required ModelDownloadCancelToken cancelToken,
+    LocalModelDownloadSource source = LocalModelDownloadSource.domestic,
+  }) async {
+    final selected = spec.entriesForHexagon(hexagonVersion);
+    if (selected.isEmpty) {
+      throw LocalModelException('当前设备没有可用的 NPU 运行库文件');
+    }
+    final manager = await _manager();
+    final total = spec.totalDownloadBytes;
+    var completed = 0;
+    onProgress(0, total);
+    final archivePaths = <String>[];
+    try {
+      for (final archive in spec.archives) {
+        if (cancelToken.isCancelled) {
+          throw const LocalModelDownloadCancelled();
+        }
+        ModelCacheEntry? entry;
+        Object? lastError;
+        for (final uri in _urisFor(archive.file, source)) {
+          if (cancelToken.isCancelled) {
+            throw const LocalModelDownloadCancelled();
+          }
+          try {
+            entry = await manager.ensureModel(
+              _sourceFor(archive.file, uri),
+              options: ModelLoadOptions(
+                sha256: archive.file.sha256,
+                cancelToken: cancelToken,
+                maxRetries: 1,
+              ),
+              onProgress: (progress) {
+                final received = completed + progress.receivedBytes;
+                onProgress(received > total ? total : received, total);
+              },
+            );
+            break;
+          } catch (error) {
+            lastError = error;
+            if (cancelToken.isCancelled) {
+              throw const LocalModelDownloadCancelled();
+            }
+          }
+        }
+        if (entry == null) {
+          throw LocalModelException(_describeDownloadError(lastError));
+        }
+        if (cancelToken.isCancelled) {
+          throw const LocalModelDownloadCancelled();
+        }
+        archivePaths.add(entry.filePath);
+        completed += archive.file.sizeBytes;
+        onProgress(completed, total);
+      }
+      final dispatch = await extractNpuRuntime(spec, archivePaths, selected);
+      onProgress(total, total);
+      return dispatch;
+    } finally {
+      for (final archive in spec.archives) {
+        for (final uri in archive.file.allDownloadUris) {
+          try {
+            await manager.remove(_sourceFor(archive.file, uri).cacheKey);
+          } catch (_) {
+            // Best-effort cleanup of the downloaded runtime archive.
+          }
+        }
+      }
+    }
+  }
+
+  /// Extracts the selected libraries from downloaded NPU runtime archives,
+  /// validates their size and AArch64 ELF header, then replaces the previous
+  /// NPU dispatch directory. Exposed for tests so extraction can be verified
+  /// without network access.
+  Future<LocalNpuDispatch> extractNpuRuntime(
+    LocalNpuRuntimeSpec spec,
+    List<String> archivePaths,
+    List<LocalNpuLibraryEntry> selected,
+  ) async {
+    final selectedEntries = selected.toSet();
+    final extracted = <String, List<int>>{};
+    for (var index = 0; index < spec.archives.length; index++) {
+      final archive = spec.archives[index];
+      final wanted = [
+        for (final entry in archive.entries)
+          if (selectedEntries.contains(entry)) entry,
+      ];
+      if (wanted.isEmpty) continue;
+      InputFileStream? stream;
+      final openedFiles = <ArchiveFile>[];
+      try {
+        stream = InputFileStream(archivePaths[index]);
+        final decoded = ZipDecoder().decodeStream(stream);
+        final byPath = <String, ArchiveFile>{
+          for (final file in decoded.files)
+            file.name.replaceAll('\\', '/'): file,
+        };
+        final byBaseName = <String, ArchiveFile>{
+          for (final file in decoded.files) _baseName(file.name): file,
+        };
+        for (final entry in wanted) {
+          final archiveFile =
+              byPath[entry.archivePath] ??
+              byBaseName[_baseName(entry.archivePath)];
+          if (archiveFile == null) {
+            throw LocalModelException('NPU 运行库文件不完整，请重试下载');
+          }
+          openedFiles.add(archiveFile);
+          final bytes = archiveFile.readBytes();
+          if (bytes == null || bytes.isEmpty) {
+            throw LocalModelException('NPU 运行库文件为空');
+          }
+          if (bytes.length != entry.sizeBytes) {
+            throw LocalModelException('NPU 运行库文件校验失败，请重试下载');
+          }
+          final headerLength = bytes.length < _elfHeaderBytes
+              ? bytes.length
+              : _elfHeaderBytes;
+          final invalid = _validateNpuElfHeader(bytes.sublist(0, headerLength));
+          if (invalid != null) throw LocalModelException(invalid);
+          extracted[entry.fileName] = bytes;
+        }
+      } on LocalModelException {
+        rethrow;
+      } catch (_) {
+        throw LocalModelException('解压 NPU 运行库失败，请重试下载');
+      } finally {
+        for (final file in openedFiles) {
+          try {
+            await file.close();
+          } catch (_) {
+            // Closing the decompressed cache is best-effort.
+          }
+        }
+        try {
+          await stream?.close();
+        } catch (_) {
+          // Closing the archive file handle is best-effort.
+        }
+      }
+    }
+    if (extracted.length != selected.length) {
+      throw LocalModelException('NPU 运行库文件不完整，请重试下载');
+    }
+
+    final directory = await _npuDirectory();
+    final temps = <String, File>{};
+    try {
+      for (final item in extracted.entries) {
+        final temp = File(_loraPath(directory, '${item.key}.tmp'));
+        if (await temp.exists()) await temp.delete();
+        await temp.writeAsBytes(item.value, flush: true);
+        temps[item.key] = temp;
+      }
+      // Replace the old runtime only after every library passed validation.
+      final tempNames = {for (final key in temps.keys) '$key.tmp'};
+      await for (final entity in directory.list()) {
+        if (entity is! File) continue;
+        final name = _baseName(entity.path);
+        if (temps.containsKey(name) || tempNames.contains(name)) continue;
+        try {
+          await entity.delete();
+        } catch (_) {
+          // Keep replacing the remaining files; the probe reports leftovers.
+        }
+      }
+      for (final item in temps.entries) {
+        final target = File(_loraPath(directory, item.key));
+        if (await target.exists()) await target.delete();
+        await item.value.rename(target.path);
+      }
+    } on LocalModelException {
+      await _cleanupNpuTemps(temps);
+      rethrow;
+    } catch (error) {
+      await _cleanupNpuTemps(temps);
+      final raw = error.toString().toLowerCase();
+      if (raw.contains('no space') ||
+          raw.contains('space left') ||
+          raw.contains('enospc') ||
+          raw.contains('space')) {
+        throw LocalModelException('手机存储空间不足，无法保存 NPU 运行库');
+      }
+      throw LocalModelException(_npuSaveFailedMessage);
+    }
+    final located = await locateNpuDispatch();
+    if (located == null) throw LocalModelException(_npuSaveFailedMessage);
+    return located;
+  }
+
+  static Future<void> _cleanupNpuTemps(Map<String, File> temps) async {
+    for (final temp in temps.values) {
+      try {
+        if (await temp.exists()) await temp.delete();
+      } catch (_) {
+        // Best-effort cleanup of temporary NPU library files.
+      }
     }
   }
 

@@ -434,10 +434,11 @@ void main() {
     expect(buttons, hasLength(4));
     expect(buttons.every((button) => button.onPressed == null), isTrue);
     await _expandLora(tester);
-    final presetButton = tester.widget<PillButton>(
-      find.widgetWithText(PillButton, '下载并启用'),
-    );
-    expect(presetButton.onPressed, isNull);
+    final presetButtons = tester
+        .widgetList<PillButton>(find.widgetWithText(PillButton, '下载并启用'))
+        .toList();
+    expect(presetButtons, hasLength(2));
+    expect(presetButtons.every((button) => button.onPressed == null), isTrue);
   });
 
   testWidgets('accelerator defaults to GPU-first and switches to CPU only', (
@@ -671,8 +672,9 @@ void main() {
     await _expandLora(tester);
 
     expect(find.textContaining('GGUF 格式适配器'), findsOneWidget);
+    expect(find.text('轻卡中餐视觉增强 LoRA'), findsOneWidget);
     expect(find.text('轻卡中餐文本 LoRA'), findsOneWidget);
-    expect(find.text('下载并启用'), findsOneWidget);
+    expect(find.text('下载并启用'), findsNWidgets(2));
     expect(find.widgetWithText(PillButton, '导入 LoRA 文件'), findsOneWidget);
     expect(find.widgetWithText(PillButton, '移除'), findsNothing);
     expect(find.byType(Slider), findsNothing);
@@ -685,7 +687,7 @@ void main() {
 
     await _pumpScreen(tester, service, size: const Size(360, 3800));
     await _expandLora(tester);
-    final button = find.widgetWithText(PillButton, '下载并启用');
+    final button = find.widgetWithText(PillButton, '下载并启用').last;
     await tester.ensureVisible(button);
     await tester.pumpAndSettle();
     await tester.tap(button);
@@ -704,10 +706,43 @@ void main() {
     expect(service.state.isLoraPresetInstalled(preset), isTrue);
     expect(service.state.loraEnabled, isTrue);
     expect(find.text('已下载并启用'), findsOneWidget);
-    expect(find.text('下载并启用'), findsNothing);
+    expect(find.text('下载并启用'), findsOneWidget);
     expect(find.text('QingKa-Food-Text-LoRA-F16.gguf'), findsOneWidget);
     expect(find.text('下次载入 2B 主力档时生效；调整强度会重新载入模型。'), findsOneWidget);
   });
+
+  testWidgets(
+    'downloads the vision text LoRA preset onto the installed 2B tier',
+    (tester) async {
+      final store = FakeLocalStore(installed: {LocalModelTier.standard});
+      final service = makeLocalModelService(db, store: store);
+      addTearDown(service.dispose);
+
+      await _pumpScreen(tester, service, size: const Size(360, 3800));
+      await _expandLora(tester);
+      expect(find.textContaining('无需重新下载 2B 模型'), findsWidgets);
+      final button = find.widgetWithText(PillButton, '下载并启用').first;
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+
+      expect(find.text('下载「轻卡中餐视觉增强 LoRA」？'), findsOneWidget);
+      expect(find.textContaining('33 MB'), findsWidgets);
+
+      await tester.tap(find.text('开始下载'));
+      await tester.pumpAndSettle();
+
+      const preset = LocalModelCatalog.visionTextLora;
+      expect(store.downloadLoraCalls, [preset.id]);
+      expect(service.state.isLoraPresetInstalled(preset), isTrue);
+      expect(
+        find.text('QingKa-Food-Vision-Text-LoRA-F16.gguf'),
+        findsOneWidget,
+      );
+      expect(find.text('已下载并启用'), findsOneWidget);
+    },
+  );
 
   testWidgets('warns before a preset download replaces an imported adapter', (
     tester,
@@ -719,7 +754,7 @@ void main() {
 
     await _pumpScreen(tester, service, size: const Size(360, 3800));
     await _expandLora(tester);
-    final button = find.widgetWithText(PillButton, '下载并启用');
+    final button = find.widgetWithText(PillButton, '下载并启用').last;
     await tester.ensureVisible(button);
     await tester.pumpAndSettle();
     await tester.tap(button);
@@ -744,7 +779,7 @@ void main() {
 
     await _pumpScreen(tester, service, size: const Size(360, 3800));
     await _expandLora(tester);
-    final button = find.widgetWithText(PillButton, '下载并启用');
+    final button = find.widgetWithText(PillButton, '下载并启用').last;
     await tester.ensureVisible(button);
     await tester.pumpAndSettle();
     await tester.tap(button);
@@ -793,7 +828,7 @@ void main() {
     expect(service.state.isDownloading, isFalse);
     expect(service.state.isDownloadingLora, isFalse);
     expect(service.state.loraAdapter, isNull);
-    expect(find.text('下载并启用'), findsOneWidget);
+    expect(find.text('下载并启用'), findsNWidgets(2));
     expect(find.text('已下载并启用'), findsNothing);
     final enabledTierButton = tester.widget<PillButton>(
       find.widgetWithText(PillButton, '下载并使用').first,
@@ -1023,26 +1058,80 @@ void main() {
     }
   });
 
-  testWidgets('offers NPU-first and reports NPU runtime status', (
+  testWidgets('offers one-tap NPU adaptation with detected chip info', (
     tester,
   ) async {
-    final store = FakeLocalStore();
-    final service = makeLocalModelService(db, store: store);
+    const info = LocalDeviceInfo(
+      manufacturer: 'Xiaomi',
+      model: '23116PN5BC',
+      socManufacturer: 'QTI',
+      socModel: 'SM8650',
+      boardPlatform: 'kalama',
+      hardware: 'qcom',
+      sdkInt: 34,
+    );
+    final store = FakeLocalStore(installed: {LocalModelTier.custom});
+    final service = makeLocalModelService(
+      db,
+      store: store,
+      npuProbe: (dir) async => availableNpuProbe(dir),
+      deviceInfoProbe: () async => info,
+    );
     addTearDown(service.dispose);
 
     await _pumpScreen(tester, service);
     await _expandAdvanced(tester);
 
     expect(find.text('NPU 优先'), findsOneWidget);
-    expect(find.text('NPU 运行库'), findsOneWidget);
-    expect(find.widgetWithText(PillButton, '导入 NPU 运行库'), findsOneWidget);
-    expect(find.textContaining('测试环境未提供 NPU 运行库'), findsOneWidget);
+    expect(find.text('NPU 加速'), findsOneWidget);
+    expect(find.text('高通骁龙 SM8650 · 支持一键适配 NPU'), findsOneWidget);
+    expect(find.widgetWithText(PillButton, '一键适配 NPU'), findsOneWidget);
+    expect(find.widgetWithText(PillButton, '导入 NPU 运行库'), findsNothing);
+    expect(find.widgetWithText(PillButton, '进阶 / 手动导入'), findsOneWidget);
     expect(
       find.byType(AppSegmentedControl<LocalModelPerformanceMode>),
       findsOneWidget,
     );
     expect(find.text('均衡'), findsOneWidget);
     expect(find.text('性能优先'), findsOneWidget);
+
+    await tester.ensureVisible(find.widgetWithText(PillButton, '一键适配 NPU'));
+    await tester.tap(find.widgetWithText(PillButton, '一键适配 NPU'));
+    await tester.pumpAndSettle();
+    expect(find.text('一键适配 NPU？'), findsOneWidget);
+    await tester.tap(find.text('开始适配'));
+    await tester.pumpAndSettle();
+
+    expect(store.downloadNpuCalls, [LocalModelCatalog.npuQualcomm]);
+    expect(store.downloadNpuHexagons, ['v75']);
+    expect(service.state.npuAvailable, isTrue);
+    expect(service.state.accelerator, LocalModelAccelerator.npu);
+    expect(find.textContaining('已适配 Qualcomm NPU'), findsOneWidget);
+    expect(find.widgetWithText(PillButton, '一键适配 NPU'), findsNothing);
+  });
+
+  testWidgets('keeps GPU acceleration quietly for unsupported chips', (
+    tester,
+  ) async {
+    final store = FakeLocalStore(installed: {LocalModelTier.custom});
+    final service = makeLocalModelService(
+      db,
+      store: store,
+      deviceInfoProbe: () async => const LocalDeviceInfo(
+        manufacturer: 'samsung',
+        socManufacturer: 'samsung',
+        socModel: 's5e9945',
+      ),
+    );
+    addTearDown(service.dispose);
+
+    await _pumpScreen(tester, service);
+    await _expandAdvanced(tester);
+
+    expect(find.text('三星 Exynos s5e9945 · 自动使用 GPU 加速'), findsOneWidget);
+    expect(find.text('当前手机自动使用 GPU 加速，无需额外配置。'), findsOneWidget);
+    expect(find.widgetWithText(PillButton, '一键适配 NPU'), findsNothing);
+    expect(find.widgetWithText(PillButton, '导入 NPU 运行库'), findsNothing);
   });
 
   testWidgets('asks for confirmation before importing native NPU code', (
@@ -1054,7 +1143,11 @@ void main() {
 
     await _pumpScreen(tester, service);
     await _expandAdvanced(tester);
-    final importButton = find.widgetWithText(PillButton, '导入 NPU 运行库');
+    final manualButton = find.widgetWithText(PillButton, '进阶 / 手动导入');
+    await tester.ensureVisible(manualButton);
+    await tester.tap(manualButton);
+    await tester.pumpAndSettle();
+    final importButton = find.widgetWithText(PillButton, '导入 .so 文件');
     await tester.ensureVisible(importButton);
     await tester.tap(importButton);
     await tester.pumpAndSettle();
@@ -1065,6 +1158,48 @@ void main() {
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(find.text('导入第三方 NPU 运行库？'), findsNothing);
+  });
+
+  testWidgets('shows NPU adaptation progress and supports cancelling', (
+    tester,
+  ) async {
+    const info = LocalDeviceInfo(
+      socManufacturer: 'QTI',
+      socModel: 'SM8650',
+      boardPlatform: 'kalama',
+    );
+    final store = FakeLocalStore()..npuDownloadGate = Completer<void>();
+    final service = makeLocalModelService(
+      db,
+      store: store,
+      npuProbe: (dir) async => availableNpuProbe(dir),
+      deviceInfoProbe: () async => info,
+    );
+    addTearDown(service.dispose);
+
+    await _pumpScreen(tester, service);
+    await _expandAdvanced(tester);
+    final adaptButton = find.widgetWithText(PillButton, '一键适配 NPU');
+    await tester.ensureVisible(adaptButton);
+    await tester.tap(adaptButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('开始适配'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(service.state.isDownloadingNpu, isTrue);
+    expect(find.text('正在适配 NPU 运行库'), findsOneWidget);
+    expect(find.textContaining('正在下载并安装'), findsOneWidget);
+    expect(find.widgetWithText(PillButton, '取消下载'), findsOneWidget);
+
+    await tester.ensureVisible(find.widgetWithText(PillButton, '取消下载'));
+    await tester.tap(find.widgetWithText(PillButton, '取消下载'));
+    store.npuDownloadGate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(service.state.isDownloadingNpu, isFalse);
+    expect(service.state.accelerator, LocalModelAccelerator.auto);
+    expect(find.widgetWithText(PillButton, '一键适配 NPU'), findsOneWidget);
   });
 
   testWidgets('switches to NPU-first and shows the NPU device', (tester) async {
@@ -1084,7 +1219,10 @@ void main() {
 
     await _pumpScreen(tester, service);
     await _expandAdvanced(tester);
-    expect(find.textContaining('已检测到设备内置的 Qualcomm NPU 运行库'), findsOneWidget);
+    expect(
+      find.text('已检测到 Qualcomm NPU 运行库，点「启用 NPU」即可切换为「NPU 优先」。'),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('NPU 优先'));
     await tester.pumpAndSettle();
@@ -1097,7 +1235,7 @@ void main() {
       maxTokens: 10,
     );
     await tester.pumpAndSettle();
-    expect(find.text('NPU 加速'), findsOneWidget);
+    expect(find.text('NPU 加速'), findsWidgets);
     expect(find.text('当前 中餐定制 2B 运行在 NPU'), findsOneWidget);
   });
 
@@ -1157,11 +1295,15 @@ void main() {
 
     await _pumpScreen(tester, service);
     await _expandAdvanced(tester);
-    expect(find.textContaining('libLiteRtDispatch_Qualcomm.so'), findsWidgets);
     expect(
-      find.text('已识别为 Qualcomm NPU 运行库，可在「中餐定制 2B」使用 NPU 推理。'),
+      find.text('已检测到 Qualcomm NPU 运行库，点「启用 NPU」即可切换为「NPU 优先」。'),
       findsOneWidget,
     );
+    final manualButton = find.widgetWithText(PillButton, '进阶 / 手动导入');
+    await tester.ensureVisible(manualButton);
+    await tester.tap(manualButton);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('libLiteRtDispatch_Qualcomm.so'), findsWidgets);
     expect(find.widgetWithText(PillButton, '更换文件'), findsOneWidget);
     expect(find.widgetWithText(PillButton, '移除'), findsOneWidget);
 
@@ -1173,7 +1315,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(service.state.npuDispatch, isNull);
     expect(store.removeNpuCalls, 1);
-    expect(find.widgetWithText(PillButton, '导入 NPU 运行库'), findsOneWidget);
+    expect(find.widgetWithText(PillButton, '导入 .so 文件'), findsOneWidget);
   });
 
   testWidgets('performance mode defaults to balanced and switches', (

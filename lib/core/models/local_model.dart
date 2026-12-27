@@ -40,8 +40,7 @@ extension LocalModelAcceleratorInfo on LocalModelAccelerator {
 
   String get description => switch (this) {
     LocalModelAccelerator.auto => '自动优先用手机 GPU 加速；设备不支持或失败时改用 CPU。',
-    LocalModelAccelerator.npu =>
-      '优先用手机 NPU 加速（目前仅「中餐定制 2B」支持，并需先导入 NPU 运行库）；不可用时自动改用 GPU 或 CPU。',
+    LocalModelAccelerator.npu => '优先用手机 NPU 加速（支持 NPU 的机型可一键自动适配，当前由「中餐定制 2B」等 LiteRT-LM 档位使用）；其余档位或机型自动使用 GPU / CPU。',
     LocalModelAccelerator.cpu => '只用 CPU 识别，最稳妥但更慢、更耗电。',
   };
 }
@@ -74,6 +73,231 @@ extension LocalModelDeviceInfo on LocalModelDevice {
     LocalModelDevice.gpu => 'GPU',
     LocalModelDevice.npu => 'NPU',
   };
+}
+
+/// Phone SoC vendor used to pick the matching LiteRT NPU runtime.
+enum LocalNpuVendor { qualcomm, mediaTek, googleTensor, samsung, unknown }
+
+extension LocalNpuVendorInfo on LocalNpuVendor {
+  String get label => switch (this) {
+    LocalNpuVendor.qualcomm => 'Qualcomm',
+    LocalNpuVendor.mediaTek => 'MediaTek',
+    LocalNpuVendor.googleTensor => 'Google Tensor',
+    LocalNpuVendor.samsung => 'Samsung',
+    LocalNpuVendor.unknown => '未知厂商',
+  };
+
+  /// Human-friendly chip family prefix used in the local model screen.
+  String get chipPrefix => switch (this) {
+    LocalNpuVendor.qualcomm => '高通骁龙',
+    LocalNpuVendor.mediaTek => '联发科天玑',
+    LocalNpuVendor.googleTensor => 'Google Tensor',
+    LocalNpuVendor.samsung => '三星 Exynos',
+    LocalNpuVendor.unknown => '',
+  };
+}
+
+/// Device facts reported by the platform bridge on Android.
+///
+/// The local model service uses them to detect the phone's SoC and pick the
+/// matching official LiteRT NPU runtime for one-tap adaptation.
+class LocalDeviceInfo {
+  const LocalDeviceInfo({
+    this.manufacturer,
+    this.model,
+    this.socManufacturer,
+    this.socModel,
+    this.boardPlatform,
+    this.board,
+    this.hardware,
+    this.sdkInt,
+    this.buildId,
+  });
+
+  factory LocalDeviceInfo.fromMap(Map<Object?, Object?> map) {
+    final rawSdk = map['sdkInt'];
+    return LocalDeviceInfo(
+      manufacturer: _string(map['manufacturer']),
+      model: _string(map['model']),
+      socManufacturer: _string(map['socManufacturer']),
+      socModel: _string(map['socModel']),
+      boardPlatform: _string(map['boardPlatform']),
+      board: _string(map['board']),
+      hardware: _string(map['hardware']),
+      sdkInt: rawSdk is num ? rawSdk.toInt() : int.tryParse('$rawSdk'),
+      buildId: _string(map['buildId']),
+    );
+  }
+
+  final String? manufacturer;
+  final String? model;
+  final String? socManufacturer;
+  final String? socModel;
+  final String? boardPlatform;
+  final String? board;
+  final String? hardware;
+  final int? sdkInt;
+  final String? buildId;
+
+  static String? _string(Object? value) {
+    if (value is! String) return null;
+    final trimmed = value.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  static String _norm(String? value) => (value ?? '').trim().toLowerCase();
+
+  static final RegExp _qualcommModel = RegExp(r'^(sm|sdm|msm|qcs|qcm)\d');
+  static final RegExp _mediatekModel = RegExp(r'^mt\d');
+  static final RegExp _exynosModel = RegExp(r'^s5e');
+
+  static const _qualcommPlatforms = {
+    'kona',
+    'lahaina',
+    'taro',
+    'kalama',
+    'pineapple',
+    'sun',
+    'crow',
+    'volcano',
+    'tuna',
+    'blair',
+    'holi',
+    'parrot',
+    'khaje',
+    'bengal',
+  };
+
+  static const _tensorPlatforms = {
+    'gs101',
+    'gs201',
+    'zuma',
+    'zumapro',
+    'husky',
+    'shiba',
+    'akita',
+    'cheetah',
+    'panther',
+    'tangorpro',
+    'felix',
+    'tokay',
+    'caiman',
+    'komodo',
+    'comet',
+    'mustang',
+    'stallion',
+    'frankel',
+  };
+
+  /// Snapdragon SM model number → Hexagon HTP generation (QAIRT `Vxx`).
+  static const _hexagonBySm = {
+    '8350': 'v68',
+    '7325': 'v68',
+    '8450': 'v69',
+    '8475': 'v69',
+    '7450': 'v69',
+    '6450': 'v69',
+    '8550': 'v73',
+    '7475': 'v73',
+    '8650': 'v75',
+    '8635': 'v75',
+    '7550': 'v75',
+    '7675': 'v75',
+    '7635': 'v75',
+    '8750': 'v79',
+    '8735': 'v79',
+    '7750': 'v79',
+    '8850': 'v81',
+    '8845': 'v81',
+  };
+
+  static const _hexagonByPlatform = {
+    'lahaina': 'v68',
+    'taro': 'v69',
+    'kalama': 'v73',
+    'pineapple': 'v75',
+    'volcano': 'v75',
+    'tuna': 'v75',
+    'sun': 'v79',
+    'crow': 'v81',
+  };
+
+  /// SoC vendor inferred from `ro.soc.manufacturer` / `ro.soc.model` and
+  /// board properties, with vendor product codenames as a fallback.
+  LocalNpuVendor get npuVendor {
+    final sm = _norm(socManufacturer);
+    final soc = _norm(socModel);
+    final platform = _norm(boardPlatform);
+    final hw = _norm(hardware);
+    final brd = _norm(board);
+    if (sm.contains('qualcomm') ||
+        sm.contains('qcom') ||
+        _qualcommModel.hasMatch(soc) ||
+        _qualcommModel.hasMatch(platform) ||
+        _qualcommModel.hasMatch(hw) ||
+        _qualcommPlatforms.contains(platform) ||
+        _qualcommPlatforms.contains(hw) ||
+        _qualcommPlatforms.contains(brd)) {
+      return LocalNpuVendor.qualcomm;
+    }
+    if (sm.contains('mediatek') ||
+        sm.contains('mtk') ||
+        _mediatekModel.hasMatch(soc) ||
+        _mediatekModel.hasMatch(platform) ||
+        _mediatekModel.hasMatch(hw)) {
+      return LocalNpuVendor.mediaTek;
+    }
+    if (sm.contains('google') ||
+        soc.contains('tensor') ||
+        _tensorPlatforms.contains(platform) ||
+        _tensorPlatforms.contains(hw) ||
+        _tensorPlatforms.contains(brd)) {
+      return LocalNpuVendor.googleTensor;
+    }
+    if (sm.contains('samsung') ||
+        soc.contains('exynos') ||
+        platform.contains('exynos') ||
+        hw.contains('exynos') ||
+        _exynosModel.hasMatch(soc)) {
+      return LocalNpuVendor.samsung;
+    }
+    return LocalNpuVendor.unknown;
+  }
+
+  /// Friendly chip label such as 「高通骁龙 SM8650」 or 「Google Tensor G4」.
+  String get chipLabel {
+    final vendor = npuVendor;
+    final id = socModel ?? boardPlatform ?? hardware ?? model;
+    if (id == null) {
+      return vendor == LocalNpuVendor.unknown ? '当前手机' : vendor.chipPrefix;
+    }
+    final prefix = vendor.chipPrefix;
+    if (prefix.isEmpty) return id;
+    final lowerId = id.toLowerCase();
+    if (lowerId.contains(prefix.toLowerCase())) return id;
+    if (vendor == LocalNpuVendor.googleTensor && lowerId.contains('tensor')) {
+      return id;
+    }
+    return '$prefix $id';
+  }
+
+  /// Hexagon HTP generation (e.g. `v75`) for Qualcomm devices, or null when
+  /// the SoC is unknown or too old to match a published QNN runtime.
+  String? get hexagonVersion {
+    if (npuVendor != LocalNpuVendor.qualcomm) return null;
+    final soc = _norm(socModel);
+    final platform = _norm(boardPlatform);
+    final match =
+        RegExp(r'sm(\d{4})').firstMatch(soc) ??
+        RegExp(r'sm(\d{4})').firstMatch(platform) ??
+        RegExp(r'sm(\d{4})').firstMatch(_norm(hardware));
+    if (match != null) return _hexagonBySm[match.group(1)];
+    for (final key in [platform, _norm(hardware), _norm(board)]) {
+      final version = _hexagonByPlatform[key];
+      if (version != null) return version;
+    }
+    return null;
+  }
 }
 
 /// Preferred endpoint for downloading model files. The other endpoint is
@@ -212,6 +436,96 @@ class LocalModelSpec {
   LocalModelFileSpec? get projectorFile => files.length > 1 ? files[1] : null;
 
   int get totalBytes => files.fold(0, (sum, file) => sum + file.sizeBytes);
+}
+
+/// One `.so` entry inside an official NPU runtime archive.
+class LocalNpuLibraryEntry {
+  const LocalNpuLibraryEntry({
+    required this.archivePath,
+    required this.fileName,
+    required this.sizeBytes,
+    this.hexagon,
+  });
+
+  /// Path inside the downloaded AAR/zip archive.
+  final String archivePath;
+
+  /// Basename written into the app-private NPU dispatch directory.
+  final String fileName;
+
+  final int sizeBytes;
+
+  /// Hexagon HTP generation (`v68` … `v85`) for Qualcomm stub/skel pairs;
+  /// null for vendor-independent libraries.
+  final String? hexagon;
+}
+
+/// An official runtime archive (AAR) and the libraries extracted from it.
+class LocalNpuArchive {
+  const LocalNpuArchive({required this.file, required this.entries});
+
+  final LocalModelFileSpec file;
+  final List<LocalNpuLibraryEntry> entries;
+}
+
+/// Official NPU runtime delivered on demand for one SoC vendor.
+///
+/// The app downloads the vendor's official LiteRT NPU runtime (and Qualcomm's
+/// QNN runtime from Maven Central) into app-private storage instead of
+/// bundling hundreds of megabytes of vendor libraries in the APK.
+class LocalNpuRuntimeSpec {
+  const LocalNpuRuntimeSpec({
+    required this.vendor,
+    required this.displayName,
+    required this.description,
+    required this.archives,
+    this.minSdk,
+    this.minSdkLabel,
+    this.excludedBuildPrefix,
+    this.storageHint,
+  });
+
+  final LocalNpuVendor vendor;
+  final String displayName;
+  final String description;
+  final List<LocalNpuArchive> archives;
+  final int? minSdk;
+  final String? minSdkLabel;
+  final String? excludedBuildPrefix;
+  final String? storageHint;
+
+  int get totalDownloadBytes =>
+      archives.fold(0, (sum, archive) => sum + archive.file.sizeBytes);
+
+  /// Friendly reason this runtime cannot run on [info], or null when supported.
+  String? unsupportedReason(LocalDeviceInfo? info) {
+    if (info == null) return null;
+    final sdk = info.sdkInt;
+    final minimum = minSdk;
+    if (minimum != null && sdk != null && sdk < minimum) {
+      final label = minSdkLabel ?? 'API $minimum';
+      return '当前系统版本暂不支持 ${vendor.label} NPU（需 $label 及以上），将自动使用 GPU 加速';
+    }
+    final prefix = excludedBuildPrefix;
+    if (prefix != null && (info.buildId?.startsWith(prefix) ?? false)) {
+      return '当前系统版本暂不支持 ${vendor.label} NPU，将自动使用 GPU 加速';
+    }
+    return null;
+  }
+
+  /// Libraries needed on a device with [hexagon] (all entries when unknown).
+  List<LocalNpuLibraryEntry> entriesForHexagon(String? hexagon) => [
+    for (final archive in archives)
+      for (final entry in archive.entries)
+        if (entry.hexagon == null ||
+            hexagon == null ||
+            entry.hexagon == hexagon)
+          entry,
+  ];
+
+  /// Bytes occupied in app storage after extracting [hexagon]'s libraries.
+  int storageBytesForHexagon(String? hexagon) =>
+      entriesForHexagon(hexagon).fold(0, (sum, entry) => sum + entry.sizeBytes);
 }
 
 /// Pinned model files. The standard and lite tiers track `unsloth` GGUF
@@ -355,6 +669,282 @@ class LocalModelCatalog {
     for (final tier in LocalModelTier.values) of(tier),
   ];
 
+  static const _mavenCentral = 'https://repo1.maven.org/maven2';
+  static const _mavenMirror = 'https://maven.aliyun.com/repository/public';
+  static const _googleMaven = 'https://dl.google.com/dl/android/maven2';
+  static const _googleMavenMirror =
+      'https://maven.aliyun.com/repository/google';
+  static const _litertGroup = 'jni/arm64-v8a';
+
+  /// Official LiteRT NPU runtime for Qualcomm Snapdragon (LiteRT 2.4.1 +
+  /// QNN/QAIRT 2.52.0 from Maven Central). The LiteRT AAR only ships the
+  /// dispatcher and compiler plugin; Qualcomm's QNN host and Hexagon skeleton
+  /// libraries are downloaded from `com.qualcomm.qti:qnn-runtime` and only the
+  /// matching Hexagon generation is extracted.
+  static const LocalNpuRuntimeSpec npuQualcomm = LocalNpuRuntimeSpec(
+    vendor: LocalNpuVendor.qualcomm,
+    displayName: '高通骁龙 NPU 运行库',
+    description: '官方 LiteRT Qualcomm 运行库 + QNN 运行时，仅解压当前芯片对应的 Hexagon 版本。',
+    storageHint: '约 120 MB 存储空间',
+    archives: [
+      LocalNpuArchive(
+        file: LocalModelFileSpec(
+          fileName: 'litert-npu-runtime-qualcomm-2.4.1.aar',
+          url:
+              '$_googleMaven/com/google/ai/edge/litert/'
+              'litert-npu-runtime-qualcomm/2.4.1/'
+              'litert-npu-runtime-qualcomm-2.4.1.aar',
+          mirrorUrl:
+              '$_googleMavenMirror/com/google/ai/edge/litert/'
+              'litert-npu-runtime-qualcomm/2.4.1/'
+              'litert-npu-runtime-qualcomm-2.4.1.aar',
+          sizeBytes: 596163,
+          sha256: 'bcdb085afef54baea3624fa6effc98c0535a06aad97e969f7e87b25303e8599d',
+        ),
+        entries: [
+          LocalNpuLibraryEntry(
+            archivePath: '$_litertGroup/libLiteRtCompilerPlugin_Qualcomm.so',
+            fileName: 'libLiteRtCompilerPlugin_Qualcomm.so',
+            sizeBytes: 953512,
+          ),
+          LocalNpuLibraryEntry(
+            archivePath: '$_litertGroup/libLiteRtDispatch_Qualcomm.so',
+            fileName: 'libLiteRtDispatch_Qualcomm.so',
+            sizeBytes: 461880,
+          ),
+        ],
+      ),
+      LocalNpuArchive(
+        file: LocalModelFileSpec(
+          fileName: 'qnn-runtime-2.52.0.aar',
+          url:
+              '$_mavenCentral/com/qualcomm/qti/qnn-runtime/2.52.0/'
+              'qnn-runtime-2.52.0.aar',
+          mirrorUrl:
+              '$_mavenMirror/com/qualcomm/qti/qnn-runtime/2.52.0/'
+              'qnn-runtime-2.52.0.aar',
+          sizeBytes: 82248067,
+          sha256: '02fb79bc70368e86a27c4d26f54cb030f51575f18ee1cc9bd5f2fdf195b30f6c',
+        ),
+        entries: [
+          LocalNpuLibraryEntry(
+            archivePath: '$_litertGroup/libQnnSystem.so',
+            fileName: 'libQnnSystem.so',
+            sizeBytes: 4225816,
+          ),
+          LocalNpuLibraryEntry(
+            archivePath: '$_litertGroup/libQnnHtp.so',
+            fileName: 'libQnnHtp.so',
+            sizeBytes: 4902376,
+          ),
+          LocalNpuLibraryEntry(
+            archivePath: '$_litertGroup/libQnnHtpPrepare.so',
+            fileName: 'libQnnHtpPrepare.so',
+            sizeBytes: 89613160,
+          ),
+          LocalNpuLibraryEntry(
+            archivePath: '$_litertGroup/libQnnHtpV68Stub.so',
+            fileName: 'libQnnHtpV68Stub.so',
+            sizeBytes: 806528,
+            hexagon: 'v68',
+          ),
+          LocalNpuLibraryEntry(
+            archivePath: '$_litertGroup/libQnnHtpV68Skel.so',
+            fileName: 'libQnnHtpV68Skel.so',
+            sizeBytes: 13544124,
+            hexagon: 'v68',
+          ),
+          LocalNpuLibraryEntry(
+            archivePath: '$_litertGroup/libQnnHtpV69Stub.so',
+            fileName: 'libQnnHtpV69Stub.so',
+            sizeBytes: 806528,
+            hexagon: 'v69',
+          ),
+          LocalNpuLibraryEntry(
+            archivePath: '$_litertGroup/libQnnHtpV69Skel.so',
+            fileName: 'libQnnHtpV69Skel.so',
+            sizeBytes: 13587900,
+            hexagon: 'v69',
+          ),
+          LocalNpuLibraryEntry(
+            archivePath: '$_litertGroup/libQnnHtpV73Stub.so',
+            fileName: 'libQnnHtpV73Stub.so',
+            sizeBytes: 814008,
+            hexagon: 'v73',
+          ),
+          LocalNpuLibraryEntry(
+            archivePath: '$_litertGroup/libQnnHtpV73Skel.so',
+            fileName: 'libQnnHtpV73Skel.so',
+            sizeBytes: 20284360,
+            hexagon: 'v73',
+          ),
+          LocalNpuLibraryEntry(
+            archivePath: '$_litertGroup/libQnnHtpV75Stub.so',
+            fileName: 'libQnnHtpV75Stub.so',
+            sizeBytes: 814008,
+            hexagon: 'v75',
+          ),
+          LocalNpuLibraryEntry(
+            archivePath: '$_litertGroup/libQnnHtpV75Skel.so',
+            fileName: 'libQnnHtpV75Skel.so',
+            sizeBytes: 20263852,
+            hexagon: 'v75',
+          ),
+          LocalNpuLibraryEntry(
+            archivePath: '$_litertGroup/libQnnHtpV79Stub.so',
+            fileName: 'libQnnHtpV79Stub.so',
+            sizeBytes: 814008,
+            hexagon: 'v79',
+          ),
+          LocalNpuLibraryEntry(
+            archivePath: '$_litertGroup/libQnnHtpV79Skel.so',
+            fileName: 'libQnnHtpV79Skel.so',
+            sizeBytes: 20085304,
+            hexagon: 'v79',
+          ),
+          LocalNpuLibraryEntry(
+            archivePath: '$_litertGroup/libQnnHtpV81Stub.so',
+            fileName: 'libQnnHtpV81Stub.so',
+            sizeBytes: 838632,
+            hexagon: 'v81',
+          ),
+          LocalNpuLibraryEntry(
+            archivePath: '$_litertGroup/libQnnHtpV81Skel.so',
+            fileName: 'libQnnHtpV81Skel.so',
+            sizeBytes: 21284460,
+            hexagon: 'v81',
+          ),
+          LocalNpuLibraryEntry(
+            archivePath: '$_litertGroup/libQnnHtpV85Stub.so',
+            fileName: 'libQnnHtpV85Stub.so',
+            sizeBytes: 887528,
+            hexagon: 'v85',
+          ),
+          LocalNpuLibraryEntry(
+            archivePath: '$_litertGroup/libQnnHtpV85Skel.so',
+            fileName: 'libQnnHtpV85Skel.so',
+            sizeBytes: 21140768,
+            hexagon: 'v85',
+          ),
+        ],
+      ),
+    ],
+  );
+
+  /// Official LiteRT NPU runtime for MediaTek Dimensity (dispatcher + JIT
+  /// compiler plugin; MediaTek's NeuroPilot libraries are system-provided).
+  static const LocalNpuRuntimeSpec npuMediaTek = LocalNpuRuntimeSpec(
+    vendor: LocalNpuVendor.mediaTek,
+    displayName: '联发科天玑 NPU 运行库',
+    description: '官方 LiteRT MediaTek 运行库，自动使用系统自带的 NeuroPilot 组件。',
+    storageHint: '约 0.5 MB 存储空间',
+    archives: [
+      LocalNpuArchive(
+        file: LocalModelFileSpec(
+          fileName: 'litert-npu-runtime-mediatek-2.4.1.aar',
+          url:
+              '$_googleMaven/com/google/ai/edge/litert/'
+              'litert-npu-runtime-mediatek/2.4.1/'
+              'litert-npu-runtime-mediatek-2.4.1.aar',
+          mirrorUrl:
+              '$_googleMavenMirror/com/google/ai/edge/litert/'
+              'litert-npu-runtime-mediatek/2.4.1/'
+              'litert-npu-runtime-mediatek-2.4.1.aar',
+          sizeBytes: 232942,
+          sha256: '9a9b1214b1cb5852a6f5cc9b019921eae3624af6715c289e01dc1fce12d674c3',
+        ),
+        entries: [
+          LocalNpuLibraryEntry(
+            archivePath: '$_litertGroup/libLiteRtCompilerPlugin_MediaTek.so',
+            fileName: 'libLiteRtCompilerPlugin_MediaTek.so',
+            sizeBytes: 297944,
+          ),
+          LocalNpuLibraryEntry(
+            archivePath: '$_litertGroup/libLiteRtDispatch_MediaTek.so',
+            fileName: 'libLiteRtDispatch_MediaTek.so',
+            sizeBytes: 183200,
+          ),
+        ],
+      ),
+    ],
+  );
+
+  /// Official LiteRT NPU runtime for Google Tensor (requires Android 16+,
+  /// excluding BP2A builds; Tensor firmware provides the EdgeTPU libraries).
+  static const LocalNpuRuntimeSpec npuGoogleTensor = LocalNpuRuntimeSpec(
+    vendor: LocalNpuVendor.googleTensor,
+    displayName: 'Google Tensor NPU 运行库',
+    description: '官方 LiteRT Google Tensor 运行库，使用系统自带的 EdgeTPU 固件库。',
+    minSdk: 36,
+    minSdkLabel: 'Android 16',
+    excludedBuildPrefix: 'BP2A',
+    storageHint: '约 1.5 MB 存储空间',
+    archives: [
+      LocalNpuArchive(
+        file: LocalModelFileSpec(
+          fileName: 'litert-npu-runtime-google-tensor-2.4.1.aar',
+          url:
+              '$_googleMaven/com/google/ai/edge/litert/'
+              'litert-npu-runtime-google-tensor/2.4.1/'
+              'litert-npu-runtime-google-tensor-2.4.1.aar',
+          mirrorUrl:
+              '$_googleMavenMirror/com/google/ai/edge/litert/'
+              'litert-npu-runtime-google-tensor/2.4.1/'
+              'litert-npu-runtime-google-tensor-2.4.1.aar',
+          sizeBytes: 689114,
+          sha256: '944aadafc6b362aa7fbb5467528d3d579c641e35cb056b5bbace854e816370a7',
+        ),
+        entries: [
+          LocalNpuLibraryEntry(
+            archivePath:
+                '$_litertGroup/libLiteRtCompilerPlugin_google_tensor.so',
+            fileName: 'libLiteRtCompilerPlugin_google_tensor.so',
+            sizeBytes: 955368,
+          ),
+          LocalNpuLibraryEntry(
+            archivePath: '$_litertGroup/libLiteRtDispatch_GoogleTensor.so',
+            fileName: 'libLiteRtDispatch_GoogleTensor.so',
+            sizeBytes: 594728,
+          ),
+        ],
+      ),
+    ],
+  );
+
+  static const List<LocalNpuRuntimeSpec> npuRuntimeSpecs = [
+    npuQualcomm,
+    npuMediaTek,
+    npuGoogleTensor,
+  ];
+
+  /// Official on-demand NPU runtime for [vendor], or null when the vendor has
+  /// no public runtime (e.g. Samsung) and should silently use GPU.
+  static LocalNpuRuntimeSpec? npuRuntimeForVendor(LocalNpuVendor? vendor) =>
+      switch (vendor) {
+        LocalNpuVendor.qualcomm => npuQualcomm,
+        LocalNpuVendor.mediaTek => npuMediaTek,
+        LocalNpuVendor.googleTensor => npuGoogleTensor,
+        _ => null,
+      };
+
+  static LocalNpuRuntimeSpec? npuRuntimeForDevice(LocalDeviceInfo? info) =>
+      info == null ? null : npuRuntimeForVendor(info.npuVendor);
+
+  /// Matches an installed dispatch directory back to its runtime spec.
+  static LocalNpuRuntimeSpec? npuRuntimeForDispatch(
+    LocalNpuDispatch? dispatch,
+  ) {
+    if (dispatch == null) return null;
+    for (final spec in npuRuntimeSpecs) {
+      final names = {
+        for (final archive in spec.archives)
+          for (final entry in archive.entries) entry.fileName,
+      };
+      if (dispatch.fileNames.any(names.contains)) return spec;
+    }
+    return null;
+  }
+
   /// Bounds and limits for the user-imported GGUF LoRA adapter.
   static const double loraMinScale = 0.1;
   static const double loraMaxScale = 1.5;
@@ -382,7 +972,34 @@ class LocalModelCatalog {
     ),
   );
 
-  static List<LocalLoraPreset> get loraPresets => [textLora];
+  static const _visionTextLoraFileName =
+      'QingKa-Food-Vision-Text-LoRA-F16.gguf';
+  static const _visionTextLoraUrl =
+      'https://github.com/Yousaling0624/qingka/releases/download/'
+      'lora-vision-2b-v1/$_visionTextLoraFileName';
+
+  /// Language layers extracted from the vision fine-tune LoRA
+  /// (`tools/food_lora/export_vision_text_lora.py`) and converted to a GGUF
+  /// LoRA. It stacks on the original 2B tier without re-downloading 2 GB of
+  /// weights, giving a lightweight way to get the vision fine-tune's Chinese
+  /// food improvements.
+  static const LocalLoraPreset visionTextLora = LocalLoraPreset(
+    id: 'qingka-vision-text-2b',
+    displayName: '轻卡中餐视觉增强 LoRA',
+    description:
+        '从视觉微调 LoRA 提取语言层，让原版「2B 主力档」的中餐菜名与营养描述更准；'
+        '无需重新下载 2B 模型，约 33 MB，下载后自动启用。',
+    file: LocalModelFileSpec(
+      fileName: _visionTextLoraFileName,
+      url: _visionTextLoraUrl,
+      mirrorUrl: _visionTextLoraUrl,
+      sizeBytes: 33664224,
+      sha256:
+          '8281ca25075ecacb2e944b4ade38f041c666215e20c8496af3239012dd2b86cb',
+    ),
+  );
+
+  static List<LocalLoraPreset> get loraPresets => [visionTextLora, textLora];
 
   static LocalLoraPreset? loraPresetById(String? id) {
     if (id == null) return null;
@@ -499,6 +1116,11 @@ class LocalModelState {
     this.npuAvailable = false,
     this.npuVendor,
     this.npuProbeMessage,
+    this.deviceInfo,
+    this.npuDownloading = false,
+    this.npuDownloadProgress = 0,
+    this.npuDownloadReceivedBytes = 0,
+    this.npuDownloadTotalBytes = 0,
     this.loraAdapter,
     this.loraEnabled = true,
     this.loraScale = LocalModelCatalog.loraDefaultScale,
@@ -557,6 +1179,15 @@ class LocalModelState {
   /// Friendly reason the NPU is unavailable, or null when it is usable.
   final String? npuProbeMessage;
 
+  /// Detected phone SoC facts used for one-tap NPU adaptation.
+  final LocalDeviceInfo? deviceInfo;
+
+  /// True while the official NPU runtime is being downloaded and extracted.
+  final bool npuDownloading;
+  final double npuDownloadProgress;
+  final int npuDownloadReceivedBytes;
+  final int npuDownloadTotalBytes;
+
   /// Imported GGUF LoRA adapter, or null when none is stored.
   final LocalLoraAdapter? loraAdapter;
 
@@ -578,9 +1209,21 @@ class LocalModelState {
   bool get isLoraActive => loraAdapter != null && loraEnabled;
 
   bool get isDownloading =>
-      downloadingTier != null || downloadingLoraId != null;
+      downloadingTier != null || downloadingLoraId != null || npuDownloading;
 
   bool get isDownloadingLora => downloadingLoraId != null;
+
+  bool get isDownloadingNpu => npuDownloading;
+
+  /// Official on-demand NPU runtime matching the detected phone chip.
+  LocalNpuRuntimeSpec? get npuRuntimeSpec =>
+      LocalModelCatalog.npuRuntimeForDevice(deviceInfo);
+
+  /// Runtime spec that owns the currently installed NPU libraries, if any.
+  LocalNpuRuntimeSpec? get installedNpuSpec =>
+      LocalModelCatalog.npuRuntimeForDispatch(npuDispatch);
+
+  double get npuDownloadFraction => npuDownloadProgress.clamp(0.0, 1.0);
 
   bool isDownloadingLoraPreset(LocalLoraPreset preset) =>
       downloadingLoraId == preset.id;
@@ -633,6 +1276,11 @@ class LocalModelState {
     bool? npuAvailable,
     Object? npuVendor = _sentinel,
     Object? npuProbeMessage = _sentinel,
+    Object? deviceInfo = _sentinel,
+    bool? npuDownloading,
+    double? npuDownloadProgress,
+    int? npuDownloadReceivedBytes,
+    int? npuDownloadTotalBytes,
     Object? loraAdapter = _sentinel,
     bool? loraEnabled,
     double? loraScale,
@@ -686,6 +1334,15 @@ class LocalModelState {
       npuProbeMessage: identical(npuProbeMessage, _sentinel)
           ? this.npuProbeMessage
           : npuProbeMessage as String?,
+      deviceInfo: identical(deviceInfo, _sentinel)
+          ? this.deviceInfo
+          : deviceInfo as LocalDeviceInfo?,
+      npuDownloading: npuDownloading ?? this.npuDownloading,
+      npuDownloadProgress: npuDownloadProgress ?? this.npuDownloadProgress,
+      npuDownloadReceivedBytes:
+          npuDownloadReceivedBytes ?? this.npuDownloadReceivedBytes,
+      npuDownloadTotalBytes:
+          npuDownloadTotalBytes ?? this.npuDownloadTotalBytes,
       loraAdapter: identical(loraAdapter, _sentinel)
           ? this.loraAdapter
           : loraAdapter as LocalLoraAdapter?,
