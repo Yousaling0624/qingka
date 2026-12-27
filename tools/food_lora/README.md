@@ -409,7 +409,7 @@ python tools/food_lora/export_vision_text_lora.py \
 
 - 工作目录固定为 `<work_root>/QingKa-Food-Vision-Text-LoRA`，llama.cpp 会把目录名写入 `general.name`；重复运行产物字节数与 SHA-256 完全一致。
 - 本次产物：`QingKa-Food-Vision-Text-LoRA-F16.gguf`，**33,664,224 字节**，SHA-256 `8281ca25075ecacb2e944b4ade38f041c666215e20c8496af3239012dd2b86cb`，372 个 GGUF tensor、8 个 KV，`general.architecture=qwen35`、`adapter.lora.alpha=16.0`。
-- 当前没有可用的 Hugging Face 写权限 token，因此产物先发布在 GitHub 公开预发布 `https://github.com/Yousaling0624/qingka/releases/tag/lora-vision-2b-v1`（tag 不匹配 `v*`，不会触发 CI），直链 `https://github.com/Yousaling0624/qingka/releases/download/lora-vision-2b-v1/QingKa-Food-Vision-Text-LoRA-F16.gguf`；App 的 `LocalModelCatalog.visionTextLora` 已固定该 URL、大小与 SHA-256。拿到 HF token 后可将同一文件上传到 `yousa0624/qingka-food-vision-2b-lora-gguf` 并把 `LocalModelCatalog.visionTextLora` 的 URL 改为固定 revision 的 HF/hf-mirror 地址。
+- 产物已上传到 `yousa0624/qingka-food-qwen35-2b-lora-gguf`（与文本 LoRA 同一仓库），固定 revision `ca9d7f887c9007261624473cc5a3523b730c81d4`；App 的 `LocalModelCatalog.visionTextLora` 已改为固定 revision 的 HF / hf-mirror 地址，并继续校验大小与 SHA-256。此前临时托管的 GitHub 公开预发布 `https://github.com/Yousaling0624/qingka/releases/tag/lora-vision-2b-v1` 仍保留作备份。
 - App 侧在「本地模型 → 模型微调（可选）」中显示为「轻卡中餐视觉增强 LoRA」预设，与「轻卡中餐文本 LoRA」并列；只叠加到「2B 主力档」，不会应用到「视觉微调 2B」（已合并视觉 LoRA）或 LiteRT-LM 档位。
 
 ### 端侧 NPU 与视觉档位（2026-12-28）

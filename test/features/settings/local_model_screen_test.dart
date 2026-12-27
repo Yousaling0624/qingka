@@ -733,7 +733,7 @@ void main() {
       await tester.tap(find.text('开始下载'));
       await tester.pumpAndSettle();
 
-      const preset = LocalModelCatalog.visionTextLora;
+      final preset = LocalModelCatalog.visionTextLora;
       expect(store.downloadLoraCalls, [preset.id]);
       expect(service.state.isLoraPresetInstalled(preset), isTrue);
       expect(
