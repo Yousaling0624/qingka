@@ -172,6 +172,11 @@ class FakeLocalStore implements LocalModelStore {
   final List<String> savedNpuNames = [];
   final List<int?> savedNpuSizes = [];
   Object? saveNpuFailure;
+  final List<LocalNpuRuntimeSpec> downloadNpuCalls = [];
+  final List<String?> downloadNpuHexagons = [];
+  final List<LocalModelDownloadSource> downloadNpuSources = [];
+  Completer<void>? npuDownloadGate;
+  Object? npuDownloadFailure;
 
   @override
   Future<LocalModelPaths?> locate(LocalModelSpec spec) async {
@@ -317,6 +322,40 @@ class FakeLocalStore implements LocalModelStore {
   }
 
   @override
+  Future<LocalNpuDispatch> downloadNpuRuntime(
+    LocalNpuRuntimeSpec spec, {
+    String? hexagonVersion,
+    required LocalModelDownloadProgress onProgress,
+    required ModelDownloadCancelToken cancelToken,
+    LocalModelDownloadSource source = LocalModelDownloadSource.domestic,
+  }) async {
+    downloadNpuCalls.add(spec);
+    downloadNpuHexagons.add(hexagonVersion);
+    downloadNpuSources.add(source);
+    final total = spec.totalDownloadBytes;
+    onProgress(total ~/ 4, total);
+    final gate = npuDownloadGate;
+    if (gate != null) await gate.future;
+    if (cancelToken.isCancelled) {
+      throw const LocalModelDownloadCancelled();
+    }
+    final failure = npuDownloadFailure;
+    if (failure != null) throw failure;
+    final entries = spec.entriesForHexagon(hexagonVersion);
+    onProgress(total, total);
+    if (cancelToken.isCancelled) {
+      throw const LocalModelDownloadCancelled();
+    }
+    final dispatch = LocalNpuDispatch(
+      directoryPath: '/models/npu',
+      fileNames: [for (final entry in entries) entry.fileName]..sort(),
+      sizeBytes: entries.fold(0, (sum, entry) => sum + entry.sizeBytes),
+    );
+    npuDispatch = dispatch;
+    return dispatch;
+  }
+
+  @override
   Future<void> removeNpuDispatch() async {
     removeNpuCalls++;
     npuDispatch = null;
@@ -331,6 +370,7 @@ LocalModelService makeLocalModelService(
     supported: true,
   ),
   LocalNpuProbe? npuProbe,
+  LocalDeviceInfoProbe? deviceInfoProbe,
 }) {
   return LocalModelService(
     getDb: () => db,
@@ -338,7 +378,18 @@ LocalModelService makeLocalModelService(
     store: store ?? FakeLocalStore(),
     platform: platform,
     npuProbe: npuProbe ?? _unavailableNpuProbe,
+    deviceInfoProbe: deviceInfoProbe,
   );
+}
+
+Future<LocalNpuProbeResult> availableNpuProbe(String? dir) async {
+  if (dir == null) {
+    return const LocalNpuProbeResult(
+      available: false,
+      reason: '未找到厂商 NPU 运行库（libLiteRtDispatch_*.so）',
+    );
+  }
+  return const LocalNpuProbeResult(available: true, vendor: 'Qualcomm');
 }
 
 Future<LocalNpuProbeResult> _unavailableNpuProbe(String? dir) async {

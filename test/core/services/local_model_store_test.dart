@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qingka/core/models/local_model.dart';
 import 'package:qingka/core/services/local_model_runtime.dart';
@@ -389,4 +390,216 @@ void main() {
     }
     expect(await store.locateNpuDispatch(), isNull);
   });
+
+  test('extracts selected NPU runtime libraries from AAR archives', () async {
+    final store = makeStore();
+    // A tiny custom spec keeps the archive payload small while exercising the
+    // exact archive-path lookup, size check, ELF validation and replacement.
+    final dispatcher = [..._elfAarch64, 1, 2, 3];
+    final plugin = [..._elfAarch64, 4, 5, 6];
+    final v75 = [..._elfAarch64, 7, 8, 9];
+    final v73 = [..._elfAarch64, 10, 11, 12];
+    final spec = LocalNpuRuntimeSpec(
+      vendor: LocalNpuVendor.qualcomm,
+      displayName: '测试 NPU 运行库',
+      description: '测试',
+      archives: [
+        LocalNpuArchive(
+          file: const LocalModelFileSpec(
+            fileName: 'runtime.aar',
+            url: 'https://example.com/runtime.aar',
+            mirrorUrl: 'https://example.com/runtime.aar',
+            sizeBytes: 1,
+            sha256: '0',
+          ),
+          entries: [
+            LocalNpuLibraryEntry(
+              archivePath: 'jni/arm64-v8a/libLiteRtDispatch_Test.so',
+              fileName: 'libLiteRtDispatch_Test.so',
+              sizeBytes: dispatcher.length,
+            ),
+            LocalNpuLibraryEntry(
+              archivePath: 'jni/arm64-v8a/libLiteRtCompilerPlugin_Test.so',
+              fileName: 'libLiteRtCompilerPlugin_Test.so',
+              sizeBytes: plugin.length,
+            ),
+            LocalNpuLibraryEntry(
+              archivePath: 'jni/arm64-v8a/libQnnHtpV75Stub.so',
+              fileName: 'libQnnHtpV75Stub.so',
+              sizeBytes: v75.length,
+              hexagon: 'v75',
+            ),
+            LocalNpuLibraryEntry(
+              archivePath: 'jni/arm64-v8a/libQnnHtpV73Stub.so',
+              fileName: 'libQnnHtpV73Stub.so',
+              sizeBytes: v73.length,
+              hexagon: 'v73',
+            ),
+          ],
+        ),
+      ],
+    );
+    final archive = Archive()
+      ..addFile(
+        ArchiveFile.bytes(
+          'jni/arm64-v8a/libLiteRtDispatch_Test.so',
+          dispatcher,
+        ),
+      )
+      ..addFile(
+        ArchiveFile.bytes(
+          'jni/arm64-v8a/libLiteRtCompilerPlugin_Test.so',
+          plugin,
+        ),
+      )
+      ..addFile(ArchiveFile.bytes('jni/arm64-v8a/libQnnHtpV75Stub.so', v75))
+      ..addFile(ArchiveFile.bytes('jni/arm64-v8a/libQnnHtpV73Stub.so', v73));
+    final zipPath = '${root.path}${Platform.pathSeparator}runtime.aar';
+    await File(zipPath).writeAsBytes(ZipEncoder().encodeBytes(archive));
+
+    final selected = spec.entriesForHexagon('v75');
+    expect(selected.map((entry) => entry.fileName), [
+      'libLiteRtDispatch_Test.so',
+      'libLiteRtCompilerPlugin_Test.so',
+      'libQnnHtpV75Stub.so',
+    ]);
+
+    final dispatch = await store.extractNpuRuntime(spec, [zipPath], selected);
+    expect(dispatch.fileNames, [
+      'libLiteRtCompilerPlugin_Test.so',
+      'libLiteRtDispatch_Test.so',
+      'libQnnHtpV75Stub.so',
+    ]);
+    expect(dispatch.sizeBytes, dispatcher.length + plugin.length + v75.length);
+    expect(
+      await File(
+        '${dispatch.directoryPath}${Platform.pathSeparator}'
+        'libQnnHtpV75Stub.so',
+      ).readAsBytes(),
+      v75,
+    );
+    expect(
+      await File(
+        '${dispatch.directoryPath}${Platform.pathSeparator}'
+        'libQnnHtpV73Stub.so',
+      ).exists(),
+      isFalse,
+    );
+    // No temp files remain after a successful extraction.
+    final names =
+        Directory(dispatch.directoryPath)
+            .listSync()
+            .map((entity) => entity.path.split(Platform.pathSeparator).last)
+            .toList()
+          ..sort();
+    expect(names, [
+      'libLiteRtCompilerPlugin_Test.so',
+      'libLiteRtDispatch_Test.so',
+      'libQnnHtpV75Stub.so',
+    ]);
+  });
+
+  test(
+    'rejects missing, wrong-size and non-AArch64 NPU archive entries',
+    () async {
+      final store = makeStore();
+      final valid = [..._elfAarch64, 1];
+      final spec = LocalNpuRuntimeSpec(
+        vendor: LocalNpuVendor.qualcomm,
+        displayName: '测试 NPU 运行库',
+        description: '测试',
+        archives: [
+          LocalNpuArchive(
+            file: const LocalModelFileSpec(
+              fileName: 'runtime.aar',
+              url: 'https://example.com/runtime.aar',
+              mirrorUrl: 'https://example.com/runtime.aar',
+              sizeBytes: 1,
+              sha256: '0',
+            ),
+            entries: [
+              LocalNpuLibraryEntry(
+                archivePath: 'jni/arm64-v8a/libLiteRtDispatch_Test.so',
+                fileName: 'libLiteRtDispatch_Test.so',
+                sizeBytes: valid.length,
+              ),
+            ],
+          ),
+        ],
+      );
+
+      // Seed a previous runtime so failure must keep it intact.
+      await store.saveNpuLibrary(
+        fileName: 'libLiteRtDispatch_Previous.so',
+        openRead: () => Stream<List<int>>.value(valid),
+      );
+
+      Future<String> writeArchive(
+        List<String> names,
+        List<List<int>> payloads,
+      ) async {
+        final archive = Archive();
+        for (var i = 0; i < names.length; i++) {
+          archive.addFile(ArchiveFile.bytes(names[i], payloads[i]));
+        }
+        final path =
+            '${root.path}${Platform.pathSeparator}bad-${names.hashCode}.aar';
+        await File(path).writeAsBytes(ZipEncoder().encodeBytes(archive));
+        return path;
+      }
+
+      // Missing entry.
+      final missing = await writeArchive(['jni/arm64-v8a/other.so'], [valid]);
+      await expectLater(
+        store.extractNpuRuntime(spec, [missing], spec.archives.single.entries),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('不完整'),
+          ),
+        ),
+      );
+
+      // Wrong size.
+      final wrongSize = await writeArchive(
+        ['jni/arm64-v8a/libLiteRtDispatch_Test.so'],
+        [
+          [...valid, 99],
+        ],
+      );
+      await expectLater(
+        store.extractNpuRuntime(spec, [
+          wrongSize,
+        ], spec.archives.single.entries),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('校验失败'),
+          ),
+        ),
+      );
+
+      // Invalid ELF header (x86_64).
+      final badElf = [...valid]..[18] = 62;
+      final invalid = await writeArchive(
+        ['jni/arm64-v8a/libLiteRtDispatch_Test.so'],
+        [badElf],
+      );
+      await expectLater(
+        store.extractNpuRuntime(spec, [invalid], spec.archives.single.entries),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('AArch64'),
+          ),
+        ),
+      );
+
+      final previous = await store.locateNpuDispatch();
+      expect(previous?.fileNames, ['libLiteRtDispatch_Previous.so']);
+    },
+  );
 }

@@ -61,6 +61,8 @@ dependencies:
   mobile_scanner: ^7.5.1
   # 本地 GGUF 模型推理（llama.cpp），无 API Key 时离线识别。
   llamadart: ^0.37.0
+  # 解压官方 LiteRT NPU 运行库 AAR（zip），提取 arm64 厂商运行库到应用私有目录。
+  archive: ^4.7.1
 
 dev_dependencies:
   flutter_test:

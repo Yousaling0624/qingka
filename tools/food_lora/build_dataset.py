@@ -88,26 +88,94 @@ class DatasetError(RuntimeError):
 # ---------------------------------------------------------------------------
 
 
-def load_prompts(ai_service_path: Path) -> dict[str, str]:
-    """Extract the four system prompts from ``ai_service.dart``.
+_PROMPT_KEYS = {
+    "system": "systemPrompt",
+    "estimate": "estimatePrompt",
+    "profile": "profilePrompt",
+    "describe": "describePrompt",
+}
 
-    The Dart file declares them as ``static const _xxxPrompt = '''...''';``.
+
+def _prompt_sources(ai_service_path: Path) -> list[Path]:
+    """The prompt file(s) to read: legacy ``ai_service.dart`` or ``ai_prompts.dart``."""
+
+    sources = [ai_service_path]
+    if ai_service_path.name == "ai_service.dart":
+        prompts_file = ai_service_path.with_name("ai_prompts.dart")
+        if prompts_file.is_file():
+            sources.append(prompts_file)
+    return sources
+
+
+def _category_rule(ai_service_path: Path) -> str:
+    """Resolve the ``$categoryRule`` interpolation from ``food_categories.dart``."""
+
+    candidates = [
+        ai_service_path.parent / "food_categories.dart",
+        ai_service_path.parent.parent / "data" / "food_categories.dart",
+    ]
+    for path in candidates:
+        if not path.is_file():
+            continue
+        source = path.read_text(encoding="utf-8")
+        values = re.search(
+            r"static const values = <String>\[(?P<body>.*?)\];",
+            source,
+            re.DOTALL,
+        )
+        consts = dict(
+            re.findall(r"static const (\w+) = '([^']+)';", source)
+        )
+        if not values:
+            continue
+        names = re.findall(r"\b([A-Za-z_]\w*)\b", values.group("body"))
+        choices = "/".join(consts[name] for name in names if name in consts)
+        if choices:
+            return f"category 只能是：{choices}"
+    return "category 只能是：主食/肉蛋/水产/蔬菜/水果/豆奶/菜品/套餐/汤粥/零食/饮品/调味"
+
+
+def load_prompts(ai_service_path: Path) -> dict[str, str]:
+    """Extract the four system prompts from the Dart sources.
+
+    Supports the legacy ``static const _xxxPrompt = '''...''';`` declarations
+    in ``ai_service.dart`` and the current ``AiPrompts`` class in the sibling
+    ``ai_prompts.dart`` (``static final String system = '''...''';``).
     Reading them from source keeps training data in sync with the app; if the
     declaration style changes the script fails loudly instead of silently
     training on stale prompts.
     """
 
-    source = ai_service_path.read_text(encoding="utf-8")
-    pattern = re.compile(
+    prompts: dict[str, str] = {}
+    legacy_pattern = re.compile(
         r"static const _(?P<key>[A-Za-z0-9_]+Prompt) =\s*'''(?P<body>.*?)''';",
         re.DOTALL,
     )
-    prompts = {m.group("key"): m.group("body").strip("\n") for m in pattern.finditer(source)}
+    modern_pattern = re.compile(
+        r"static (?:const|final) String (?P<key>system|estimate|profile|describe) =\s*"
+        r"'''(?P<body>.*?)''';",
+        re.DOTALL,
+    )
+    for path in _prompt_sources(ai_service_path):
+        source = path.read_text(encoding="utf-8")
+        for match in legacy_pattern.finditer(source):
+            prompts.setdefault(
+                match.group("key"), match.group("body").strip("\n")
+            )
+        for match in modern_pattern.finditer(source):
+            key = _PROMPT_KEYS[match.group("key")]
+            prompts.setdefault(key, match.group("body").strip("\n"))
+    category_rule = _category_rule(ai_service_path)
+    prompts = {
+        key: value.replace("$categoryRule", category_rule)
+        for key, value in prompts.items()
+    }
     missing = [key for key in REQUIRED_PROMPTS if key not in prompts]
     if missing:
         raise DatasetError(
             f"无法从 {ai_service_path} 提取提示词: {', '.join(missing)}。"
-            "请确认 ai_service.dart 中仍使用 static const _xxxPrompt = '''...'''; 的写法。"
+            "请确认 ai_service.dart 或 ai_prompts.dart 中仍使用 "
+            "static const/final String xxx = '''...'''; 的写法。"
         )
     return {key: prompts[key] for key in REQUIRED_PROMPTS}
 

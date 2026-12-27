@@ -102,7 +102,9 @@ AI 只使用 OpenAI 兼容接口（`GET /models`、`POST /chat/completions`）�
 >
 > ⚡ **GPU / NPU 加速**：默认「GPU 优先」——GGUF 档位在 Android 先试 llama.cpp Vulkan，被拒时再试 OpenCL（覆盖 Adreno 等 Qualcomm 专有 Vulkan 驱动机型；Adreno 750 仍不可用），GPU 加载失败或 GPU 生成失败 / 返回空内容时自动改用 CPU 重试一次，中餐定制档走 LiteRT-LM GPU 委托（引擎创建失败时自动回退 CPU），并在本地模型页标明当前实际设备与是否已回退；可在本地模型页切换「NPU 优先」或「仅 CPU」。LiteRT-LM 的 CPU 回退只发生在加载阶段，生成中途出错不会自动换 CPU，可手动切「仅 CPU」重试。
 >
-> 🧠 **NPU 推理**：APK 不内置厂商 NPU 运行库（需按手机 SoC 提供）。可在本地模型页「NPU 运行库」导入厂商的 LiteRT NPU dispatch 库（`.so`，上限 512 MB，校验 ELF 文件头，存放在应用私有目录），导入后自动探测并识别厂商（Google Tensor / Qualcomm / MediaTek / Samsung）。仅「中餐定制 2B」（`.litertlm`，Android arm64）会走 NPU；「NPU 优先」下若运行库缺失、加载失败或生成失败，会按 NPU → GPU → CPU 依次回退并在页面标明，GGUF 档位跳过 NPU 直接走 GPU / CPU。
+> 🧠 **NPU 推理**：APK 不内置厂商 NPU 运行库。本地模型页「高级设置 → NPU 加速」会自动识别手机芯片：高通骁龙、联发科天玑、Google Tensor 提供「一键适配 NPU」，自动下载并校验官方 LiteRT NPU 运行库（高通另含 QNN 运行时，只解压当前 Hexagon 代际），安装后自动切换「NPU 优先」；三星或暂不支持的机型会直接使用 GPU 加速，无需额外配置。仅「中餐定制 2B」（`.litertlm`，Android arm64）目前会走 NPU；「NPU 优先」下若加载或生成失败会按 NPU → GPU → CPU 依次回退并在页面标明，GGUF 档位（含「视觉微调 2B」）会静默使用最佳 GPU / CPU 路径。仍可在「进阶 / 手动导入」中手动导入厂商 `.so` 作为兜底。
+>
+> 🎨 **中餐增强 LoRA**：已下载「2B 主力档」的用户可在「模型微调（可选）」中一键下载约 33 MB 的「轻卡中餐视觉增强 LoRA」（从视觉微调 LoRA 提取语言层）或「轻卡中餐文本 LoRA」，无需重新下载 2B 模型即可提升中餐识别与文字记录效果。
 >
 > 🍃 **均衡性能模式**：默认「均衡」，给界面留出余量——GGUF 档位最多用一半 CPU 核心（不超过 4 个）、批处理线程再减半，并把约四分之三的层放到 GPU、其余留在 CPU；LiteRT-LM 的 CPU 推理同样限制线程数。推理略慢，但刷页面、输入时卡顿和发热明显减少；需要最快速度时可在本地模型页切到「性能优先」。
 >

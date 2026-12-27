@@ -17,6 +17,38 @@
         <!-- LiteRT-LM 的 GPU 委托在 Android 12+ 需要访问厂商 OpenCL 库；
              声明为可选，缺失时 GPU 初始化失败并自动回退 CPU。 -->
         <uses-native-library android:name="libOpenCL.so" android:required="false"/>
+        <!-- 按需下载的厂商 NPU 运行库通过系统组件访问硬件；全部声明为可选，
+             缺失时 NPU 初始化失败并自动回退 GPU / CPU。 -->
+        <!-- Qualcomm Hexagon（LiteRT NPU 运行库依赖） -->
+        <uses-native-library android:name="libcdsprpc.so" android:required="false"/>
+        <!-- Google Tensor Edge TPU -->
+        <uses-native-library android:name="libedgetpu_util.so" android:required="false"/>
+        <uses-native-library android:name="libedgetpu_litert.so" android:required="false"/>
+        <!-- MediaTek NeuroPilot / APU（系统提供） -->
+        <uses-native-library android:name="libneuron_sys_util.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libneuronusdk_adapter.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libneuronusdk_adapter.9.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libneuron_adapter_mgvi.so" android:required="false"/>
+        <uses-native-library android:name="libapuwareutils_v2.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libapuwareutils.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libapuwareapusys_v2.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libmvpuop_mtk_nn.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libmvpuop_mtk_cv.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libmvpu_runtime_pub.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libmvpu_engine_pub.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libmvpu_pattern_pub.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libmvpuop25_mtk_nn.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libmvpuop25_mtk_cv.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libmvpu_runtime_25_pub.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libmvpu_engine_25_pub.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libmvpu_pattern_25_pub.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libmvpu_config.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libmvpup30_mtk_nn.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libmvpup30_mtk_cv.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libmvpu_runtime_30.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libmvpu_engine_30.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libmvpu_pattern_30.mtk.so" android:required="false"/>
+        <uses-native-library android:name="libmvpuop30_mtk_nn.mtk.so" android:required="false"/>
         <activity
             android:name=".MainActivity"
             android:exported="true"

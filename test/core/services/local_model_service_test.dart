@@ -1823,5 +1823,314 @@ void main() {
         service.dispose();
       },
     );
+
+    test(
+      'adaptNpu detects the chip, downloads the runtime and enables NPU-first',
+      () async {
+        const info = LocalDeviceInfo(
+          manufacturer: 'Xiaomi',
+          model: '23116PN5BC',
+          socManufacturer: 'QTI',
+          socModel: 'SM8650',
+          boardPlatform: 'kalama',
+          hardware: 'qcom',
+          sdkInt: 34,
+        );
+        final runtime = FakeLocalRuntime()
+          ..activeDeviceValue = LocalModelDevice.npu;
+        final store = FakeLocalStore(installed: {LocalModelTier.custom});
+        final probed = <String?>[];
+        final service = makeLocalModelService(
+          db,
+          runtime: runtime,
+          store: store,
+          npuProbe: (dir) async {
+            probed.add(dir);
+            return availableNpuProbe(dir);
+          },
+          deviceInfoProbe: () async => info,
+        );
+        await service.initialize();
+        expect(service.state.deviceInfo?.chipLabel, '高通骁龙 SM8650');
+        expect(
+          service.state.npuRuntimeSpec,
+          same(LocalModelCatalog.npuQualcomm),
+        );
+        await service.complete(
+          tier: LocalModelTier.custom,
+          messages: const [LocalPromptMessage.user('米饭')],
+          maxTokens: 10,
+        );
+
+        await service.adaptNpu();
+
+        expect(store.downloadNpuCalls, [LocalModelCatalog.npuQualcomm]);
+        expect(store.downloadNpuHexagons, ['v75']);
+        expect(
+          service.state.npuDispatch?.fileNames,
+          containsAll([
+            'libLiteRtDispatch_Qualcomm.so',
+            'libLiteRtCompilerPlugin_Qualcomm.so',
+            'libQnnHtpV75Skel.so',
+          ]),
+        );
+        expect(service.state.npuAvailable, isTrue);
+        expect(service.state.npuVendor, 'Qualcomm');
+        expect(service.state.npuDownloading, isFalse);
+        expect(service.state.npuDownloadProgress, 1);
+        expect(
+          service.state.npuDownloadTotalBytes,
+          LocalModelCatalog.npuQualcomm.totalDownloadBytes,
+        );
+        expect(service.state.accelerator, LocalModelAccelerator.npu);
+        expect(
+          await db.getSetting(SettingsKeys.localModelAccelerator),
+          LocalModelAccelerator.npu.name,
+        );
+        expect(probed.last, '/models/npu');
+        expect(runtime.unloadCount, 1);
+        expect(service.state.loadedTier, isNull);
+        service.dispose();
+      },
+    );
+
+    test(
+      'adaptNpu enables NPU-first when the runtime is already available',
+      () async {
+        final runtime = FakeLocalRuntime()
+          ..activeDeviceValue = LocalModelDevice.npu;
+        final store = FakeLocalStore(installed: {LocalModelTier.custom})
+          ..npuDispatch = const LocalNpuDispatch(
+            directoryPath: '/models/npu',
+            fileNames: ['libLiteRtDispatch_Qualcomm.so'],
+            sizeBytes: 461880,
+          );
+        final service = makeLocalModelService(
+          db,
+          runtime: runtime,
+          store: store,
+          npuProbe: (dir) async =>
+              const LocalNpuProbeResult(available: true, vendor: 'Qualcomm'),
+          deviceInfoProbe: () async => const LocalDeviceInfo(
+            socManufacturer: 'Qualcomm',
+            socModel: 'SM8650',
+          ),
+        );
+        await service.initialize();
+        expect(service.state.accelerator, LocalModelAccelerator.auto);
+
+        await service.adaptNpu();
+
+        expect(store.downloadNpuCalls, isEmpty);
+        expect(service.state.accelerator, LocalModelAccelerator.npu);
+        expect(
+          await db.getSetting(SettingsKeys.localModelAccelerator),
+          LocalModelAccelerator.npu.name,
+        );
+        service.dispose();
+      },
+    );
+
+    test('adaptNpu keeps GPU acceleration for unsupported chips', () async {
+      final store = FakeLocalStore();
+      final service = makeLocalModelService(
+        db,
+        store: store,
+        deviceInfoProbe: () async => const LocalDeviceInfo(
+          manufacturer: 'samsung',
+          socManufacturer: 'samsung',
+          socModel: 's5e9945',
+        ),
+      );
+      await service.initialize();
+
+      await expectLater(
+        service.adaptNpu(),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('自动使用 GPU 加速'),
+          ),
+        ),
+      );
+      expect(store.downloadNpuCalls, isEmpty);
+      expect(service.state.accelerator, LocalModelAccelerator.auto);
+
+      service.dispose();
+    });
+
+    test(
+      'adaptNpu reports Tensor OS requirements without downloading',
+      () async {
+        final store = FakeLocalStore();
+        final service = makeLocalModelService(
+          db,
+          store: store,
+          deviceInfoProbe: () async => const LocalDeviceInfo(
+            socManufacturer: 'Google',
+            socModel: 'Tensor G4',
+            boardPlatform: 'zumapro',
+            sdkInt: 35,
+          ),
+        );
+        await service.initialize();
+
+        await expectLater(
+          service.adaptNpu(),
+          throwsA(
+            isA<LocalModelException>().having(
+              (e) => e.message,
+              'message',
+              allOf(contains('Android 16'), contains('GPU')),
+            ),
+          ),
+        );
+        expect(store.downloadNpuCalls, isEmpty);
+        service.dispose();
+      },
+    );
+
+    test('adaptNpu cancellation and failures reset download state', () async {
+      final store = FakeLocalStore();
+      final service = makeLocalModelService(
+        db,
+        store: store,
+        npuProbe: (dir) async => availableNpuProbe(dir),
+        deviceInfoProbe: () async =>
+            const LocalDeviceInfo(socManufacturer: 'QTI', socModel: 'SM8650'),
+      );
+      await service.initialize();
+
+      store.npuDownloadGate = Completer<void>();
+      final pending = service.adaptNpu();
+      await Future<void>.delayed(Duration.zero);
+      expect(service.state.isDownloadingNpu, isTrue);
+      expect(service.state.isDownloading, isTrue);
+
+      service.cancelDownload();
+      store.npuDownloadGate!.complete();
+      await pending;
+
+      expect(service.state.isDownloadingNpu, isFalse);
+      expect(service.state.npuDownloadProgress, 0);
+      expect(service.state.npuDownloadReceivedBytes, 0);
+      expect(service.state.npuDownloadTotalBytes, 0);
+      expect(service.state.downloadError, isNull);
+      expect(service.state.accelerator, LocalModelAccelerator.auto);
+
+      store.npuDownloadGate = null;
+      store.npuDownloadFailure = LocalModelException('NPU 运行库文件校验失败，请重试下载');
+      await expectLater(
+        service.adaptNpu(),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            'NPU 运行库文件校验失败，请重试下载',
+          ),
+        ),
+      );
+      expect(service.state.npuDownloading, isFalse);
+      expect(service.state.downloadError, 'NPU 运行库文件校验失败，请重试下载');
+
+      store.npuDownloadFailure = Exception('Connection reset by peer');
+      await expectLater(
+        service.adaptNpu(),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            'NPU 运行库下载失败，请检查网络后重试',
+          ),
+        ),
+      );
+      expect(service.state.downloadError, 'NPU 运行库下载失败，请检查网络后重试');
+      service.dispose();
+    });
+
+    test('NPU download blocks other downloads and switches', () async {
+      final store = FakeLocalStore();
+      final service = makeLocalModelService(
+        db,
+        store: store,
+        npuProbe: (dir) async => availableNpuProbe(dir),
+        deviceInfoProbe: () async =>
+            const LocalDeviceInfo(socManufacturer: 'QTI', socModel: 'SM8650'),
+      );
+      await service.initialize();
+      store.npuDownloadGate = Completer<void>();
+      final pending = service.adaptNpu();
+      await Future<void>.delayed(Duration.zero);
+      expect(service.state.isDownloadingNpu, isTrue);
+
+      await expectLater(
+        service.download(LocalModelTier.standard),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('NPU 运行库下载中'),
+          ),
+        ),
+      );
+      await expectLater(
+        service.downloadLoraPreset(LocalModelCatalog.visionTextLora),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('NPU 运行库下载中'),
+          ),
+        ),
+      );
+      await expectLater(
+        service.setAccelerator(LocalModelAccelerator.auto),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            'NPU 运行库下载中，请等待完成或取消后再切换加速方式',
+          ),
+        ),
+      );
+      await expectLater(
+        service.importNpuLibrary(_npuImport()),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            'NPU 运行库下载中，请等待完成或取消后再导入 NPU 运行库',
+          ),
+        ),
+      );
+
+      store.npuDownloadGate!.complete();
+      await pending;
+      expect(service.state.isDownloadingNpu, isFalse);
+      service.dispose();
+    });
+
+    test(
+      'downloading the vision text LoRA preset pins its preset id',
+      () async {
+        final store = FakeLocalStore(installed: {LocalModelTier.standard});
+        final service = makeLocalModelService(db, store: store);
+        await service.initialize();
+
+        await service.downloadLoraPreset(LocalModelCatalog.visionTextLora);
+
+        expect(store.downloadLoraCalls, [LocalModelCatalog.visionTextLora.id]);
+        expect(
+          service.state.isLoraPresetInstalled(LocalModelCatalog.visionTextLora),
+          isTrue,
+        );
+        expect(
+          service.state.loraAdapter?.fileName,
+          'QingKa-Food-Vision-Text-LoRA-F16.gguf',
+        );
+        service.dispose();
+      },
+    );
   });
 }

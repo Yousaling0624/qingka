@@ -10,7 +10,8 @@
 | `build_vision_dataset.py` | 把「照片 + 菜品营养 CSV」转成视觉训练集（照片识别 JSON 契约） |
 | `auto_label.py` | 用强 VLM（OpenAI 兼容接口）预标注照片，输出 `vision_labels.auto.csv` + `review_queue.csv` + `raw/` |
 | `auto_label_colab.ipynb` | **Colab 一键自动标注笔记本**（抽 ChineseFoodNet 子集 → DeepSeek V4.1 Flash 标注 → 生成训练集 → 存 Drive） |
-| `train_remote_vision.py` | 视觉模式的 CLI 训练脚本（`colab exec` 跑 `FastVisionModel` 视觉 LoRA + 基座/微调对比评测，结尾打包 `artifacts.zip`） |
+| `train_remote_vision.py` | 视觉模式的 CLI 训练脚本（`colab exec` 跑 `FastVisionModel` 视觉 LoRA + 基座/微调对比评测，结尾打包 `artifacts.zip`；`--language-only-lora` / `QK_LANGUAGE_ONLY_LORA=1` 可只训语言层） |
+| `export_vision_text_lora.py` | 从视觉 LoRA 的 PEFT safetensors 提取语言层，转成可叠加到原版 2B 主力档的外置 GGUF LoRA（约 33 MB，纯标准库过滤 + llama.cpp 转换） |
 | `fetch_chinesefoodnet.py` | 免 Kaggle 账号按类别从 ChineseFoodNet 抽取子集（HTTP Range 读 zip 索引，只下需要的图） |
 | `chinesefoodnet_classes.json` | ChineseFoodNet 208 类的编号 ↔ 中文/英文菜名对照表 |
 | `eval_utils.py` | 评测打分（JSON 合法率、schema、热量误差、菜名/单位/`meal_type` 等；视觉任务按 `dishes` 评分：菜名命中、菜品数、分类、克数/热量/营养素误差） |
@@ -292,7 +293,7 @@ python tools/food_lora/build_vision_dataset.py \
 
 ### 视觉 LoRA 的 CLI 训练与评测（T4 实测路径）
 
-`train_remote_vision.py` 是无笔记本的视觉训练脚本：`FastVisionModel` + `finetune_vision_layers=True`（r=16、3 epoch、有效 batch 8、`MAX_SEQ_LENGTH=2048`、`optim="adamw_8bit"`；micro-batch 2 在 T4 上 OOM 时自动退回 1×8 从头重跑），训练后保存 `lora_adapter/`，再从验证集固定种子随机抽 32 张（`EVAL_SAMPLES=32`；`val.jsonl` 按类别目录排序，直接取前 N 条只会覆盖约 8 个类别）分别评测微调后与基座（`disable_adapter()`）输出（`EVAL_MAX_NEW_TOKENS=896`；实测验证集答案最长 761 tokens），指标包括严格 JSON / JSON / schema 合法率、菜名命中率、菜品数一致率、分类一致率、热量 MAPE、≤20% 命中率、克数与营养 MAE，最终把报告、预测与 adapter 打进 `artifacts.zip`。评测读图时按 collator 默认规则把宽度缩到 ≤512，与训练预处理保持一致；模型加载不经过 HF `datasets`/Arrow（`MessagesDataset` 直接返回 Python dict，避免 `load_dataset("json")` 把 assistant 的 JSON 字符串 content 推断为 struct(dict) 后 `apply_chat_template` 报 `Unexpected content type`）。路径可用 `QK_REPO_DIR` / `QK_DATA_DIR` / `QK_RUN_DIR` 覆盖，默认 `/content/...`。
+`train_remote_vision.py` 是无笔记本的视觉训练脚本：`FastVisionModel` + `finetune_vision_layers=True`（r=16、3 epoch、有效 batch 8、`MAX_SEQ_LENGTH=2048`、`optim="adamw_8bit"`；micro-batch 2 在 T4 上 OOM 时自动退回 1×8 从头重跑）。加 `--language-only-lora`（或环境变量 `QK_LANGUAGE_ONLY_LORA=1`）时改为 `finetune_vision_layers=False`、只训练语言层，运行名带 `_lang` 后缀，导出的 adapter 可直接用 `export_vision_text_lora.py` 转成外置 GGUF LoRA（仍走同一套视觉数据与评测），训练后保存 `lora_adapter/`，再从验证集固定种子随机抽 32 张（`EVAL_SAMPLES=32`；`val.jsonl` 按类别目录排序，直接取前 N 条只会覆盖约 8 个类别）分别评测微调后与基座（`disable_adapter()`）输出（`EVAL_MAX_NEW_TOKENS=896`；实测验证集答案最长 761 tokens），指标包括严格 JSON / JSON / schema 合法率、菜名命中率、菜品数一致率、分类一致率、热量 MAPE、≤20% 命中率、克数与营养 MAE，最终把报告、预测与 adapter 打进 `artifacts.zip`。评测读图时按 collator 默认规则把宽度缩到 ≤512，与训练预处理保持一致；模型加载不经过 HF `datasets`/Arrow（`MessagesDataset` 直接返回 Python dict，避免 `load_dataset("json")` 把 assistant 的 JSON 字符串 content 推断为 struct(dict) 后 `apply_chat_template` 报 `Unexpected content type`）。路径可用 `QK_REPO_DIR` / `QK_DATA_DIR` / `QK_RUN_DIR` 覆盖，默认 `/content/...`。
 
 ```bash
 # 数据：本地 build_vision_dataset.py 产物（图片路径需是 VM 上的 /content/vision_images/...）
@@ -343,7 +344,7 @@ colab download -s qingka-vision /content/qingka_vision_run/artifacts.zip build/v
 
 ### 视觉 LoRA 量化导出（Q4_K_M 主模型 + F16 mmproj，2026-12-26，Kaggle Notebook）
 
-视觉 LoRA 同时改了语言层（186 个模块）和视觉塔（96 个模块），不能走下方「在 App 中加载自定义 GGUF LoRA」（只支持纯文本、只叠加到 2B 主力档的 `UD-Q4_K_XL`），基座现有的 `mmproj-F16.gguf` 也不含 LoRA 改动。因此把 LoRA 合并回基座 HF 权重后重新导出整档 GGUF（与「中餐定制 2B」当年同一思路），单条 Kaggle Notebook 流程约 16 分钟（CPU 编译 llama.cpp 365 秒、合并/转换/量化约 3 分钟、冒烟约 6 分钟）：
+视觉 LoRA 同时改了语言层（186 个模块）和视觉塔（96 个模块）。llama.cpp 的外置 GGUF LoRA 只能作用在语言层，基座现有的 `mmproj-F16.gguf` 也不含视觉塔改动，因此完整的视觉微调需要把 LoRA 合并回基座 HF 权重后重新导出整档 GGUF（与「中餐定制 2B」当年同一思路），单条 Kaggle Notebook 流程约 16 分钟（CPU 编译 llama.cpp 365 秒、合并/转换/量化约 3 分钟、冒烟约 6 分钟）：
 
 1. **直接 safetensors 合并（CPU，不加载模型 / PEFT）**：`snapshot_download` 拉 `unsloth/Qwen3.5-2B`（固定 revision `fffbc0d8711cf87df6d1f97938c5e50ef94aadc7`，与文本 LoRA 同一基座，单 shard 4,548,221,488 B），对 `adapter_model.safetensors`（SHA-256 `bc5fc80e6413b1d756b931657d48460da92221e80930e8d4cc569c67a8ded2cf`，92,524,784 B）里 282 对 `lora_A`/`lora_B`（186 语言 + 96 视觉，r=16、alpha=16、scale=1；基座 tensor 名 = 去掉 `base_model.model.` 前缀 + `.weight`）逐模块算 `W' = W + (B @ A) * alpha / r`，fp32 计算后转回原 dtype，存成单个 `model.safetensors`（4,548,221,488 B，632 个 tensor 与基座一致）。合并前后相对 L2 变化：`model.language_model.layers.0.linear_attn.in_proj_a` 0.824%、`model.visual.blocks.0.attn.qkv` 1.319%。282 个模块合并 13 秒。
 2. **llama.cpp 转换与量化**（固定 commit `0376b39f91ade6d482b3a863771cb18114c6fa9e`；`convert_hf_to_gguf.py` 已原生注册 `Qwen3_5ForConditionalGeneration` 的 qwen35 文本与 qwen3vl mmproj，无需打补丁）：
@@ -388,9 +389,34 @@ colab download -s qingka-vision /content/qingka_vision_run/artifacts.zip build/v
 - 纯文字适配器此前只放在 `qingka-food-qwen35-2b-gguf` 的 `lora-adapter/` 目录，现独立发布为 `qingka-food-qwen35-2b-lora`：从该公开仓库取回同一份文件后上传，权重字节数与 SHA-256 不变。
 - 视觉适配器来自 Kaggle kernel 输出的 `artifacts.zip`，权重 SHA-256 与量化合并时使用的 `bc5fc80e…` 一致。
 - 两个仓库上传后都用 HF `list_repo_tree` 的 LFS `oid` 与本地 SHA-256 核对一致，并确认公开可读（`private: false`，`library_name: peft`，`base_model` / `license` 卡片元数据已被识别）。
-- 视觉 LoRA 的 GGUF 量化产物（`Q4_K_M` + `mmproj-F16`）已发布为 `yousa0624/qingka-food-vision-2b-gguf`（revision `7ca819ac7105469e9899acabb02df6ac8ed2da2e`，见上文「视觉 LoRA 量化导出」），App 以「视觉微调 2B」档位一键下载；App 内「自定义 GGUF LoRA」入口仍只支持纯文本 LoRA。
+- 视觉 LoRA 的 GGUF 量化产物（`Q4_K_M` + `mmproj-F16`）已发布为 `yousa0624/qingka-food-vision-2b-gguf`（revision `7ca819ac7105469e9899acabb02df6ac8ed2da2e`，见上文「视觉 LoRA 量化导出」），App 以「视觉微调 2B」档位一键下载；App 内「自定义 GGUF LoRA」入口仍只支持纯文本 LoRA，另提供从视觉 LoRA 提取语言层的外置 GGUF LoRA 预设（见下节）。
 - 纯文字 LoRA 的 GGUF 适配器发布为 `yousa0624/qingka-food-qwen35-2b-lora-gguf`（固定 revision `5fb3a40fb4d9061d0a3cd2c3e37804dd1e8da61a`，`QingKa-Food-Text-LoRA-F16.gguf`，33,664,640 字节，SHA-256 `d02dfaeed4f782adabd089a409d5956a269b5645599633bced25f168fa21f6a8`），App 在「LoRA 微调」区一键下载并启用；也可用 `qingka-food-qwen35-2b-lora` 按上文命令自行转成 GGUF LoRA 后导入。
 - 发布脚本与模型卡渲染脚本只放在本地 scratch `build/hf_lora_publish/`（不入库）；上传 token 只通过环境变量传入，不写入仓库或任何文件。
+
+### 从视觉 LoRA 提取外置 GGUF LoRA（2026-12-28）
+
+为了让已经下载原版「2B 主力档」（`UD-Q4_K_XL` + `mmproj-F16`）的用户不用再下 1.9 GB 的「视觉微调 2B」，`export_vision_text_lora.py` 从视觉 LoRA 的 PEFT `adapter_model.safetensors`（92,524,784 B）中只保留 186 个语言层模块（372 个 `lora_A`/`lora_B` tensor），跳过 96 个视觉塔模块（192 个 tensor），再用 llama.cpp 的 `convert_lora_to_gguf.py` 转成约 33 MB 的外置 GGUF LoRA。过滤只复制原始 tensor 字节，不解码/重编码，数值逐位不变。
+
+```bash
+python tools/food_lora/export_vision_text_lora.py \
+  --adapter-dir build/hf_lora_publish/vision \
+  --base-config build/hf_lora_publish/base_cfg/config.json \
+  --llama-cpp-dir build/llama_cpp_src \
+  --converter-python build/lora_convert_venv/Scripts/python.exe \
+  --output build/vision_text_lora/QingKa-Food-Vision-Text-LoRA-F16.gguf \
+  --manifest build/vision_text_lora/manifest.json
+```
+
+- 工作目录固定为 `<work_root>/QingKa-Food-Vision-Text-LoRA`，llama.cpp 会把目录名写入 `general.name`；重复运行产物字节数与 SHA-256 完全一致。
+- 本次产物：`QingKa-Food-Vision-Text-LoRA-F16.gguf`，**33,664,224 字节**，SHA-256 `8281ca25075ecacb2e944b4ade38f041c666215e20c8496af3239012dd2b86cb`，372 个 GGUF tensor、8 个 KV，`general.architecture=qwen35`、`adapter.lora.alpha=16.0`。
+- 当前没有可用的 Hugging Face 写权限 token，因此产物先发布在 GitHub 公开预发布 `https://github.com/Yousaling0624/qingka/releases/tag/lora-vision-2b-v1`（tag 不匹配 `v*`，不会触发 CI），直链 `https://github.com/Yousaling0624/qingka/releases/download/lora-vision-2b-v1/QingKa-Food-Vision-Text-LoRA-F16.gguf`；App 的 `LocalModelCatalog.visionTextLora` 已固定该 URL、大小与 SHA-256。拿到 HF token 后可将同一文件上传到 `yousa0624/qingka-food-vision-2b-lora-gguf` 并把 `LocalModelCatalog.visionTextLora` 的 URL 改为固定 revision 的 HF/hf-mirror 地址。
+- App 侧在「本地模型 → 模型微调（可选）」中显示为「轻卡中餐视觉增强 LoRA」预设，与「轻卡中餐文本 LoRA」并列；只叠加到「2B 主力档」，不会应用到「视觉微调 2B」（已合并视觉 LoRA）或 LiteRT-LM 档位。
+
+### 端侧 NPU 与视觉档位（2026-12-28）
+
+- **一键适配 NPU**：App 通过 `PlatformBridge` 读取手机 SoC（`Build.SOC_MANUFACTURER` / `SOC_MODEL` / `ro.board.platform` 等），在「本地模型 → 高级设置 → NPU 加速」显示芯片型号；高通骁龙、联发科天玑、Google Tensor 显示「一键适配 NPU」，点击后自动下载官方 LiteRT NPU 运行库（2.4.1，Google Maven `dl.google.com/dl/android/maven2` / 阿里云 Google 镜像，高通另加 Maven Central 的 `com.qualcomm.qti:qnn-runtime:2.52.0`，只解压当前 Hexagon 代际的 Stub/Skel），校验 SHA-256、大小与 AArch64 ELF 后写入应用私有 `local_models/npu/`，自动切换到「NPU 优先」。三星等没有公开 LiteRT NPU 运行库的机型只显示「当前手机自动使用 GPU 加速，无需额外配置」，不再要求用户手动找 `.so`。
+- **当前 NPU 适用范围**：`llamadart` 0.37.0 的 LiteRT-LM 原生路径支持 NPU 委托，但当前只有「中餐定制 2B」的 `.litertlm` 包带 NPU 元数据；GGUF 档位（2B 主力档、视觉微调 2B、0.8B 极速档）在「NPU 优先」下静默使用 GPU / CPU 最佳路径，不报 NPU 回退错误。
+- **视觉档位 NPU 结论**：上游 LiteRT-LM 支持视觉 bundle，但 NPU 需要针对具体 SoC 编译/量化的 `.litertlm` 视觉编码器包；当前「视觉微调 2B」是合并 GGUF（Q4_K_M + mmproj-F16），llama.cpp 的 Hexagon HTP 后端在 `llamadart` 中未启用也未验证视觉输入，因此视觉档位暂不宣称 NPU 加速，继续走 GPU / CPU。未来若导出带 NPU 元数据的视觉 `.litertlm`，`LocalModelRuntime` 的 `.litertlm` + NPU → GPU → CPU 回退链可直接复用。
 
 ### 照片从哪来
 

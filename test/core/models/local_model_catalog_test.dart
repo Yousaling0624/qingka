@@ -83,7 +83,10 @@ void main() {
     test('text LoRA preset is pinned and offered for download', () {
       final preset = LocalModelCatalog.textLora;
 
-      expect(LocalModelCatalog.loraPresets, [preset]);
+      expect(LocalModelCatalog.loraPresets, [
+        LocalModelCatalog.visionTextLora,
+        preset,
+      ]);
       expect(LocalModelCatalog.loraPresetById(preset.id), same(preset));
       expect(LocalModelCatalog.loraPresetById(null), isNull);
       expect(LocalModelCatalog.loraPresetById('missing'), isNull);
@@ -110,6 +113,167 @@ void main() {
         'https://hf-mirror.com/yousa0624/qingka-food-qwen35-2b-lora-gguf/'
         'resolve/5fb3a40fb4d9061d0a3cd2c3e37804dd1e8da61a/'
         'QingKa-Food-Text-LoRA-F16.gguf',
+      );
+    });
+
+    test('vision LoRA preset extracts language layers as an external GGUF', () {
+      const preset = LocalModelCatalog.visionTextLora;
+
+      expect(preset.id, 'qingka-vision-text-2b');
+      expect(preset.displayName, '轻卡中餐视觉增强 LoRA');
+      expect(preset.file.fileName, 'QingKa-Food-Vision-Text-LoRA-F16.gguf');
+      expect(preset.sizeBytes, 33664224);
+      expect(
+        preset.sizeBytes,
+        lessThanOrEqualTo(LocalModelCatalog.loraMaxBytes),
+      );
+      expect(
+        preset.file.sha256,
+        '8281ca25075ecacb2e944b4ade38f041c666215e20c8496af3239012dd2b86cb',
+      );
+      expect(
+        preset.file.url,
+        'https://github.com/Yousaling0624/qingka/releases/download/'
+        'lora-vision-2b-v1/QingKa-Food-Vision-Text-LoRA-F16.gguf',
+      );
+      expect(preset.file.mirrorUrl, preset.file.url);
+    });
+
+    test('detects phone SoC vendor, chip label and Hexagon generation', () {
+      const snapdragon = LocalDeviceInfo(
+        manufacturer: 'Xiaomi',
+        model: '23116PN5BC',
+        socManufacturer: 'QTI',
+        socModel: 'SM8650',
+        boardPlatform: 'kalama',
+        hardware: 'qcom',
+        sdkInt: 34,
+      );
+      expect(snapdragon.npuVendor, LocalNpuVendor.qualcomm);
+      expect(snapdragon.chipLabel, '高通骁龙 SM8650');
+      expect(snapdragon.hexagonVersion, 'v75');
+      expect(
+        LocalModelCatalog.npuRuntimeForDevice(snapdragon),
+        same(LocalModelCatalog.npuQualcomm),
+      );
+
+      const dimensity = LocalDeviceInfo(
+        socManufacturer: 'Mediatek',
+        socModel: 'MT6989',
+        boardPlatform: 'mt6989',
+      );
+      expect(dimensity.npuVendor, LocalNpuVendor.mediaTek);
+      expect(dimensity.chipLabel, '联发科天玑 MT6989');
+      expect(dimensity.hexagonVersion, isNull);
+      expect(
+        LocalModelCatalog.npuRuntimeForDevice(dimensity),
+        same(LocalModelCatalog.npuMediaTek),
+      );
+
+      const tensor = LocalDeviceInfo(
+        socManufacturer: 'Google',
+        socModel: 'Tensor G4',
+        boardPlatform: 'zumapro',
+        sdkInt: 35,
+      );
+      expect(tensor.npuVendor, LocalNpuVendor.googleTensor);
+      expect(tensor.chipLabel, 'Tensor G4');
+      expect(
+        LocalModelCatalog.npuRuntimeForDevice(tensor),
+        same(LocalModelCatalog.npuGoogleTensor),
+      );
+
+      const exynos = LocalDeviceInfo(
+        socManufacturer: 'samsung',
+        socModel: 's5e9945',
+        boardPlatform: 'exynos',
+      );
+      expect(exynos.npuVendor, LocalNpuVendor.samsung);
+      expect(LocalModelCatalog.npuRuntimeForDevice(exynos), isNull);
+
+      const unknown = LocalDeviceInfo(model: 'Unknown');
+      expect(unknown.npuVendor, LocalNpuVendor.unknown);
+      expect(LocalModelCatalog.npuRuntimeForDevice(unknown), isNull);
+      expect(LocalModelCatalog.npuRuntimeForDevice(null), isNull);
+    });
+
+    test('official NPU runtime specs are pinned and pick Hexagon files', () {
+      for (final spec in LocalModelCatalog.npuRuntimeSpecs) {
+        expect(spec.archives, isNotEmpty, reason: spec.vendor.name);
+        expect(spec.totalDownloadBytes, greaterThan(0));
+        for (final archive in spec.archives) {
+          expect(archive.file.sha256, matches(RegExp(r'^[0-9a-f]{64}$')));
+          expect(archive.file.sizeBytes, greaterThan(0));
+          final expectedBase =
+              spec.vendor == LocalNpuVendor.qualcomm &&
+                  archive.file.fileName.contains('litert-npu-runtime')
+              ? 'https://dl.google.com/dl/android/maven2/'
+              : spec.vendor == LocalNpuVendor.mediaTek ||
+                    spec.vendor == LocalNpuVendor.googleTensor
+              ? 'https://dl.google.com/dl/android/maven2/'
+              : 'https://repo1.maven.org/maven2/';
+          expect(archive.file.url, startsWith(expectedBase));
+          expect(
+            archive.file.mirrorUrl,
+            startsWith('https://maven.aliyun.com/repository/'),
+          );
+          expect(archive.file.url, endsWith('/${archive.file.fileName}'));
+          expect(archive.entries, isNotEmpty);
+          for (final entry in archive.entries) {
+            expect(entry.fileName, endsWith('.so'));
+            expect(entry.sizeBytes, greaterThan(0));
+          }
+        }
+      }
+      expect(
+        LocalModelCatalog.npuQualcomm
+            .entriesForHexagon('v75')
+            .map((e) => e.fileName),
+        containsAll([
+          'libLiteRtDispatch_Qualcomm.so',
+          'libLiteRtCompilerPlugin_Qualcomm.so',
+          'libQnnSystem.so',
+          'libQnnHtp.so',
+          'libQnnHtpV75Stub.so',
+          'libQnnHtpV75Skel.so',
+        ]),
+      );
+      expect(
+        LocalModelCatalog.npuQualcomm
+            .entriesForHexagon('v75')
+            .where((e) => e.fileName.contains('libQnnHtpV')),
+        hasLength(2),
+      );
+      expect(
+        LocalModelCatalog.npuQualcomm
+            .entriesForHexagon('v75')
+            .every((e) => !e.fileName.contains('V73')),
+        isTrue,
+      );
+      // Unknown Hexagon generation keeps every variant so the probe can pick.
+      expect(
+        LocalModelCatalog.npuQualcomm
+            .entriesForHexagon(null)
+            .where((e) => e.fileName.contains('libQnnHtpV')),
+        hasLength(14),
+      );
+      expect(
+        LocalModelCatalog.npuGoogleTensor.unsupportedReason(
+          const LocalDeviceInfo(sdkInt: 35),
+        ),
+        contains('Android 16'),
+      );
+      expect(
+        LocalModelCatalog.npuGoogleTensor.unsupportedReason(
+          const LocalDeviceInfo(sdkInt: 36),
+        ),
+        isNull,
+      );
+      expect(
+        LocalModelCatalog.npuGoogleTensor.unsupportedReason(
+          const LocalDeviceInfo(sdkInt: 36, buildId: 'BP2A.250605.031'),
+        ),
+        isNotNull,
       );
     });
 

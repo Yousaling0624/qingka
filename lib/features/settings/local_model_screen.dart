@@ -19,10 +19,15 @@ String formatModelBytes(int bytes) {
   return '${mb.round()} MB';
 }
 
-String _downloadBusyMessage(LocalModelState state, String action) =>
-    state.isDownloadingLora
-    ? 'LoRA 下载中，请等待完成或取消后再$action'
-    : '模型下载中，请等待完成或取消后再$action';
+String _downloadBusyMessage(LocalModelState state, String action) {
+  if (state.isDownloadingNpu) {
+    return 'NPU 运行库下载中，请等待完成或取消后再$action';
+  }
+  if (state.isDownloadingLora) {
+    return 'LoRA 下载中，请等待完成或取消后再$action';
+  }
+  return '模型下载中，请等待完成或取消后再$action';
+}
 
 const List<LocalModelTier> _extraTiers = [
   LocalModelTier.vision,
@@ -97,7 +102,8 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
       context,
       title: '下载「${preset.displayName}」？',
       message:
-          '将下载 ${formatModelBytes(preset.sizeBytes)} 的中餐文字增强文件到本机并启用；'
+          '${preset.description}\n\n'
+          '将下载 ${formatModelBytes(preset.sizeBytes)} 到本机并启用；'
           '${replacing ? '会替换当前的 LoRA 适配器；' : ''}'
           '文件只保存在本机，不写入备份或同步。',
       confirmLabel: '开始下载',
@@ -161,6 +167,33 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
     await _run(
       () => ref.read(localModelProvider.notifier).setPerformanceMode(mode),
       '切换性能模式失败',
+    );
+  }
+
+  Future<void> _adaptNpu() async {
+    if (_busy) return;
+    final state = ref.read(localModelProvider);
+    final spec = state.npuRuntimeSpec;
+    final needsDownload = !state.npuAvailable && spec != null;
+    if (needsDownload) {
+      final storage = spec.storageHint == null
+          ? ''
+          : '\n\n${spec.storageHint}。';
+      final ok = await confirmAction(
+        context,
+        title: '一键适配 NPU？',
+        message:
+            '将自动下载并安装 ${spec.displayName}'
+            '（${formatModelBytes(spec.totalDownloadBytes)}），'
+            '完成后自动切换为「NPU 优先」。$storage\n\n'
+            '不兼容时会自动改用 GPU / CPU。',
+        confirmLabel: '开始适配',
+      );
+      if (!ok || !mounted) return;
+    }
+    await _run(
+      () => ref.read(localModelProvider.notifier).adaptNpu(),
+      '适配 NPU 失败',
     );
   }
 
@@ -480,6 +513,15 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
         ),
         if (_loraExpanded) ...[
           SizedBox(height: t.space.md),
+          Padding(
+            padding: EdgeInsets.only(bottom: t.space.sm),
+            child: Text(
+              state.isInstalled(LocalModelTier.standard)
+                  ? '已下载「2B 主力档」：直接下载下方约 33 MB 的视觉增强 LoRA 即可提升中餐识别，无需重新下载 2B 模型。'
+                  : 'LoRA 叠加在「2B 主力档」上，只下载几十 MB，无需单独下载模型；按需选一个即可。',
+              style: t.text.caption.copyWith(height: 1.5),
+            ),
+          ),
           for (final preset in LocalModelCatalog.loraPresets) ...[
             _LoraPresetCard(
               preset: preset,
@@ -538,6 +580,9 @@ class _LocalModelScreenState extends ConsumerState<LocalModelScreen> {
         _NpuCard(
           state: state,
           busy: _busy,
+          onAdapt: _adaptNpu,
+          onCancel: () =>
+              ref.read(localModelProvider.notifier).cancelDownload(),
           onImport: _importNpu,
           onRemove: _removeNpu,
         ),
@@ -612,6 +657,14 @@ _OverviewStatus _overviewStatus(LocalModelState state) {
       icon: Icons.download_rounded,
       title: '正在下载模型微调',
       detail: '已完成 ${(state.loraDownloadFraction * 100).floor()}%',
+      active: true,
+    );
+  }
+  if (state.isDownloadingNpu) {
+    return _OverviewStatus(
+      icon: Icons.download_rounded,
+      title: '正在适配 NPU 运行库',
+      detail: '已完成 ${(state.npuDownloadFraction * 100).floor()}%',
       active: true,
     );
   }
@@ -1050,7 +1103,9 @@ class _LoraPresetCard extends StatelessWidget {
                     Text(preset.displayName, style: t.text.cardTitle),
                     SizedBox(height: t.space.xxxs),
                     Text(
-                      '${formatModelBytes(preset.sizeBytes)} · 仅用于 2B 主力档',
+                      preset.id == LocalModelCatalog.visionTextLora.id
+                          ? '${formatModelBytes(preset.sizeBytes)} · 叠加到 2B 主力档，无需重下模型'
+                          : '${formatModelBytes(preset.sizeBytes)} · 仅用于 2B 主力档',
                       style: t.text.caption,
                     ),
                   ],
@@ -1295,45 +1350,137 @@ String _deviceChipLabel(
   };
 }
 
-class _NpuCard extends StatelessWidget {
+class _NpuCard extends StatefulWidget {
   const _NpuCard({
     required this.state,
     required this.busy,
+    required this.onAdapt,
+    required this.onCancel,
     required this.onImport,
     required this.onRemove,
   });
 
   final LocalModelState state;
   final bool busy;
+  final VoidCallback onAdapt;
+  final VoidCallback onCancel;
   final VoidCallback onImport;
   final VoidCallback onRemove;
 
   @override
+  State<_NpuCard> createState() => _NpuCardState();
+}
+
+class _NpuCardState extends State<_NpuCard> {
+  bool _manualExpanded = false;
+
+  @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final state = widget.state;
+    final info = state.deviceInfo;
+    final spec = state.npuRuntimeSpec;
     final dispatch = state.npuDispatch;
-    final disabled = busy || state.isDownloading || !state.supported;
-    final vendor = state.npuVendor;
-    final bool available;
-    final String statusText;
+    final downloading = state.isDownloadingNpu;
+    final disabled =
+        widget.busy ||
+        (state.isDownloading && !downloading) ||
+        !state.supported;
+    final unsupported = spec?.unsupportedReason(info);
+    final chipName = info?.chipLabel;
+    final installedSpec = state.installedNpuSpec;
+
+    final String subtitle;
     if (!state.initialized) {
-      available = false;
-      statusText = '正在检测 NPU 运行库…';
+      subtitle = '正在检测手机芯片…';
+    } else if (chipName == null) {
+      subtitle = '未识别到手机芯片 · 自动使用 GPU 加速';
     } else if (state.npuAvailable) {
-      available = true;
-      statusText = dispatch == null
-          ? '已检测到设备内置的${vendor == null ? '' : ' $vendor'} NPU 运行库，可直接选择「NPU 优先」。'
-          : '已识别为 ${vendor ?? '设备'} NPU 运行库，可在「中餐定制 2B」使用 NPU 推理。';
+      subtitle =
+          '$chipName · ${state.accelerator == LocalModelAccelerator.npu ? 'NPU 已启用' : 'NPU 可用'}';
+    } else if (spec == null) {
+      subtitle = '$chipName · 自动使用 GPU 加速';
+    } else if (unsupported != null) {
+      subtitle = '$chipName · 暂不支持 NPU，自动使用 GPU';
+    } else if (installedSpec != null) {
+      subtitle = '$chipName · 运行库已安装';
     } else {
-      available = false;
-      final reason = state.npuProbeMessage ?? '未检测到可用的 NPU 运行库';
-      statusText = dispatch == null ? '$reason。' : '已导入，但当前不可用：$reason。';
+      subtitle = '$chipName · 支持一键适配 NPU';
     }
 
-    final subtitle = dispatch == null
-        ? '未导入 · 仅「中餐定制 2B」支持 NPU'
-        : '${dispatch.primaryFileName} · ${formatModelBytes(dispatch.sizeBytes)}'
-              '${dispatch.fileNames.length > 1 ? ' 等 ${dispatch.fileNames.length} 个文件' : ''}';
+    final String statusText;
+    Color? statusColor;
+    FontWeight? statusWeight;
+    if (!state.initialized) {
+      statusText = '正在检测手机芯片与 NPU 支持情况…';
+    } else if (downloading) {
+      statusText = '正在下载并安装 ${spec?.displayName ?? 'NPU 运行库'}，完成后会自动启用 NPU 优先。';
+      statusColor = t.accentStrong;
+      statusWeight = FontWeight.w600;
+    } else if (state.npuAvailable) {
+      statusColor = t.accentStrong;
+      statusWeight = FontWeight.w600;
+      if (state.accelerator == LocalModelAccelerator.npu) {
+        statusText =
+            '已适配 ${state.npuVendor ?? spec?.displayName ?? '手机'} NPU，当前使用「NPU 优先」。'
+            'NPU 会加速「中餐定制 2B」等 LiteRT-LM 档位，其他模型会自动使用 GPU。';
+      } else {
+        statusText =
+            '已检测到 ${state.npuVendor ?? spec?.displayName ?? '手机'} NPU 运行库，'
+            '点「启用 NPU」即可切换为「NPU 优先」。';
+      }
+    } else if (info == null) {
+      statusText = '当前手机会自动使用 GPU 加速，无需额外配置。';
+    } else if (spec == null) {
+      statusText = '当前手机自动使用 GPU 加速，无需额外配置。';
+    } else if (unsupported != null) {
+      statusText = unsupported;
+    } else if (installedSpec != null) {
+      statusText = '已安装 ${spec.displayName}，点「一键适配 NPU」重新检测并启用。';
+    } else {
+      statusText =
+          '${spec.description} 需要下载约 ${formatModelBytes(spec.totalDownloadBytes)}，'
+          '${spec.storageHint ?? '占用少量存储空间'}；下载后自动切换为「NPU 优先」。';
+    }
+
+    final canAdapt =
+        state.supported &&
+        spec != null &&
+        unsupported == null &&
+        !state.npuAvailable;
+    final canEnable =
+        state.supported &&
+        state.npuAvailable &&
+        state.accelerator != LocalModelAccelerator.npu;
+
+    final buttons = <Widget>[];
+    if (downloading) {
+      buttons.add(
+        PillButton(
+          label: '取消下载',
+          style: PillButtonStyle.secondary,
+          onPressed: widget.onCancel,
+        ),
+      );
+    } else if (canAdapt) {
+      buttons.add(
+        PillButton(
+          label: '一键适配 NPU',
+          icon: Icons.download_rounded,
+          style: PillButtonStyle.primary,
+          onPressed: disabled ? null : widget.onAdapt,
+        ),
+      );
+    } else if (canEnable) {
+      buttons.add(
+        PillButton(
+          label: '启用 NPU',
+          icon: Icons.bolt_rounded,
+          style: PillButtonStyle.primary,
+          onPressed: disabled ? null : widget.onAdapt,
+        ),
+      );
+    }
 
     return BentoCard(
       padding: EdgeInsets.all(t.space.lg),
@@ -1353,7 +1500,7 @@ class _NpuCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('NPU 运行库', style: t.text.cardTitle),
+                    Text('NPU 加速', style: t.text.cardTitle),
                     SizedBox(height: t.space.xxxs),
                     Text(
                       subtitle,
@@ -1371,38 +1518,82 @@ class _NpuCard extends StatelessWidget {
             statusText,
             style: t.text.caption.copyWith(
               height: 1.5,
-              color: available ? t.accentStrong : null,
-              fontWeight: available ? FontWeight.w600 : null,
+              color: statusColor,
+              fontWeight: statusWeight,
             ),
           ),
-          if (dispatch == null) ...[
-            SizedBox(height: t.space.xxs),
+          if (downloading) ...[
+            SizedBox(height: t.space.md),
+            ProgressBar(
+              value: state.npuDownloadFraction,
+              color: t.accentStrong,
+            ),
+            SizedBox(height: t.space.xs),
             Text(
-              'NPU 加速需要手机厂商提供的 NPU 运行库文件（.so）；APK 未内置各厂商运行库。不兼容时会自动改用 GPU 或 CPU。',
-              style: t.text.caption.copyWith(height: 1.5),
+              '${formatModelBytes(state.npuDownloadReceivedBytes)} / '
+              '${formatModelBytes(state.npuDownloadTotalBytes)}',
+              style: t.text.caption,
+            ),
+          ],
+          if (buttons.isNotEmpty) ...[
+            SizedBox(height: t.space.md),
+            Wrap(
+              spacing: t.space.sm,
+              runSpacing: t.space.xs,
+              children: buttons,
             ),
           ],
           SizedBox(height: t.space.sm),
-          Wrap(
-            spacing: t.space.sm,
-            runSpacing: t.space.xs,
-            children: [
-              PillButton(
-                label: dispatch == null ? '导入 NPU 运行库' : '更换文件',
-                icon: dispatch == null
-                    ? Icons.upload_file_rounded
-                    : Icons.swap_horiz_rounded,
-                style: PillButtonStyle.secondary,
-                onPressed: disabled ? null : onImport,
-              ),
-              if (dispatch != null)
-                PillButton(
-                  label: '移除',
-                  style: PillButtonStyle.secondary,
-                  onPressed: disabled ? null : onRemove,
-                ),
-            ],
+          Align(
+            alignment: Alignment.centerLeft,
+            child: PillButton(
+              label: _manualExpanded ? '收起手动导入' : '进阶 / 手动导入',
+              icon: _manualExpanded
+                  ? Icons.expand_less_rounded
+                  : Icons.expand_more_rounded,
+              style: PillButtonStyle.secondary,
+              onPressed: () =>
+                  setState(() => _manualExpanded = !_manualExpanded),
+            ),
           ),
+          if (_manualExpanded) ...[
+            SizedBox(height: t.space.sm),
+            Text(
+              '一般情况无需手动导入。如厂商提供单独的 LiteRT NPU 运行库（.so），可在此手动导入；'
+              '应用会校验 arm64 ELF 格式，但无法验证文件来源。',
+              style: t.text.caption.copyWith(height: 1.5),
+            ),
+            if (dispatch != null) ...[
+              SizedBox(height: t.space.xs),
+              Text(
+                '已手动导入：${dispatch.primaryFileName} · '
+                '${formatModelBytes(dispatch.sizeBytes)}'
+                '${dispatch.fileNames.length > 1 ? ' 等 ${dispatch.fileNames.length} 个文件' : ''}',
+                style: t.text.caption.copyWith(height: 1.5),
+              ),
+            ],
+            SizedBox(height: t.space.sm),
+            Wrap(
+              spacing: t.space.sm,
+              runSpacing: t.space.xs,
+              children: [
+                PillButton(
+                  label: dispatch == null ? '导入 .so 文件' : '更换文件',
+                  icon: dispatch == null
+                      ? Icons.upload_file_rounded
+                      : Icons.swap_horiz_rounded,
+                  style: PillButtonStyle.secondary,
+                  onPressed: disabled ? null : widget.onImport,
+                ),
+                if (dispatch != null)
+                  PillButton(
+                    label: '移除',
+                    style: PillButtonStyle.secondary,
+                    onPressed: disabled ? null : widget.onRemove,
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );
