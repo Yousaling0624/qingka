@@ -974,16 +974,15 @@ class LocalModelCatalog {
 
   static const _visionTextLoraFileName =
       'QingKa-Food-Vision-Text-LoRA-F16.gguf';
-  static const _visionTextLoraUrl =
-      'https://github.com/Yousaling0624/qingka/releases/download/'
-      'lora-vision-2b-v1/$_visionTextLoraFileName';
+  static const _visionTextLoraRevision =
+      'ca9d7f887c9007261624473cc5a3523b730c81d4';
 
   /// Language layers extracted from the vision fine-tune LoRA
   /// (`tools/food_lora/export_vision_text_lora.py`) and converted to a GGUF
   /// LoRA. It stacks on the original 2B tier without re-downloading 2 GB of
   /// weights, giving a lightweight way to get the vision fine-tune's Chinese
   /// food improvements.
-  static const LocalLoraPreset visionTextLora = LocalLoraPreset(
+  static final LocalLoraPreset visionTextLora = LocalLoraPreset(
     id: 'qingka-vision-text-2b',
     displayName: '轻卡中餐视觉增强 LoRA',
     description:
@@ -991,8 +990,16 @@ class LocalModelCatalog {
         '无需重新下载 2B 模型，约 33 MB，下载后自动启用。',
     file: LocalModelFileSpec(
       fileName: _visionTextLoraFileName,
-      url: _visionTextLoraUrl,
-      mirrorUrl: _visionTextLoraUrl,
+      url: _hfUrl(
+        _textLoraRepo,
+        _visionTextLoraRevision,
+        _visionTextLoraFileName,
+      ),
+      mirrorUrl: _mirrorUrl(
+        _textLoraRepo,
+        _visionTextLoraRevision,
+        _visionTextLoraFileName,
+      ),
       sizeBytes: 33664224,
       sha256:
           '8281ca25075ecacb2e944b4ade38f041c666215e20c8496af3239012dd2b86cb',

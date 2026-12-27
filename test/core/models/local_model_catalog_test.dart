@@ -117,7 +117,7 @@ void main() {
     });
 
     test('vision LoRA preset extracts language layers as an external GGUF', () {
-      const preset = LocalModelCatalog.visionTextLora;
+      final preset = LocalModelCatalog.visionTextLora;
 
       expect(preset.id, 'qingka-vision-text-2b');
       expect(preset.displayName, '轻卡中餐视觉增强 LoRA');
@@ -133,10 +133,16 @@ void main() {
       );
       expect(
         preset.file.url,
-        'https://github.com/Yousaling0624/qingka/releases/download/'
-        'lora-vision-2b-v1/QingKa-Food-Vision-Text-LoRA-F16.gguf',
+        'https://huggingface.co/yousa0624/qingka-food-qwen35-2b-lora-gguf/'
+        'resolve/ca9d7f887c9007261624473cc5a3523b730c81d4/'
+        'QingKa-Food-Vision-Text-LoRA-F16.gguf',
       );
-      expect(preset.file.mirrorUrl, preset.file.url);
+      expect(
+        preset.file.mirrorUrl,
+        'https://hf-mirror.com/yousa0624/qingka-food-qwen35-2b-lora-gguf/'
+        'resolve/ca9d7f887c9007261624473cc5a3523b730c81d4/'
+        'QingKa-Food-Vision-Text-LoRA-F16.gguf',
+      );
     });
 
     test('detects phone SoC vendor, chip label and Hexagon generation', () {
