@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../providers.dart';
 import '../theme/app_tokens.dart';
 import '../utils/dates.dart';
 import 'app_card.dart';
 
 /// Seven-day strip used on the record page. The selected day is a solid
 /// accentStrong circle; today keeps a small dot underneath.
-class WeekStrip extends StatelessWidget {
+class WeekStrip extends ConsumerWidget {
   const WeekStrip({
     super.key,
     required this.selectedDay,
@@ -17,9 +19,9 @@ class WeekStrip extends StatelessWidget {
   final ValueChanged<DateTime> onSelect;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final t = context.tokens;
-    final today = startOfDay(DateTime.now());
+    final today = startOfDay(ref.watch(clockProvider)());
     return SizedBox(
       height: 72,
       child: ListView.separated(

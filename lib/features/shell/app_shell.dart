@@ -36,11 +36,6 @@ class _AppShellState extends ConsumerState<AppShell>
     const SettingsScreen(),
   ];
 
-  String get _meal => mealTypeForTime(DateTime.now());
-
-  String get _day =>
-      startOfDay(DateTime.now()).toIso8601String().split('T').first;
-
   @override
   void initState() {
     super.initState();
@@ -66,20 +61,26 @@ class _AppShellState extends ConsumerState<AppShell>
   }
 
   void _openCamera() {
-    context.push('/photo?meal=$_meal&day=$_day&source=camera');
+    final now = ref.read(clockProvider)();
+    final meal = mealTypeForTime(now);
+    final day = startOfDay(now).toIso8601String().split('T').first;
+    context.push('/photo?meal=$meal&day=$day&source=camera');
   }
 
   Future<void> _showCameraMenu() async {
+    final now = ref.read(clockProvider)();
+    final meal = mealTypeForTime(now);
+    final day = startOfDay(now).toIso8601String().split('T').first;
     await showAppSheet<void>(
       context,
       CameraQuickSheet(
-        mealType: _meal,
+        mealType: meal,
         onCamera: _openCamera,
         onGallery: () =>
-            context.push('/photo?meal=$_meal&day=$_day&source=gallery'),
-        onText: () => context.push('/add-food?meal=$_meal&day=$_day'),
-        onScan: () => context.push('/scan?meal=$_meal&day=$_day'),
-        onDescribe: () => context.push('/describe?meal=$_meal&day=$_day'),
+            context.push('/photo?meal=$meal&day=$day&source=gallery'),
+        onText: () => context.push('/add-food?meal=$meal&day=$day'),
+        onScan: () => context.push('/scan?meal=$meal&day=$day'),
+        onDescribe: () => context.push('/describe?meal=$meal&day=$day'),
         onManual: () => context.push('/food/new'),
       ),
     );

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
+import '../../core/repositories/settings_repository.dart';
 import '../../core/services/notification_health_service.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/dates.dart';
@@ -63,17 +64,15 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
   }
 
   Future<void> _setDemo(bool value) async {
-    await ref
-        .read(databaseProvider)
-        .setSetting(SettingsKeys.demoHealth, value.toString());
+    await ref.read(settingsRepositoryProvider).setDemoHealth(value);
     if (!mounted) return;
     _invalidateHealthProviders();
   }
 
   Future<void> _setNotificationEnabled(bool value) async {
     await ref
-        .read(databaseProvider)
-        .setSetting(SettingsKeys.notificationHealthEnabled, value.toString());
+        .read(settingsRepositoryProvider)
+        .setNotificationHealthEnabled(value);
     // The settings stream drives notificationHealthStateProvider and
     // todayHealthProvider, so the card and home update without a manual
     // invalidate that could race the stream and briefly re-enable capture.
@@ -135,9 +134,7 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
   }
 
   Future<void> _useNotificationData() async {
-    await ref
-        .read(databaseProvider)
-        .setSetting(SettingsKeys.demoHealth, 'false');
+    await ref.read(settingsRepositoryProvider).setDemoHealth(false);
     if (!mounted) return;
     _invalidateHealthProviders();
     showAppSnack(context, '已关闭演示数据，首页将使用通知里的活动热量');
@@ -157,9 +154,7 @@ class _HealthSettingsScreenState extends ConsumerState<HealthSettingsScreen>
       if (!mounted) return;
 
       if (summary.authorized) {
-        await ref
-            .read(databaseProvider)
-            .setSetting(SettingsKeys.demoHealth, 'false');
+        await ref.read(settingsRepositoryProvider).setDemoHealth(false);
         if (!mounted) return;
         _invalidateHealthProviders();
         // Let the settings stream emit the new demo flag before the home

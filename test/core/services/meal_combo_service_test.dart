@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:drift/native.dart';
 import 'package:qingka/core/data/meal_combos.dart';
+import 'package:qingka/core/db/app_database.dart';
 import 'package:qingka/core/models/models.dart';
 import 'package:qingka/core/services/meal_combo_service.dart';
 
@@ -66,6 +68,32 @@ void main() {
       expect(MealComboLibrary.byName('猪肉玉米包'), isNull);
       expect(MealComboLibrary.byName('玉米猪肉包'), isNull);
     });
+
+    test(
+      'resolver returns both the alias target and its local food row',
+      () async {
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(db.close);
+        await db.addCustomFood(
+          FoodsCompanion.insert(
+            id: 'black-pepper-pork',
+            name: '黑椒猪扒饭',
+            category: '套餐',
+            caloriesPer100g: 144,
+            proteinPer100g: 10,
+            fatPer100g: 8,
+            carbsPer100g: 14,
+            sodiumPer100g: 300,
+          ),
+        );
+
+        final lookup = await MealComboResolver.resolve(db, '黑椒猪排饭');
+
+        expect(lookup?.combo.name, '黑椒猪扒饭');
+        expect(lookup?.food?.id, 'black-pepper-pork');
+        expect(await MealComboResolver.resolve(db, '黑椒'), isNull);
+      },
+    );
   });
 
   group('MealComboService.mergeRecognized', () {

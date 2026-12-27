@@ -249,7 +249,8 @@ class HealthService {
   }) : _adapter = adapter ?? PluginHealthAdapter(),
        _permissionAdapter =
            permissionAdapter ?? MethodChannelHealthPermissionAdapter(),
-       _notificationHealth = notificationHealth ?? NotificationHealthService(),
+       _notificationHealth =
+           notificationHealth ?? NotificationHealthService(clock: clock),
        _clock = clock ?? DateTime.now;
 
   final AppDatabase db;

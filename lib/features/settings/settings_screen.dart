@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/models/local_model.dart';
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
+import '../../core/repositories/settings_repository.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
 import '../../core/utils/dates.dart';
@@ -194,8 +195,8 @@ class SettingsScreen extends ConsumerWidget {
                 onChanged: (value) async {
                   reduceGlassNotifier.value = value;
                   await ref
-                      .read(databaseProvider)
-                      .setSetting(SettingsKeys.reduceGlass, value.toString());
+                      .read(settingsRepositoryProvider)
+                      .setReduceGlass(value);
                 },
               ),
             ),
@@ -317,9 +318,7 @@ class SettingsScreen extends ConsumerWidget {
     if (!context.mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final db = ref.read(databaseProvider);
-      await db.clearAllData();
-      await db.seedIfNeeded();
+      await ref.read(settingsRepositoryProvider).clearAllData();
       await ref.read(aiServiceProvider).clearApiKey();
       await ref.read(localModelProvider.notifier).resetAll();
       await ref.read(notificationHealthServiceProvider).clear();

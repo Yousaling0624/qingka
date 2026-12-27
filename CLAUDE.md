@@ -238,9 +238,10 @@ UI 开发与调整**禁止默认走「编译 APK → 安装模拟器/真机 → 
 
 - 颜色/字号/间距/圆角已统一走 `AppColors` / `AppFontSizes` / `AppSpacing` / `AppRadii`；组件自身的显式尺寸（如卡片宽高）仍保留字面量。
 - `home_screen.dart`、`photo_flow_screen.dart`、`onboarding_screen.dart`、`trends_screen.dart` 等文件较大，UI 与持久化耦合。
-- 没有 repository / use-case 层，部分 widget 直接调用 `AppDatabase`。
+- 主要写入路径已收敛到 `lib/core/repositories/`；部分页面仍直接读取 `AppDatabase` 或依赖 Drift 生成行类型，后续继续按读模型拆分。
 - 设置二级页已统一使用 `AppDetailScaffold` + Bento 组件；`add_food_screen.dart` 等长列表用 `SliverList` 懒加载，但搜索与分类过滤仍留在页面内。
 - 备份恢复已通过 `AppDatabase.replaceAllData()` 单事务执行；新增数据结构优先写入 Drift 迁移，历史语义修复集中在 `AppStartupService` 与 seed 版本流程，避免继续把迁移逻辑散落到 Provider。
+- 生产路径的时间戳与“今天/餐次”判断应通过 `clockProvider` 或可注入 clock 传递；纯工具函数可保留 `now ?? DateTime.now()` 作为调用方省略参数时的默认值。
 - 本地无 `android/key.properties` 时 release 构建仍回退 debug 签名；CI 只发布 release 签名的包。
 - 健康通知解析依赖华为运动健康等 App 的通知文案关键词（正则），版本更新可能需要调整；原生监听服务只处理 `NotificationHealthStore.allowedPackages` 白名单，Dart 侧解析在 `notification_health_service.dart`。
 

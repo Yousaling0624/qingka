@@ -1,12 +1,13 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:uuid/uuid.dart';
 
-import '../data/meal_combos.dart';
+import '../data/food_categories.dart';
 import '../db/app_database.dart';
 import '../models/food_units.dart';
 import '../models/models.dart';
 import '../utils/number_format.dart';
 import 'ai_service.dart';
+import 'meal_combo_service.dart';
 
 /// One dish resolved from the local library or estimated by the model.
 class DishLookupResult {
@@ -76,21 +77,6 @@ class FoodLibraryService {
   final AiService ai;
 
   static const _uuid = Uuid();
-  static const _defaultCategory = '菜品';
-  static const _categories = <String>{
-    '主食',
-    '肉蛋',
-    '水产',
-    '蔬菜',
-    '水果',
-    '豆奶',
-    '菜品',
-    '套餐',
-    '汤粥',
-    '零食',
-    '饮品',
-    '调味',
-  };
 
   Future<DishLookupResult?> lookupByName({
     required String name,
@@ -110,16 +96,14 @@ class FoodLibraryService {
 
     // Typed aliases such as "黑椒猪排饭" resolve to the seeded whole-meal row
     // ("黑椒猪扒饭") before spending an AI call.
-    final combo = MealComboLibrary.byName(query);
-    if (combo != null) {
-      final comboFood = await db.findFoodByName(combo.name);
-      if (comboFood != null) {
-        return DishLookupResult(
-          item: itemFromFood(comboFood, grams),
-          fromLibrary: true,
-          source: comboFood.source,
-        );
-      }
+    final combo = await MealComboResolver.resolve(db, query);
+    final comboFood = combo?.food;
+    if (comboFood != null) {
+      return DishLookupResult(
+        item: itemFromFood(comboFood, grams),
+        fromLibrary: true,
+        source: comboFood.source,
+      );
     }
 
     // Bare chain menu names such as "巨无霸" match their brand-prefixed row
@@ -135,7 +119,7 @@ class FoodLibraryService {
 
     if (!await ai.canRecognize(config)) return null;
     final item = await ai.estimateDish(
-      name: combo?.name ?? query,
+      name: combo?.combo.name ?? query,
       grams: grams,
       config: config,
     );
@@ -154,18 +138,16 @@ class FoodLibraryService {
     final exact = await db.findFoodByName(query);
     if (exact != null) return _suggestionFromFood(exact);
 
-    final combo = MealComboLibrary.byName(query);
-    if (combo != null) {
-      final comboFood = await db.findFoodByName(combo.name);
-      if (comboFood != null) return _suggestionFromFood(comboFood);
-    }
+    final combo = await MealComboResolver.resolve(db, query);
+    final comboFood = combo?.food;
+    if (comboFood != null) return _suggestionFromFood(comboFood);
 
     final loose = await db.findFoodByNameLoose(query);
     if (loose != null) return _suggestionFromFood(loose);
 
     if (!await ai.canRecognize(config)) return null;
     final estimate = await ai.estimateDishProfile(
-      name: combo?.name ?? query,
+      name: combo?.combo.name ?? query,
       config: config,
     );
     final units = estimate.units;
@@ -177,7 +159,7 @@ class FoodLibraryService {
         : '1 份';
     return FoodSuggestion(
       name: estimate.name,
-      category: _normalizeCategory(estimate.category),
+      category: FoodCategories.normalize(estimate.category),
       caloriesPer100g: estimate.caloriesPer100g,
       proteinPer100g: estimate.proteinPer100g,
       fatPer100g: estimate.fatPer100g,
@@ -200,7 +182,7 @@ class FoodLibraryService {
     );
     return FoodSuggestion(
       name: food.name,
-      category: _normalizeCategory(food.category),
+      category: FoodCategories.normalize(food.category),
       caloriesPer100g: food.caloriesPer100g,
       proteinPer100g: food.proteinPer100g,
       fatPer100g: food.fatPer100g,
@@ -227,7 +209,7 @@ class FoodLibraryService {
       sodiumMg: food.sodiumPer100g * ratio,
       confidence: 1,
       assumptions: const ['来自本地食物库'],
-      category: food.category,
+      category: FoodCategories.normalize(food.category),
       fromLibrary: true,
     );
   }
@@ -244,7 +226,7 @@ class FoodLibraryService {
 
     final id = _uuid.v4();
     final ratio = 100 / item.grams;
-    final category = _normalizeCategory(item.category);
+    final category = FoodCategories.normalize(item.category);
     // Preserve the household wording from the described item ("2个") as a
     // unit so the saved food defaults to one piece next time instead of the
     // whole eaten portion in grams.
@@ -290,10 +272,5 @@ class FoodLibraryService {
         // Recognition results stay usable even if the library write fails.
       }
     }
-  }
-
-  static String _normalizeCategory(String? category) {
-    final value = category?.trim() ?? '';
-    return _categories.contains(value) ? value : _defaultCategory;
   }
 }

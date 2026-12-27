@@ -1,17 +1,16 @@
 import 'dart:async';
 
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
-import 'package:uuid/uuid.dart';
 
 import '../../core/db/app_database.dart';
 import '../../core/models/food_units.dart';
 import '../../core/providers.dart';
+import '../../core/repositories/meal_log_repository.dart';
 import '../../core/services/barcode_food_service.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
@@ -23,7 +22,6 @@ import '../../core/widgets/app_tag.dart';
 import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/number_input_formatter.dart';
-import 'add_food_screen.dart';
 import 'custom_food_screen.dart';
 
 typedef BarcodeScannerBuilder = Widget Function(
@@ -267,32 +265,21 @@ class _BarcodeScanScreenState extends ConsumerState<BarcodeScanScreen> {
     }
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
-    final db = ref.read(databaseProvider);
+    final repository = ref.read(mealLogRepositoryProvider);
     final barcodeService = ref.read(barcodeFoodServiceProvider);
     try {
       final savedFood = await barcodeService.saveToLibrary(product);
       final ratio = grams / 100;
       final calories = savedFood.caloriesPer100g * ratio;
-      final id = const Uuid().v4();
       final unit = _unit;
       final amount = unit == null ? null : _amountValue;
-      await db.addMealEntry(
-        MealEntriesCompanion.insert(
-          id: id,
-          eatenAt: entryTimeFor(widget.day, _meal),
-          mealType: _meal,
-          foodId: Value(savedFood.id),
-          name: savedFood.name,
-          grams: grams,
-          unitLabel: Value(unit?.label ?? ''),
-          unitGrams: Value<double?>(unit?.grams),
-          unitAmount: Value<double?>(amount),
-          calories: calories,
-          proteinG: savedFood.proteinPer100g * ratio,
-          fatG: savedFood.fatPer100g * ratio,
-          carbsG: savedFood.carbsPer100g * ratio,
-          sodiumMg: savedFood.sodiumPer100g * ratio,
-        ),
+      final id = await repository.logFoodPortion(
+        food: savedFood,
+        eatenAt: repository.eatenAtFor(widget.day, _meal),
+        mealType: _meal,
+        grams: grams,
+        unit: unit,
+        unitAmount: amount,
       );
       ref.invalidate(foodsProvider);
       ref.invalidate(foodHistoryProvider);
@@ -308,7 +295,7 @@ class _BarcodeScanScreenState extends ConsumerState<BarcodeScanScreen> {
           persist: false,
           action: SnackBarAction(
             label: '撤销',
-            onPressed: () => db.deleteMealEntry(id),
+            onPressed: () => repository.deleteEntry(id),
           ),
         ),
       );
@@ -328,7 +315,9 @@ class _BarcodeScanScreenState extends ConsumerState<BarcodeScanScreen> {
   }) async {
     final draft = CustomFoodDraft(
       existing: product?.existingFood,
-      prefill: product?.existingFood == null ? product?.toFood() : null,
+      prefill: product?.existingFood == null
+          ? product?.toFood(ref.read(clockProvider)())
+          : null,
       barcode: barcode,
       autoEstimate: autoEstimate,
       autoLabel: autoLabel,

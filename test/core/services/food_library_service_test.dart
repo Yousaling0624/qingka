@@ -175,6 +175,53 @@ void main() {
       expect(await service.suggestByName(name: ' ', config: _config), isNull);
       expect(ai.names, isEmpty);
     });
+
+    test(
+      'resolves combo aliases and normalizes categories consistently',
+      () async {
+        await db.addCustomFood(
+          FoodsCompanion.insert(
+            id: 'black-pepper-pork',
+            name: '黑椒猪扒饭',
+            category: '历史分类',
+            caloriesPer100g: 144,
+            proteinPer100g: 10,
+            fatPer100g: 8,
+            carbsPer100g: 14,
+            sodiumPer100g: 300,
+          ),
+        );
+        final ai = _FakeAiService(
+          const FoodEstimate(
+            name: '不应调用',
+            grams: 100,
+            calories: 100,
+            proteinG: 1,
+            fatG: 1,
+            carbsG: 1,
+            sodiumMg: 1,
+          ),
+        );
+        final service = FoodLibraryService(db, ai);
+
+        final suggestion = await service.suggestByName(
+          name: '黑椒猪排饭',
+          config: _config,
+        );
+        final lookup = await service.lookupByName(
+          name: '黑椒猪排饭',
+          grams: 300,
+          config: _config,
+        );
+
+        expect(suggestion?.name, '黑椒猪扒饭');
+        expect(suggestion?.fromLibrary, isTrue);
+        expect(suggestion?.category, '菜品');
+        expect(lookup?.item.name, '黑椒猪扒饭');
+        expect(lookup?.item.category, '菜品');
+        expect(ai.names, isEmpty);
+      },
+    );
   });
 
   group('FoodLibraryService.ensureFood', () {

@@ -260,7 +260,7 @@ class AiTargetContext {
   /// profile's saved rate when omitted.
   final double? weeklyRateKg;
 
-  int get age => NutritionMath.ageFromBirthYear(profile.birthYear);
+  int get age => NutritionMath.ageFromBirthYear(profile.birthYear, now: now);
 
   double get tdee => bmr + activeCalories;
 
@@ -400,10 +400,15 @@ class SettingsTargetCache implements TargetCache {
 /// it. A changed profile, a different measured BMR or a new day triggers a
 /// fresh estimate.
 class TargetPlanService {
-  TargetPlanService({required this.cache, required this.ai});
+  TargetPlanService({
+    required this.cache,
+    required this.ai,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
 
   final TargetCache cache;
   final AiService ai;
+  final DateTime Function() _clock;
 
   static const _cacheVersion = 'v4';
 
@@ -420,7 +425,7 @@ class TargetPlanService {
     bool forceAi = false,
     DateTime? now,
   }) async {
-    final at = now ?? DateTime.now();
+    final at = now ?? _clock();
     final measuredBmr = health?.hasBasalCalories == true
         ? health!.basalCalories
         : null;
@@ -430,7 +435,7 @@ class TargetPlanService {
           sex: profile.sex,
           weightKg: profile.weightKg,
           heightCm: profile.heightCm,
-          age: NutritionMath.ageFromBirthYear(profile.birthYear),
+          age: NutritionMath.ageFromBirthYear(profile.birthYear, now: at),
         );
     // Only a complete-day average is allowed to drive the plan. The screen
     // passes 0 when Health Connect has fewer than three complete days, so a

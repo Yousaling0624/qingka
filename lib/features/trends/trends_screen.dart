@@ -46,6 +46,7 @@ class _TrendsScreenState extends ConsumerState<TrendsScreen> {
     final t = context.tokens;
     final profile = ref.watch(profileProvider).value;
     final activePlan = ref.watch(activePlanProvider).value;
+    final now = ref.watch(clockProvider)();
     final summariesAsync = ref.watch(daySummariesProvider);
     final weightAsync = ref.watch(weightLogsProvider);
     final plannedDeficit = ref.watch(plannedDeficitProvider);
@@ -66,12 +67,15 @@ class _TrendsScreenState extends ConsumerState<TrendsScreen> {
     final selectedSummaries = summaries.length > _range
         ? summaries.sublist(summaries.length - _range)
         : summaries;
-    final cutoff = startOfDay(DateTime.now())
-        .subtract(Duration(days: _range - 1));
+    final cutoff = startOfDay(now).subtract(Duration(days: _range - 1));
     final selectedWeights = planLogs
         .where((weight) => !weight.loggedAt.isBefore(cutoff))
         .toList();
-    final projection = projectWeight(logs: planLogs, goalWeightKg: goalWeight);
+    final projection = projectWeight(
+      logs: planLogs,
+      goalWeightKg: goalWeight,
+      now: now,
+    );
 
     final logged = selectedSummaries
         .where((summary) => summary.isLogged)
@@ -115,7 +119,7 @@ class _TrendsScreenState extends ConsumerState<TrendsScreen> {
         SizedBox(height: t.space.gap),
         _GoalMilestoneCard(progress: progress),
         SizedBox(height: t.space.gap),
-        _StreakCard(streak: streak, now: DateTime.now()),
+        _StreakCard(streak: streak, now: now),
         SizedBox(height: t.space.gap),
         _DeficitTrendCard(
           summaries: selectedSummaries,

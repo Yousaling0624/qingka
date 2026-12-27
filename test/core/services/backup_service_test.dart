@@ -90,6 +90,13 @@ void main() {
     expect(keys, isNot(contains(SettingsKeys.foodSeedVersion)));
   });
 
+  test('export stamps exportedAt from the injected clock', () async {
+    final fixed = DateTime(2026, 4, 5, 6, 7, 8);
+    final clocked = BackupService(db, clock: () => fixed);
+    final data = await clocked.exportData();
+    expect(data['exportedAt'], fixed.toIso8601String());
+  });
+
   test('import preserves local WebDAV settings', () async {
     await db.setSetting(SettingsKeys.webdavUrl, 'https://dav.example.com');
     await db.setSetting(SettingsKeys.webdavUsername, 'alice');

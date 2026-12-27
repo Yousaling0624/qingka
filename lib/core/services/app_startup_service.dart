@@ -6,9 +6,11 @@ import 'weight_plan_service.dart';
 
 /// Runs idempotent data reconciliation after the database is opened.
 class AppStartupService {
-  const AppStartupService(this.db);
+  AppStartupService(this.db, {DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
 
   final AppDatabase db;
+  final DateTime Function() _clock;
 
   Future<void> run() async {
     await db.seedIfNeeded();
@@ -18,7 +20,7 @@ class AppStartupService {
 
     final existingWeights = await db.getWeightLogs();
     if (existingWeights.isNotEmpty) {
-      await MilestoneService(db).syncWeightMilestones(
+      await MilestoneService(db, clock: _clock).syncWeightMilestones(
         goalWeightKg: profile.goalWeightKg,
         logs: existingWeights,
       );
@@ -37,7 +39,7 @@ class AppStartupService {
           sex: profile.sex,
           weightKg: profile.weightKg,
           heightCm: profile.heightCm,
-          age: NutritionMath.ageFromBirthYear(profile.birthYear),
+          age: NutritionMath.ageFromBirthYear(profile.birthYear, now: _clock()),
         );
         final repairedCalories = latest.calories < formulaBmr
             ? formulaBmr.round()
@@ -73,6 +75,6 @@ class AppStartupService {
       }
     }
 
-    await WeightPlanService(db).ensureActivePlan();
+    await WeightPlanService(db, clock: _clock).ensureActivePlan();
   }
 }

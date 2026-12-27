@@ -1,20 +1,18 @@
 import 'dart:async';
 
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:uuid/uuid.dart';
 
 import '../../core/db/app_database.dart';
 import '../../core/models/food_units.dart';
 import '../../core/providers.dart';
+import '../../core/repositories/meal_log_repository.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/food_history.dart';
 import '../../core/utils/food_source.dart';
-import '../../core/utils/meal_copy.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_detail_scaffold.dart';
 import '../../core/widgets/app_tag.dart';
@@ -42,18 +40,6 @@ const _categories = [
   '饮品',
   '调味',
 ];
-
-DateTime entryTimeFor(DateTime day, String mealType) {
-  final now = DateTime.now();
-  if (isSameDay(day, now)) return now;
-  final hour = switch (mealType) {
-    'breakfast' => 8,
-    'lunch' => 12,
-    'dinner' => 18,
-    _ => 15,
-  };
-  return DateTime(day.year, day.month, day.day, hour);
-}
 
 class AddFoodScreen extends ConsumerStatefulWidget {
   const AddFoodScreen({super.key, required this.mealType, required this.day});
@@ -461,23 +447,19 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
   /// History quick-add repeats the last logged portion snapshot (not the
   /// food's default) on the currently selected day and meal.
   Future<void> _quickAddHistory(FoodHistoryItem item) async {
-    final db = ref.read(databaseProvider);
+    final repository = ref.read(mealLogRepositoryProvider);
     final messenger = ScaffoldMessenger.of(context);
     final entry = item.lastEntry;
-    final id = const Uuid().v4();
     final portion = formatPortion(
       grams: entry.grams,
       unitLabel: entry.unitLabel,
       unitAmount: entry.unitAmount,
     );
     try {
-      await db.addMealEntry(
-        copyEntryAs(
-          entry: entry,
-          id: id,
-          eatenAt: entryTimeFor(widget.day, widget.mealType),
-          mealType: widget.mealType,
-        ),
+      final id = await repository.repeatEntryOnDay(
+        entry,
+        day: widget.day,
+        mealType: widget.mealType,
       );
       if (!mounted) return;
       messenger.showSnackBar(
@@ -490,7 +472,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
           persist: false,
           action: SnackBarAction(
             label: '撤销',
-            onPressed: () => db.deleteMealEntry(id),
+            onPressed: () => repository.deleteEntry(id),
           ),
         ),
       );
@@ -503,7 +485,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
   /// Huawei-style "+" on a row: add the default portion immediately, with an
   /// undo action. Tapping the row still opens the editable portion sheet.
   Future<void> _quickAdd(Food food) async {
-    final db = ref.read(databaseProvider);
+    final repository = ref.read(mealLogRepositoryProvider);
     final messenger = ScaffoldMessenger.of(context);
     final units = resolveFoodUnits(
       unitsJson: food.unitsJson,
@@ -517,25 +499,14 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
     final grams = food.defaultPortionGrams;
     final ratio = grams / 100;
     final calories = food.caloriesPer100g * ratio;
-    final id = const Uuid().v4();
     try {
-      await db.addMealEntry(
-        MealEntriesCompanion.insert(
-          id: id,
-          eatenAt: entryTimeFor(widget.day, widget.mealType),
-          mealType: widget.mealType,
-          foodId: Value(food.id),
-          name: food.name,
-          grams: grams,
-          unitLabel: Value(unit?.label ?? ''),
-          unitGrams: Value<double?>(unit?.grams),
-          unitAmount: Value<double?>(amount),
-          calories: calories,
-          proteinG: food.proteinPer100g * ratio,
-          fatG: food.fatPer100g * ratio,
-          carbsG: food.carbsPer100g * ratio,
-          sodiumMg: food.sodiumPer100g * ratio,
-        ),
+      final id = await repository.logFoodPortion(
+        food: food,
+        eatenAt: repository.eatenAtFor(widget.day, widget.mealType),
+        mealType: widget.mealType,
+        grams: grams,
+        unit: unit,
+        unitAmount: amount,
       );
       if (!mounted) return;
       messenger.showSnackBar(
@@ -548,7 +519,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
           persist: false,
           action: SnackBarAction(
             label: '撤销',
-            onPressed: () => db.deleteMealEntry(id),
+            onPressed: () => repository.deleteEntry(id),
           ),
         ),
       );
@@ -796,7 +767,8 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
     });
   }
 
-  DateTime get _eatenAt => entryTimeFor(widget.day, _meal);
+  DateTime get _eatenAt =>
+      ref.read(mealLogRepositoryProvider).eatenAtFor(widget.day, _meal);
 
   @override
   Widget build(BuildContext context) {
@@ -999,24 +971,14 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
       final calories = food.caloriesPer100g * ratio;
       final unit = _unit;
       await ref
-          .read(databaseProvider)
-          .addMealEntry(
-            MealEntriesCompanion.insert(
-              id: const Uuid().v4(),
-              eatenAt: _eatenAt,
-              mealType: _meal,
-              foodId: Value(food.id),
-              name: food.name,
-              grams: grams,
-              unitLabel: Value(unit?.label ?? ''),
-              unitGrams: Value<double?>(unit?.grams),
-              unitAmount: Value<double?>(unit == null ? null : amount),
-              calories: calories,
-              proteinG: food.proteinPer100g * ratio,
-              fatG: food.fatPer100g * ratio,
-              carbsG: food.carbsPer100g * ratio,
-              sodiumMg: food.sodiumPer100g * ratio,
-            ),
+          .read(mealLogRepositoryProvider)
+          .logFoodPortion(
+            food: food,
+            eatenAt: _eatenAt,
+            mealType: _meal,
+            grams: grams,
+            unit: unit,
+            unitAmount: amount,
           );
       if (!mounted) return;
       Navigator.of(context).pop();

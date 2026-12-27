@@ -160,6 +160,7 @@ final barcodeFoodServiceProvider = Provider<BarcodeFoodService>((ref) {
     db,
     foodLibrary: ref.watch(foodLibraryServiceProvider),
     aiConfigLoader: () => ai.loadConfig(db),
+    clock: ref.watch(clockProvider),
   );
 });
 
@@ -171,12 +172,12 @@ final describeLogServiceProvider = Provider<DescribeLogService>((ref) {
 });
 
 final photoCropServiceProvider = Provider<PhotoCropService>(
-  (ref) => PhotoCropService(),
+  (ref) => PhotoCropService(clock: ref.watch(clockProvider)),
 );
 
 final seedProvider = FutureProvider<void>((ref) async {
   final db = ref.watch(databaseProvider);
-  await AppStartupService(db).run();
+  await AppStartupService(db, clock: ref.watch(clockProvider)).run();
 });
 
 final profileProvider = StreamProvider<Profile?>((ref) {
@@ -190,7 +191,10 @@ final targetsProvider = StreamProvider<Target?>((ref) {
 });
 
 final weightPlanServiceProvider = Provider<WeightPlanService>((ref) {
-  return WeightPlanService(ref.watch(databaseProvider));
+  return WeightPlanService(
+    ref.watch(databaseProvider),
+    clock: ref.watch(clockProvider),
+  );
 });
 
 final weightPlansProvider = StreamProvider<List<WeightPlan>>((ref) {
@@ -370,7 +374,8 @@ final dailyEnergyBudgetProvider = Provider<DailyEnergyBudget?>((ref) {
   final profile = ref.watch(profileProvider).value;
   if (profile == null) return null;
   final selectedDay = ref.watch(selectedDayProvider);
-  final today = startOfDay(ref.watch(clockProvider)());
+  final now = ref.watch(clockProvider)();
+  final today = startOfDay(now);
   final average = ref.watch(sevenDayAverageProvider).value ?? 0;
   final plannedDeficit = ref.watch(plannedDeficitProvider);
   final intake = ref.watch(dayTotalsProvider).calories;
@@ -382,6 +387,7 @@ final dailyEnergyBudgetProvider = Provider<DailyEnergyBudget?>((ref) {
       sevenDayAverage: average,
       plannedDeficit: plannedDeficit,
       intake: intake,
+      now: now,
     );
   }
   final sample = ref.watch(selectedDayHealthSampleProvider).value;
@@ -391,15 +397,17 @@ final dailyEnergyBudgetProvider = Provider<DailyEnergyBudget?>((ref) {
     sevenDayAverage: average,
     plannedDeficit: plannedDeficit,
     intake: intake,
+    now: now,
   );
 });
 
-double _formulaBmr(Profile profile) => NutritionMath.bmr(
-  sex: profile.sex,
-  weightKg: profile.weightKg,
-  heightCm: profile.heightCm,
-  age: NutritionMath.ageFromBirthYear(profile.birthYear),
-);
+double _formulaBmr(Profile profile, {required DateTime now}) =>
+    NutritionMath.bmr(
+      sex: profile.sex,
+      weightKg: profile.weightKg,
+      heightCm: profile.heightCm,
+      age: NutritionMath.ageFromBirthYear(profile.birthYear, now: now),
+    );
 
 double _plannedActiveCalories({
   required Profile profile,
@@ -416,13 +424,14 @@ DailyEnergyBudget _historicalEnergyBudget({
   required double sevenDayAverage,
   required double plannedDeficit,
   required double intake,
+  required DateTime now,
 }) {
   final fallbackActive = _plannedActiveCalories(
     profile: profile,
     sevenDayAverage: sevenDayAverage,
   );
   return DailyEnergyBudget(
-    bmr: _formulaBmr(profile),
+    bmr: _formulaBmr(profile, now: now),
     activeCalories: sample?.activeCalories ?? fallbackActive,
     plannedDeficit: plannedDeficit,
     intake: intake,
@@ -436,6 +445,7 @@ DailyEnergyBudget _dailyEnergyBudget({
   required double sevenDayAverage,
   required double plannedDeficit,
   required double intake,
+  required DateTime now,
 }) {
   // The daily target uses the past seven-day average activity, not today's
   // partial-day reading: a morning sync of a few kcal must not collapse the
@@ -449,7 +459,7 @@ DailyEnergyBudget _dailyEnergyBudget({
   // available measurement; fall back to Mifflin-St Jeor otherwise.
   final bmr = health?.hasBasalCalories == true
       ? health!.basalCalories!
-      : _formulaBmr(profile);
+      : _formulaBmr(profile, now: now);
   return DailyEnergyBudget(
     bmr: bmr,
     activeCalories: targetActive,
@@ -477,6 +487,7 @@ final homeWidgetPayloadProvider = Provider<HomeWidgetPayload?>((ref) {
   final average = ref.watch(sevenDayAverageProvider).value ?? 0;
   final entries =
       ref.watch(todayActualEntriesProvider).value ?? const <MealEntry>[];
+  final now = ref.watch(clockProvider)();
   final totals = DayTotals.fromEntries(entries);
   final budget = _dailyEnergyBudget(
     profile: profile,
@@ -484,15 +495,12 @@ final homeWidgetPayloadProvider = Provider<HomeWidgetPayload?>((ref) {
     sevenDayAverage: average,
     plannedDeficit: ref.watch(plannedDeficitProvider),
     intake: totals.calories,
+    now: now,
   );
   // Watch the hour bucket so the day boundary refreshes the snapshot, but
   // stamp the payload with the real clock time of this rebuild.
   ref.watch(clockHourProvider);
-  return buildHomeWidgetPayload(
-    budget: budget,
-    totals: totals,
-    now: ref.watch(clockProvider)(),
-  );
+  return buildHomeWidgetPayload(budget: budget, totals: totals, now: now);
 });
 
 final homeWidgetServiceProvider = Provider<HomeWidgetService>((ref) {
@@ -591,7 +599,9 @@ final reminderSettingsProvider = Provider<ReminderSettings>((ref) {
 });
 
 final reminderServiceProvider = Provider<ReminderService>((ref) {
-  return ReminderService(LocalNotificationBackend());
+  return ReminderService(
+    LocalNotificationBackend(clock: ref.watch(clockProvider)),
+  );
 });
 
 class ReminderSyncState {
@@ -703,6 +713,7 @@ final targetPlanServiceProvider = Provider<TargetPlanService>((ref) {
   return TargetPlanService(
     cache: SettingsTargetCache(ref.watch(databaseProvider)),
     ai: ref.watch(aiServiceProvider),
+    clock: ref.watch(clockProvider),
   );
 });
 
@@ -777,11 +788,17 @@ final weightLogsProvider = StreamProvider<List<WeightLog>>((ref) {
 });
 
 final weightLogServiceProvider = Provider<WeightLogService>((ref) {
-  return WeightLogService(ref.watch(databaseProvider));
+  return WeightLogService(
+    ref.watch(databaseProvider),
+    clock: ref.watch(clockProvider),
+  );
 });
 
 final milestoneServiceProvider = Provider<MilestoneService>((ref) {
-  return MilestoneService(ref.watch(databaseProvider));
+  return MilestoneService(
+    ref.watch(databaseProvider),
+    clock: ref.watch(clockProvider),
+  );
 });
 
 final goalMilestonesProvider = StreamProvider<List<GoalMilestone>>((ref) {
@@ -812,6 +829,7 @@ final weightGoalProgressProvider = Provider<WeightGoalProgress>((ref) {
     fallbackWeightKg: profile?.weightKg,
     startWeightKg: plan?.startWeightKg,
     stored: stored,
+    now: ref.watch(clockProvider)(),
   );
 });
 
@@ -825,11 +843,15 @@ final logStreakProvider = Provider<LogStreak>((ref) {
       for (final entry in entries) entry.eatenAt,
       for (final weight in weights) weight.loggedAt,
     ],
+    now: ref.watch(clockProvider)(),
   );
 });
 
 final backupServiceProvider = Provider<BackupService>((ref) {
-  return BackupService(ref.watch(databaseProvider));
+  return BackupService(
+    ref.watch(databaseProvider),
+    clock: ref.watch(clockProvider),
+  );
 });
 
 final webDavConfigStoreProvider = Provider<WebDavConfigStore>((ref) {
@@ -848,11 +870,13 @@ final syncBaseStoreProvider = Provider<SyncBaseStore>((ref) {
 
 final webDavSyncServiceProvider = Provider<WebDavSyncService>((ref) {
   final db = ref.watch(databaseProvider);
+  final clock = ref.watch(clockProvider);
   return WebDavSyncService(
     db: db,
-    backup: BackupService(db),
+    backup: BackupService(db, clock: clock),
     client: ref.watch(webDavClientProvider),
     baseStore: ref.watch(syncBaseStoreProvider),
+    clock: clock,
   );
 });
 
@@ -1121,7 +1145,7 @@ final daySummariesProvider = FutureProvider<List<DaySummary>>((ref) async {
     sex: profile.sex,
     weightKg: profile.weightKg,
     heightCm: profile.heightCm,
-    age: NutritionMath.ageFromBirthYear(profile.birthYear),
+    age: NutritionMath.ageFromBirthYear(profile.birthYear, now: now),
   );
   // Today's burn must match the home card. Use the Health Connect BMR when
   // available; historical days keep the profile-based estimate because the

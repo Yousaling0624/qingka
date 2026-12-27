@@ -6,9 +6,12 @@ import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../db/app_database.dart';
+import '../data/food_categories.dart';
 import '../models/food_units.dart';
 import '../models/local_model.dart';
 import '../models/models.dart';
+import 'ai_mock_results.dart';
+import 'ai_prompts.dart';
 import 'ai_request_compat.dart';
 import 'ai_response_parser.dart';
 import 'local_model_runtime.dart';
@@ -411,11 +414,8 @@ class AiService {
       final content = await _localComplete(
         tier: tier,
         messages: [
-          const LocalPromptMessage.system(_systemPrompt),
-          LocalPromptMessage.user(
-            '请分析这张食物照片，优先按整餐识别；盖饭、便当、面食套餐请合并成一条记录，再估算份量与营养。',
-            imagePath: path,
-          ),
+          LocalPromptMessage.system(AiPrompts.system),
+          LocalPromptMessage.user(AiPrompts.photoInstruction, imagePath: path),
         ],
         maxTokens: 700,
         temperature: 0.1,
@@ -439,14 +439,11 @@ class AiService {
         visionRequest: true,
         timeout: const Duration(seconds: 90),
         messages: <Map<String, dynamic>>[
-          {'role': 'system', 'content': _systemPrompt},
+          {'role': 'system', 'content': AiPrompts.system},
           {
             'role': 'user',
             'content': <Map<String, dynamic>>[
-              {
-                'type': 'text',
-                'text': '请分析这张食物照片，优先按整餐识别；盖饭、便当、面食套餐请合并成一条记录，再估算份量与营养。',
-              },
+              {'type': 'text', 'text': AiPrompts.photoInstruction},
               {
                 'type': 'image_url',
                 'image_url': {'url': dataUrl},
@@ -498,7 +495,7 @@ class AiService {
       final content = await _localComplete(
         tier: tier,
         messages: [
-          const LocalPromptMessage.system(_labelPrompt),
+          LocalPromptMessage.system(AiPrompts.label),
           LocalPromptMessage.user(
             '请识别这张包装营养成分表，把营养值统一换算为每 100g。',
             imagePath: path,
@@ -524,7 +521,7 @@ class AiService {
         visionRequest: true,
         timeout: const Duration(seconds: 90),
         messages: <Map<String, dynamic>>[
-          {'role': 'system', 'content': _labelPrompt},
+          {'role': 'system', 'content': AiPrompts.label},
           {
             'role': 'user',
             'content': <Map<String, dynamic>>[
@@ -600,7 +597,9 @@ class AiService {
     }
     final portionGrams = units.isNotEmpty ? units.first.grams : servingGrams;
     final ratio = portionGrams / 100;
-    final category = json['category']?.toString().trim();
+    final category = FoodCategories.normalizeOrNull(
+      json['category']?.toString(),
+    );
     final portionLabel = labelText.isNotEmpty
         ? labelText
         : units.isNotEmpty
@@ -614,7 +613,7 @@ class AiService {
       fatG: (fat * ratio).clamp(0.0, 500.0).toDouble(),
       carbsG: (carbs * ratio).clamp(0.0, 500.0).toDouble(),
       sodiumMg: (sodium * ratio).clamp(0.0, 20000.0).toDouble(),
-      category: category == null || category.isEmpty ? null : category,
+      category: category,
       portionLabel: portionLabel,
       units: units,
       confidence: _num(json['confidence'], 0.7).clamp(0.0, 1.0).toDouble(),
@@ -649,7 +648,7 @@ class AiService {
       final content = await _localComplete(
         tier: tier,
         messages: [
-          const LocalPromptMessage.system(_estimatePrompt),
+          LocalPromptMessage.system(AiPrompts.estimate),
           LocalPromptMessage.user(userPrompt),
         ],
         maxTokens: 400,
@@ -675,7 +674,7 @@ class AiService {
         temperature: 0.1,
         timeout: const Duration(seconds: 30),
         messages: <Map<String, dynamic>>[
-          {'role': 'system', 'content': _estimatePrompt},
+          {'role': 'system', 'content': AiPrompts.estimate},
           {'role': 'user', 'content': userPrompt},
         ],
       );
@@ -712,7 +711,7 @@ class AiService {
       final content = await _localComplete(
         tier: tier,
         messages: [
-          const LocalPromptMessage.system(_profilePrompt),
+          LocalPromptMessage.system(AiPrompts.profile),
           LocalPromptMessage.user('菜名：$query'),
         ],
         maxTokens: 500,
@@ -734,7 +733,7 @@ class AiService {
         temperature: 0.1,
         timeout: const Duration(seconds: 30),
         messages: <Map<String, dynamic>>[
-          {'role': 'system', 'content': _profilePrompt},
+          {'role': 'system', 'content': AiPrompts.profile},
           {'role': 'user', 'content': '菜名：$query'},
         ],
       );
@@ -774,7 +773,9 @@ class AiService {
     if (!calories.isFinite || calories <= 0) {
       throw AiException('无法估算「$name」的营养，请稍后重试');
     }
-    final category = json['category']?.toString().trim();
+    final category = FoodCategories.normalizeOrNull(
+      json['category']?.toString(),
+    );
     final label = labelText.isNotEmpty
         ? labelText
         : units.isNotEmpty
@@ -792,7 +793,7 @@ class AiService {
       sodiumMg: (_num(json['sodium_mg'], 0) * ratio)
           .clamp(0.0, 20000.0)
           .toDouble(),
-      category: category == null || category.isEmpty ? null : category,
+      category: category,
       portionLabel: label,
       units: units,
       confidence: _num(json['confidence'], 0.6).clamp(0.0, 1.0).toDouble(),
@@ -845,7 +846,9 @@ class AiService {
     if (!calories.isFinite || calories <= 0) {
       throw AiException('无法估算「$name」的营养，请稍后重试');
     }
-    final category = json['category']?.toString().trim();
+    final category = FoodCategories.normalizeOrNull(
+      json['category']?.toString(),
+    );
     return AiFoodItem(
       name: name,
       grams: requested,
@@ -862,7 +865,7 @@ class AiService {
       assumptions: (json['assumptions'] is List)
           ? (json['assumptions'] as List).map((e) => e.toString()).toList()
           : const [],
-      category: category == null || category.isEmpty ? null : category,
+      category: category,
     );
   }
 
@@ -902,7 +905,7 @@ class AiService {
         final content = await _localComplete(
           tier: tier,
           messages: [
-            const LocalPromptMessage.system(_liteDescribePrompt),
+            LocalPromptMessage.system(AiPrompts.liteDescribe),
             LocalPromptMessage.user('最新一句话：$text'),
           ],
           maxTokens: 260,
@@ -925,7 +928,7 @@ class AiService {
       final content = await _localComplete(
         tier: tier,
         messages: [
-          const LocalPromptMessage.system(_describePrompt),
+          LocalPromptMessage.system(AiPrompts.describe),
           LocalPromptMessage.user('当前待记录清单：$draftJson\n最新一句话：$text'),
         ],
         maxTokens: 900,
@@ -950,7 +953,7 @@ class AiService {
         jsonMode: true,
         timeout: const Duration(seconds: 45),
         messages: <Map<String, dynamic>>[
-          {'role': 'system', 'content': _describePrompt},
+          {'role': 'system', 'content': AiPrompts.describe},
           {'role': 'user', 'content': '当前待记录清单：$draftJson\n最新一句话：$text'},
         ],
       );
@@ -1035,7 +1038,9 @@ class AiService {
       final quantity = unit != null && rawQuantity.isFinite && rawQuantity > 0
           ? rawQuantity.clamp(0.01, 100.0).toDouble()
           : null;
-      final category = raw['category']?.toString().trim();
+      final category = FoodCategories.normalizeOrNull(
+        raw['category']?.toString(),
+      );
       items.add(
         AiFoodItem(
           name: name,
@@ -1049,7 +1054,7 @@ class AiService {
           assumptions: (raw['assumptions'] is List)
               ? (raw['assumptions'] as List).map((e) => e.toString()).toList()
               : const [],
-          category: category == null || category.isEmpty ? null : category,
+          category: category,
           quantity: quantity,
           unit: unit,
         ),
@@ -1073,80 +1078,9 @@ class AiService {
     );
   }
 
-  AiDescribeResult mockDescribe() => const AiDescribeResult(
-    mock: true,
-    reply: '演示解析：已理解成 2 项食物，可以改份量或继续补充。',
-    note: '演示结果：配置 API Key 后会解析你的真实描述。',
-    items: [
-      AiFoodItem(
-        name: '米饭',
-        grams: 300,
-        quantity: 2,
-        unit: '碗',
-        calories: 348,
-        proteinG: 7.8,
-        fatG: 0.9,
-        carbsG: 77.7,
-        sodiumMg: 6,
-        confidence: 0.9,
-        assumptions: ['按一碗 150g 估算'],
-        category: '主食',
-      ),
-      AiFoodItem(
-        name: '番茄炒蛋',
-        grams: 200,
-        calories: 270,
-        proteinG: 12.4,
-        fatG: 19.6,
-        carbsG: 11.2,
-        sodiumMg: 680,
-        confidence: 0.7,
-        assumptions: ['按家常做法估算'],
-        category: '菜品',
-      ),
-    ],
-  );
+  AiDescribeResult mockDescribe() => AiMockResults.describe;
 
-  AiFoodResult mockResult() {
-    const kungPao = AiFoodItem(
-      name: '宫保鸡丁',
-      grams: 220,
-      calories: 440,
-      proteinG: 33,
-      fatG: 26.4,
-      carbsG: 17.6,
-      sodiumMg: 1540,
-      confidence: 0.72,
-      gramsMin: 160,
-      gramsMax: 300,
-      caloriesMin: 320,
-      caloriesMax: 540,
-      assumptions: ['按餐馆做法估算', '未包含米饭'],
-      category: '菜品',
-    );
-    const rice = AiFoodItem(
-      name: '米饭',
-      grams: 150,
-      calories: 174,
-      proteinG: 3.9,
-      fatG: 0.45,
-      carbsG: 38.85,
-      sodiumMg: 3,
-      confidence: 0.9,
-      gramsMin: 120,
-      gramsMax: 200,
-      caloriesMin: 140,
-      caloriesMax: 230,
-      assumptions: ['按一碗估算'],
-      category: '主食',
-    );
-    return const AiFoodResult(
-      items: [kungPao, rice],
-      note: '演示识别：接入模型后会替换为真实结果。',
-      imageQuality: 'good',
-      mock: true,
-    );
-  }
+  AiFoodResult mockResult() => AiMockResults.image;
 
   Future<String> _postChat({
     required AiConfig config,
@@ -1431,7 +1365,9 @@ class AiService {
       final calories = _num(raw['calories'], 0).clamp(0, 5000).toDouble();
       final range = raw['grams_range'];
       final calRange = raw['calories_range'];
-      final category = raw['category']?.toString().trim();
+      final category = FoodCategories.normalizeOrNull(
+        raw['category']?.toString(),
+      );
       items.add(
         AiFoodItem(
           name: name,
@@ -1457,7 +1393,7 @@ class AiService {
           assumptions: (raw['assumptions'] is List)
               ? (raw['assumptions'] as List).map((e) => e.toString()).toList()
               : const [],
-          category: category == null || category.isEmpty ? null : category,
+          category: category,
           bbox: parseBbox(raw['bbox']),
           units: parseUnits(raw['units']),
           portionLabel: raw['portion_label']?.toString().trim().isEmpty ?? true
@@ -1544,96 +1480,4 @@ class AiService {
     if (value is String) return num.tryParse(value) ?? fallback;
     return fallback;
   }
-
-  static const _systemPrompt = '''
-你是营养估算助手，只输出一个 JSON 对象，不要 markdown，不要思考过程。
-分析图片中的食物，优先按整餐识别；如果是一份盖饭、便当、面食或套餐，把米饭和配菜并入同一道菜，不要拆成多个分项；只有明显分开的多道菜才拆分。先识别可见食材和烹饪方式，再估算份量。
-输出格式：
-{"dishes":[{"name":"中文菜名","category":"菜品","grams":220,"grams_range":[160,300],"calories":420,"calories_range":[320,540],"protein_g":28,"fat_g":26,"carbs_g":18,"sodium_mg":700,"confidence":0.7,"bbox":[0.12,0.18,0.42,0.4],"portion_label":"1份","units":[{"label":"个","grams":35}],"assumptions":["按餐馆做法估算","未包含米饭"]}],"note":"可选说明","image_quality":"good"}
-要求：
-- name 用中文；没有把握时给更宽的区间，并在 assumptions 说明。
-- category 只能是：主食/肉蛋/水产/蔬菜/水果/豆奶/菜品/套餐/汤粥/零食/饮品/调味。
-- grams 是可食部分克数；钠是估算值。
-- portion_label 是这一份的常见描述（如 1份、1碗、1个）；units 列出常见份量单位及每单位克数（如 个=35g），没有把握时省略。
-- bbox 是该菜品在图片中的区域，使用 0-1 归一化坐标 [x, y, 宽, 高]；无法确定时省略。
-- 如果图片不是食物，返回 {"dishes":[],"note":"未识别到食物"}。
-- 不要输出任何 JSON 以外的文字。''';
-
-  static const _estimatePrompt = '''
-你是营养估算助手，只输出一个 JSON 对象，不要 markdown，不要思考过程。
-根据用户给出的菜名和份量，按中国常见做法估算可食部分的营养。
-输出格式：
-{"name":"菜名","category":"菜品","grams":170,"calories":260,"protein_g":15,"fat_g":12,"carbs_g":20,"sodium_mg":680,"confidence":0.6,"assumptions":["按家常做法估算"]}
-要求：
-- name 使用用户给出的菜名。
-- category 只能是：主食/肉蛋/水产/蔬菜/水果/豆奶/菜品/套餐/汤粥/零食/饮品/调味。
-- grams 与用户给出的份量一致；营养值是这一份的总量，不是每 100g。
-- confidence 在 0-1 之间；没有把握时在 assumptions 说明。
-- 不要输出任何 JSON 以外的文字。''';
-
-  static const _profilePrompt = '''
-你是营养与份量估算助手，只输出一个 JSON 对象，不要 markdown，不要思考过程。
-根据用户给出的菜名，按中国常见做法估算一份/一个的典型可食份量、营养和常用份量单位。
-输出格式：
-{"name":"小笼汤包","category":"主食","grams":25,"portion_label":"1个","units":[{"label":"个","grams":25},{"label":"笼","grams":200}],"calories":55,"protein_g":3,"fat_g":2.5,"carbs_g":5,"sodium_mg":120,"confidence":0.6,"assumptions":["按常见小笼包大小估算"]}
-要求：
-- name 使用用户给出的菜名。
-- grams 是一个典型食用单位的可食部分克数（如 1 个汤包约 25–35g、1 碗米饭约 150g、1 盘炒菜约 200g），不要一律按 100g 估算。
-- units 列出常见份量单位及每单位克数，第一个单位必须与 grams 对应；没有合适单位时输出空数组。
-- portion_label 是默认份量描述（如 1个、1碗、1份），应与第一个单位一致。
-- category 只能是：主食/肉蛋/水产/蔬菜/水果/豆奶/菜品/套餐/汤粥/零食/饮品/调味。
-- calories/protein_g/fat_g/carbs_g/sodium_mg 是 grams 这一份的总量，不是每 100g；钠为估算值。
-- confidence 在 0-1 之间；没有把握时在 assumptions 说明。
-- 不要输出任何 JSON 以外的文字。''';
-
-  static const _labelPrompt = '''
-你是包装食品营养标签识别助手，只输出一个 JSON 对象，不要 markdown，不要思考过程。
-读取图片中的「营养成分表」，把所有数值统一换算成每 100g（或每 100ml）的含量。
-输出格式：
-{"name":"产品名或品类名","category":"零食","serving_grams":30,"serving_label":"1小包","units":[{"label":"包","grams":30}],"energy_kj":2100,"calories":502,"protein_g":8.5,"fat_g":24,"carbs_g":62,"sodium_mg":380,"confidence":0.8,"assumptions":["按包装标注每100g换算"]}
-要求：
-- 所有营养值都必须是每 100g（或每 100ml）的数值，不是每份。
-- 能量优先换算为 calories（kcal）：若标签只写 kJ，可用 kJ ÷ 4.184 得到 kcal；同时填写 energy_kj。
-- 钠按标签的「钠」填写毫克；若标签写「盐」，按 盐(g) × 400 = 钠(mg) 换算。
-- serving_grams 是一份食用建议的克数：优先取标签的「每份」克数；没有则按常见包装规格估算（如 1 小包/1 袋/1 瓶），范围 1–3000。
-- units 给出 1–3 个常见份量单位及克数，第一个应与 serving_grams 一致，例如 [{"label":"包","grams":30}]；没有把握可省略。
-- serving_label 是默认份量描述（如 1包、1瓶、1份）。
-- category 只能是：主食/肉蛋/水产/蔬菜/水果/豆奶/菜品/套餐/汤粥/零食/饮品/调味（零食更合适时选零食）。
-- confidence 在 0–1 之间；看不清或需要假设时在 assumptions 说明。
-- 如果图片里没有可读的营养成分表，返回 {"calories":0,"assumptions":["未识别到营养成分表"]}。
-- 不要输出任何 JSON 以外的文字。''';
-
-  static const _liteDescribePrompt = '''
-你是轻量饮食记录助手，只输出一个 JSON 对象，不要 markdown，不要思考过程。
-用户只输入了一个食物或一道简单菜品的一句话。你只识别这一项食物：
-- 只返回 1 个 item，不要拆分、不要补充其他食物；
-- name 必须保留用户原话里的菜名，不要替换成相近菜名；
-- 按常见份量估算 grams（如 1 碗米饭 150g、1 个鸡蛋 50g），范围 1–3000；
-- quantity 和 unit 尽量保留用户说法；用户没提单位时按常见份量给出；
-- category 只能是：主食/肉蛋/水产/蔬菜/水果/豆奶/菜品/套餐/汤粥/零食/饮品/调味；
-- calories/protein_g/fat_g/carbs_g/sodium_mg 是这一份的总量，不是每 100g；
-- meal_type 仅在用户明确提到餐次时给出：breakfast/lunch/dinner/snack，否则省略；
-- reply 用一句很短的中文确认记下了什么。
-输出格式：
-{"items":[{"name":"苹果","quantity":1,"unit":"个","grams":200,"calories":104,"protein_g":0.5,"fat_g":0.3,"carbs_g":27,"sodium_mg":2,"category":"水果","confidence":0.8,"assumptions":["按中等大小估算"]}],"meal_type":null,"reply":"已记下 1 个苹果。"}
-不要输出任何 JSON 以外的文字。''';
-
-  static const _describePrompt = '''
-你是饮食记录助手，把用户的中文饮食描述解析成结构化的食物清单，只输出一个 JSON 对象，不要 markdown，不要思考过程。
-用户消息会给出「当前待记录清单」draft 和「最新一句话」message。请结合两者，返回更新后的完整清单：
-- 用户新增食物时追加到清单末尾；
-- 用户修改份量、做法或删除某项时，直接改对应条目或移除；
-- 未改动的条目必须原样保留，不能遗漏；
-- 如果这句话没有可记录的食物（如闲聊、提问），items 必须原样返回 draft，并在 reply 里简短说明，不要编造食物。
-输出格式：
-{"items":[{"name":"米饭","quantity":2,"unit":"碗","grams":300,"calories":348,"protein_g":7.8,"fat_g":0.9,"carbs_g":77.7,"sodium_mg":6,"category":"主食","confidence":0.85,"assumptions":["按一碗150g估算"]}],"meal_type":"lunch","reply":"已记下 2 碗米饭。","note":"可选说明"}
-要求：
-- name 用中文，必须保留用户原话里的菜名，不要替换成相近或更常见的菜名（例如「猪肉玉米包」不能写成「卤肉饭」）；本地食物库没有的菜也要按常识给出合理估算。
-- quantity 与 unit 尽量保留用户说法（如 2 碗、半杯、1 个）；用户没提单位时按常见份量给出（如 1 个包子、1 碗米饭）并换算 grams。
-- grams 是可食部分的估算克数，按常见份量估算（如 1 个汤包约 25–40g、1 个鸡蛋约 50g），不要一律按 100g，范围 1–3000。
-- category 只能是：主食/肉蛋/水产/蔬菜/水果/豆奶/菜品/套餐/汤粥/零食/饮品/调味。
-- calories/protein_g/fat_g/carbs_g/sodium_mg 是这一份的总量估算，不是每 100g；钠为估算值。
-- meal_type 仅在用户这句话明确提到餐次时给出：breakfast/lunch/dinner/snack，否则省略或 null。
-- reply 用一句简短中文说明这次怎么理解（新增、修改或删除了什么），不要重复营养表。
-- 不要输出任何 JSON 以外的文字。''';
 }

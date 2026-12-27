@@ -63,6 +63,22 @@ void main() {
     expect(data['weightPlans'], isA<List<dynamic>>());
   });
 
+  test('encode falls back to the injected clock for exportedAt', () {
+    final fixed = DateTime.utc(2026, 4, 5, 6, 7, 8);
+    final data = BackupCodec.encode(
+      profiles: const [],
+      targets: const [],
+      foods: const [],
+      entries: const [],
+      weights: const [],
+      health: const [],
+      settings: const [],
+      fasting: const [],
+      clock: () => fixed,
+    );
+    expect(data['exportedAt'], fixed.toIso8601String());
+  });
+
   test('round-trips goal milestone records', () {
     final milestone = GoalMilestone(
       id: 'weight-25',

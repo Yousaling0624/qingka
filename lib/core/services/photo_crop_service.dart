@@ -14,7 +14,12 @@ import '../models/models.dart';
 /// box is missing or the crop fails, the item is returned unchanged and the
 /// log row falls back to the full photo or the meal icon.
 class PhotoCropService {
+  PhotoCropService({DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
+
   static const _maxOutputSide = 512;
+
+  final DateTime Function() _clock;
 
   Future<List<AiFoodItem>> attachCrops({
     required String sourcePath,
@@ -110,7 +115,7 @@ class PhotoCropService {
       final data = await cropped.toByteData(format: ui.ImageByteFormat.png);
       if (data == null) return null;
       final name =
-          'dish_${DateTime.now().microsecondsSinceEpoch}_'
+          'dish_${_clock().microsecondsSinceEpoch}_'
           '${const Uuid().v4().substring(0, 8)}.png';
       final file = File('${outputDir.path}/$name');
       await file.writeAsBytes(data.buffer.asUint8List());

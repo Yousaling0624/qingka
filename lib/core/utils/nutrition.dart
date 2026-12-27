@@ -69,7 +69,8 @@ class DailyEnergyBudget {
 class NutritionMath {
   static const defaultPlannedDeficit = 500.0;
 
-  static int ageFromBirthYear(int birthYear) => DateTime.now().year - birthYear;
+  static int ageFromBirthYear(int birthYear, {DateTime? now}) =>
+      (now ?? DateTime.now()).year - birthYear;
 
   static double bmr({
     required String sex,

@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
+import '../../core/repositories/settings_repository.dart';
 import '../../core/services/backup_codec.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/dates.dart';
@@ -30,12 +31,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     setState(() => _exporting = true);
     try {
       await ref.read(backupServiceProvider).shareBackup();
-      await ref
-          .read(databaseProvider)
-          .setSetting(
-            SettingsKeys.lastBackupAt,
-            DateTime.now().toIso8601String(),
-          );
+      await ref.read(settingsRepositoryProvider).markBackupExported();
       ref.invalidate(settingsProvider);
       if (!mounted) return;
       messenger.showSnackBar(

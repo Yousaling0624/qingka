@@ -1,14 +1,13 @@
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:uuid/uuid.dart';
 
 import '../../core/db/app_database.dart';
 import '../../core/models/food_units.dart';
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
+import '../../core/repositories/food_repository.dart';
 import '../../core/services/ai_service.dart';
 import '../../core/services/barcode_food_service.dart';
 import '../../core/services/food_library_service.dart';
@@ -512,71 +511,37 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final existing = widget.existing;
     try {
-      final db = ref.read(databaseProvider);
-      final normalizedBarcode = widget.barcode == null
-          ? ''
-          : BarcodeFoodService.normalizeBarcode(widget.barcode!);
-      final targetId =
-          existing?.id ??
-          (normalizedBarcode.isNotEmpty
-              ? BarcodeFoodService.foodIdFor(normalizedBarcode)
-              : const Uuid().v4());
-      final duplicate = await db.findFoodByName(name);
-      // Only block duplicates for pure manual creation. When binding a
-      // scanned barcode, saving under the deterministic barcode-<code> id is
-      // what makes future scans resolve locally, so a shared name is fine.
-      final isBarcodeBinding = normalizedBarcode.isNotEmpty && existing == null;
-      if (duplicate != null && duplicate.id != targetId && !isBarcodeBinding) {
-        if (!mounted) return;
-        setState(() => _saving = false);
-        showAppSnack(context, '已有同名食物「$name」，换个名字或直接编辑已有食物', error: true);
-        return;
-      }
-      if (existing == null) {
-        await db.updateFood(
-          FoodsCompanion.insert(
-            id: targetId,
+      final result = await ref
+          .read(foodRepositoryProvider)
+          .saveCustomFood(
+            existing: existing,
+            barcode: widget.barcode,
             name: name,
-            pinyin: const Value(''),
             category: _category,
             caloriesPer100g: calories,
             proteinPer100g: protein,
             fatPer100g: fat,
             carbsPer100g: carbs,
             sodiumPer100g: sodium,
-            defaultPortionGrams: Value(portion),
-            portionLabel: Value(label),
-            unitsJson: Value(encodeFoodUnits(units)),
-            source: const Value('custom'),
-            isCustom: const Value(true),
-          ),
-        );
-      } else {
-        await db.patchFood(
-          existing.id,
-          FoodsCompanion(
-            name: Value(name),
-            category: Value(_category),
-            caloriesPer100g: Value(calories),
-            proteinPer100g: Value(protein),
-            fatPer100g: Value(fat),
-            carbsPer100g: Value(carbs),
-            sodiumPer100g: Value(sodium),
-            defaultPortionGrams: Value(portion),
-            portionLabel: Value(label),
-            unitsJson: Value(encodeFoodUnits(units)),
-            updatedAt: Value(DateTime.now()),
-          ),
-        );
+            defaultPortionGrams: portion,
+            portionLabel: label,
+            unitsJson: encodeFoodUnits(units),
+          );
+      if (!mounted) return;
+      if (result.duplicate != null) {
+        if (!mounted) return;
+        setState(() => _saving = false);
+        showAppSnack(context, '已有同名食物「$name」，换个名字或直接编辑已有食物', error: true);
+        return;
       }
-      final saved = await db.getFoodById(targetId);
+      final saved = result.food!;
       ref.invalidate(foodsProvider);
       ref.invalidate(foodHistoryProvider);
       if (!mounted) return;
       Navigator.of(context).pop(saved);
       messenger.showSnackBar(
         SnackBar(
-          content: Text(existing == null ? '已创建自定义食物：$name' : '已更新自定义食物：$name'),
+          content: Text(result.created ? '已创建自定义食物：$name' : '已更新自定义食物：$name'),
         ),
       );
     } catch (e) {
