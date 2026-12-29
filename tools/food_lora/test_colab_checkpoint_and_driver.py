@@ -625,20 +625,25 @@ class UploadResilienceTests(unittest.TestCase):
         put_calls = []
 
         class FakeResp:
-            status_code = 201
+            status = 201
 
-            def json(self):
-                return {}
+            def __enter__(self):
+                return self
 
-        def fake_request(method, url, **kwargs):
-            put_calls.append(1)
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return b"{}"
+
+        def fake_urlopen(req, timeout=None):
+            put_calls.append((req.get_method(), req.full_url, timeout))
             if len(put_calls) < 4:
                 raise TimeoutError("The write operation timed out")
             return FakeResp()
 
-        fake_requests = SimpleNamespace(request=fake_request)
         pu = drv.PartUploader(SimpleNamespace(url="https://example", token="tok"), sleep=lambda s: None)
-        with mock.patch.dict(sys.modules, {"requests": fake_requests}):
+        with mock.patch.object(drv.urllib.request, "urlopen", side_effect=fake_urlopen):
             pu.put_bytes("/content/a.bin", b"hello")
         self.assertEqual(len(put_calls), 4)
         self.assertEqual(drv.PART_SIZE_BYTES, 2 * 1024 * 1024)
