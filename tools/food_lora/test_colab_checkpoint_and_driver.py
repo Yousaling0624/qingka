@@ -1029,6 +1029,89 @@ class FullModalityTrainAndDriverTests(unittest.TestCase):
         self.assertIn('"QK_LANGUAGE_ONLY_LORA": "0"', code)
         self.assertIn("--finetune-vision-layers", code)
         self.assertNotIn("language-only-lora", code)
+        self.assertIn(drv.REMOTE_RUN_DIR_FULL_VISION, cfg2.remote_run_dir)
+        self.assertIn(drv.REMOTE_RUN_DIR_FULL_VISION, code)
+        self.assertIn("expandable_segments:True", code)
+
+    def test_full_vision_session_isolated_from_db_lora_session(self):
+        captured = []
+
+        def fake_run(self):
+            captured.append(self.cfg)
+            return 0
+
+        with mock.patch("builtins.print"), \
+             mock.patch.object(drv, "read_hf_token", return_value="fake-tok"), \
+             mock.patch.object(drv, "find_colab_cli", return_value="colab"), \
+             mock.patch.object(drv.ColabDriver, "run", fake_run):
+            drv.main(["--finetune-vision"])
+            drv.main([])
+        self.assertEqual(captured[0].session_name, drv.FULL_VISION_SESSION)
+        self.assertEqual(captured[0].hf_ckpt_repo, drv.FULL_VISION_HF_CKPT_REPO)
+        self.assertEqual(captured[1].session_name, drv.DEFAULT_SESSION)
+        self.assertEqual(captured[1].hf_ckpt_repo, drv.DEFAULT_HF_CKPT_REPO)
+
+
+class CrossRepoVisionImagesReuseTests(unittest.TestCase):
+    class _CommitCopyApi(FakeHfApi):
+        def __init__(self, target_files=None, target_sizes=None, donor_size=None, fail_copy=False):
+            super().__init__(private=False, files=target_files, sizes=target_sizes)
+            self.donor_size = donor_size
+            self.fail_copy = fail_copy
+            self.create_commit_calls = []
+
+        def get_paths_info(self, repo_id, paths, repo_type="model", token=None, **kw):
+            out = []
+            for p in paths:
+                if repo_id != drv.VISION_IMAGES_DONOR_REPO and p in self.files:
+                    out.append(SimpleNamespace(path=p, size=self.sizes.get(p)))
+                elif repo_id == drv.VISION_IMAGES_DONOR_REPO and p == drv.HF_IMAGES_ZIP_PATH and self.donor_size is not None:
+                    out.append(SimpleNamespace(path=p, size=self.donor_size))
+            return out
+
+        def create_commit(self, repo_id, operations, commit_message, **kw):
+            self.create_commit_calls.append((repo_id, operations, commit_message))
+            if self.fail_copy:
+                raise RuntimeError("Copy not supported")
+            for op in operations:
+                self.files.append(op.path_in_repo)
+                self.sizes[op.path_in_repo] = self.donor_size
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="qk_cross_repo_"))
+        self.data_dir = self.tmp / "data"
+        self.data_dir.mkdir()
+        self.zip_path = self.tmp / "vision_images.zip"
+        self.zip_path.write_bytes(b"fake-zip-bytes-for-lfs-copy")
+        self.size = self.zip_path.stat().st_size
+
+    def _driver(self, api):
+        cfg = drv.DriverConfig(
+            session_name="s", hf_ckpt_repo=drv.FULL_VISION_HF_CKPT_REPO, hf_token="tok",
+            data_dir=self.data_dir, images_zip=self.zip_path, log_path=self.tmp / "d.log",
+            finetune_vision=True,
+        )
+        d = drv.ColabDriver(cfg, drv.DriverDeps(sleep=lambda s: None, hf_api_factory=lambda t: api))
+        return d
+
+    def test_cross_repo_lfs_copy_skips_local_upload(self):
+        api = self._CommitCopyApi(target_files=[], target_sizes={}, donor_size=self.size)
+        d = self._driver(api)
+        with contextlib.redirect_stdout(io.StringIO()):
+            size, uploaded = d.ensure_images_zip_on_hf()
+        self.assertEqual(size, self.size)
+        self.assertFalse(uploaded)
+        self.assertEqual(api.upload_file_calls, [])
+        self.assertEqual(len(api.create_commit_calls), 1)
+        self.assertEqual(api.sizes[drv.HF_IMAGES_ZIP_PATH], self.size)
+
+    def test_cross_repo_copy_failure_falls_back_to_upload_file(self):
+        api = self._CommitCopyApi(target_files=[], target_sizes={}, donor_size=self.size, fail_copy=True)
+        d = self._driver(api)
+        with contextlib.redirect_stdout(io.StringIO()):
+            size, uploaded = d.ensure_images_zip_on_hf()
+        self.assertTrue(uploaded)
+        self.assertEqual(len(api.upload_file_calls), 1)
 
 
 if __name__ == "__main__":

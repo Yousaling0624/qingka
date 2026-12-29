@@ -686,12 +686,13 @@ App「中餐定制 2B」档现已改为 LiteRT-LM `.litertlm` 单文件（约 2.
 
 - `build_dataset.py` 新增 `load_local_photo_prompts(...)`，直接从 `ai_prompts.dart` 提取 `localPhotoSystem` 与 `localPhotoInstruction` 函数（提取不带 OCR / 带 OCR 模板），记录 SHA-256 到 `prompt_sha256`（`localPhotoSystem`、`localPhotoInstruction`、`localPhotoInstructionWithOcrTemplate`），单元测试锁定零漂移。
 - `build_db_aligned_dataset.py`：
-  - `--photo-schema decoupled`（**CLI 默认**；Python 函数 `photo_schema` 默认仍为 `"legacy"` 以兼容旧测试/旧流程）。`decoupled` 视觉样本统一使用 `localPhotoSystem` + `localPhotoInstruction`，assistant JSON 去掉全部营养字段与 `category`/`assumptions`；`alternatives` 从食物库同品牌/同类目高相关行中选取（最多 2 个，绝不把无品牌菜引向品牌菜、不引入冲突口味）。
+  - `--photo-schema decoupled`（**CLI 默认**；Python 函数 `photo_schema` 默认仍为 `"legacy"` 以兼容旧测试/旧流程）。`decoupled` 视觉样本统一使用 `localPhotoSystem` + `localPhotoInstruction`，assistant JSON 去掉全部营养字段与 `category`/`assumptions`；`alternatives` 从食物库同品牌/同类目高相关行中选取（最多 2 个，可为空数组，绝不把无品牌菜引向品牌菜/`source='chain'` 连锁商品行、不引入冲突口味，也不输出字面几乎不重叠的同粗类目无关行；品牌纯度按菜名本身判定，不受 `find_local_match` 松散匹配到品牌行的影响）。
   - `--user-export-zip PATH`（可重复传多个 ZIP）：
     - 解析 `records.jsonl` 与 `photos/`（带 zip-slip 防护与内容 SHA-256 去重），图片解压到 `<out-dir>/user_photos/`（样本内图片路径为 `{--image-prefix}/user_photos/<file>`，默认前缀 `/content/vision_images`）；
-    - 字段映射：`unit = item.unit or "克"`，`quantity = unit_amount`（`unit == "克"` 时 `quantity = grams`），`grams` 限制在 1–3000，`confidence = 0.95`，同一照片的所有 `items` 合并进同一个 `dishes` 数组；
-    - **按照片隔离切分**：先对唯一用户照片划分验证集（`--user-val-ratio` 默认 `0.15`）写入独立的 `val_user.jsonl`（**不混入 `val.jsonl` / `val_vision.jsonl`**，且 `val_user` 图片绝不出现在训练集）；剩余照片的训练样本按 `--user-oversample`（默认 `8`）倍过采样；
-    - **OCR 线索增强**：对带品牌/包装关键词或长菜名的样本，按 `--user-ocr-aug-prob`（默认 `0.5`）额外生成带模拟 OCR 文本（品牌中英文别名 + 去括号品名，如 `BURGER KING WHOPPER 大皇堡`）的指令副本，同时保留无 OCR 的原样本，使模型既能用 OCR 也能独立看图。
+    - 字段映射：`unit = item.unit or "克"`，`quantity = unit_amount`（`unit == "克"` 或 `unit` 缺失时 `quantity = grams`），`grams` 限制在 1–3000，`confidence = 0.95`，同一照片的所有 `items` 合并进同一个 `dishes` 数组；
+    - **按照片隔离切分**：先按 `photo_id` 排序后固定种子 shuffle，对唯一用户照片划分验证集（`--user-val-ratio` 默认 `0.15`）写入独立的 `val_user.jsonl`（**不混入 `val.jsonl` / `val_vision.jsonl`**，且 `val_user` 图片绝不出现在训练集）；剩余训练照片每张生成 1 条 `:base` 原样本 + `--user-oversample`（默认 `8`）条轮转副本（即每张训练照片共 `1 + user_oversample` 条样本）；
+    - **OCR 线索增强**：仅对带品牌（含三品王/肯德基/费大厨等常见连锁品牌表）或包装关键词的菜名，按 `--user-ocr-aug-prob`（默认 `0.5`）生成带模拟 OCR 文本（品牌中英文别名 + 去括号品名，如 `KFC 肯德基 黄金鸡块`）的指令副本，其余副本保持无 OCR，避免把纯菜名硬编成不存在的包装文字。
+  - `--text-ratio-target` 的分子计入「公共视觉训练样本 + 用户视觉训练样本」，并补偿 `val_text` 留出比例，使训练集内文本占比接近目标值；`manifest.json` 的 `splits.train` 分别给出 `vision` / `user` / `text` 计数。
   - `manifest.json` 与 `alignment_report.json` 均记录 `photo_schema`、`user_photos_count`、`user_train_samples`、`user_val_samples`、`user_ocr_variant_samples` 等统计。
 
 拿到 ZIP 后的一键扩量命令（在仓库根目录执行）：
@@ -724,14 +725,16 @@ python tools/food_lora/build_db_aligned_dataset.py \
   - 评测自动识别 `decoupled`（无营养）与 `legacy`（有营养）gold：统一输出 `schema_valid_rate`、`top1_library_match_rate`（主名命中本地食物库）、`top3_with_alternatives_match_rate`（主名 + `alternatives` 任一命中食物库）、`unit_match_rate`、`grams_mape`；若数据目录存在 `val_user.jsonl`，额外对完整 `val_user.jsonl` 单独跑微调后与基座（`disable_adapter()`）对比，写入 `eval_report.json` 的 `tuned_user` / `base_user` 与 `run_status.json` 的 `tuned_user_overall`。
 - `colab_train_driver.py`：
   - 新增 `--finetune-vision`：传入 `QK_FINETUNE_VISION=1`、`QK_LANGUAGE_ONLY_LORA=0` 和 `--finetune-vision-layers`；未显式指定 `--hf-ckpt-repo` 时自动使用公开仓 `yousa0624/qingka-food-vision-2b-lora-full`（`private=False`）。原有 `--data-dir` 与 `--images-zip` 继续支持。
+  - **会话与目录隔离**：`--finetune-vision` 默认使用独立会话 `qingka-full-vision` 与独立远端运行目录 `/content/qingka_vision_full_run`（纯语言层为 `qingka-db-lora` 与 `/content/qingka_vision_run`），避免复用纯语言层的 checkpoint 续训或把旧 `lora_adapter` 误当本次产物。也可显式 `--session` / `--per-device-batch` / `--grad-accum` 覆盖。
+  - **跨仓复用 `dataset/vision_images.zip`**：切到新仓 `qingka-food-vision-2b-lora-full` 时若仓内无 `dataset/vision_images.zip`（或大小/SHA 不一致），先通过 HF `CommitOperationCopy` 服务端 LFS 复制从公开源仓 `yousa0624/qingka-food-db-aligned-lora` 直接复用（0 字节本地上传、秒级完成）；复制接口不可用时回退原生 LFS `upload_file` 上传本地 `--images-zip`（默认指向 `.claude/worktrees/eloquent-colden-19d5d3/build/cfn_vision_full/vision_images.zip`，与源仓 LFS SHA-256 一致）。
   - 自动打包上传 `<data-dir>/user_photos/` 到 VM 的 `/content/vision_images/user_photos/`（按总字节幂等跳过）；`DATA_FILES` 包含 `val_user.jsonl`；当 `train.jsonl` 只引用 `user_photos/` 图片时自动跳过 212MB 公开图包的上传/拉取。
-  - 显存提示：全模态训练比纯语言层多约 96 个模块的激活梯度，T4 16GB 若 `PER_DEVICE_BATCH=2` OOM，驱动脚本会自动回退到 `batch=1, accum=8`（`QK_MAX_SEQ_LENGTH` 默认 2048，必要时可降到 1536）。
+  - 显存与 OOM 兜底：训练与驱动默认注入 `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` 缓解碎片；全模态训练比纯语言层多 96 个视觉模块，T4 15.6GB 若 `batch=2, accum=4` OOM，`train_remote_vision.py` 会捕获 CUDA OOM、**卸载并重载干净基座模型与 collator**（旧实现只置空 trainer 引用，失败模型参数仍被占用显存）、清空本地 checkpoint 后以 `batch=1, accum=8` 从头重跑（`QK_MAX_SEQ_LENGTH` 默认 2048，必要时可降 1536）。
 
 ```bash
 PYTHONIOENCODING=utf-8 python tools/food_lora/colab_train_driver.py \
   --finetune-vision \
   --data-dir build/food_lora_full_vision \
-  --images-zip build/cfn_vision_full/vision_images.zip \
+  --images-zip .claude/worktrees/eloquent-colden-19d5d3/build/cfn_vision_full/vision_images.zip \
   --epochs 2 --save-steps 50
 # 只先检查 token 和公开 checkpoint 仓库连通性（private=False）：
 PYTHONIOENCODING=utf-8 python tools/food_lora/colab_train_driver.py --finetune-vision --check-hf-only

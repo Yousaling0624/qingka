@@ -11,6 +11,7 @@
 import os
 
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 import argparse
 import json
@@ -466,34 +467,48 @@ def main():
     if missing:
         raise RuntimeError(f"{len(missing)} 张训练图片不存在，例如 {missing[:3]}")
 
-    qk("STEP load model")
-    t0 = time.time()
     # T4 (sm75) has no native bf16: use fp16 with GradScaler (fp16=True in SFTConfig).
     bf16_ok = bool(torch.cuda.is_bf16_supported())
     compute_dtype = torch.bfloat16 if bf16_ok else torch.float16
     use_fp16 = not bf16_ok
-    model, tokenizer = FastVisionModel.from_pretrained(
-        model_name=MODEL_NAME,
-        max_seq_length=MAX_SEQ_LENGTH,
-        load_in_4bit=LOAD_IN_4BIT,
-        dtype=None if LOAD_IN_4BIT else compute_dtype,
-        use_gradient_checkpointing="unsloth",
-    )
+
+    def load_fresh_model_and_collator():
+        m, tok = FastVisionModel.from_pretrained(
+            model_name=MODEL_NAME,
+            max_seq_length=MAX_SEQ_LENGTH,
+            load_in_4bit=LOAD_IN_4BIT,
+            dtype=None if LOAD_IN_4BIT else compute_dtype,
+            use_gradient_checkpointing="unsloth",
+        )
+        m = FastVisionModel.get_peft_model(
+            m,
+            finetune_vision_layers=not language_only,
+            finetune_language_layers=True,
+            finetune_attention_modules=True,
+            finetune_mlp_modules=True,
+            r=LORA_R,
+            lora_alpha=LORA_ALPHA,
+            lora_dropout=0,
+            bias="none",
+            random_state=SEED,
+            use_rslora=False,
+            loftq_config=None,
+        )
+        FastVisionModel.for_training(m)
+        c = UnslothVisionDataCollator(
+            m,
+            tok,
+            max_seq_length=MAX_SEQ_LENGTH,
+            train_on_responses_only=True,
+            instruction_part="<|im_start|>user\n",
+            response_part="<|im_start|>assistant\n",
+        )
+        return m, tok, c
+
+    qk("STEP load model")
+    t0 = time.time()
+    model, tokenizer, collator = load_fresh_model_and_collator()
     qk(f"lora_scope={'language-only' if language_only else 'vision+language'}")
-    model = FastVisionModel.get_peft_model(
-        model,
-        finetune_vision_layers=not language_only,
-        finetune_language_layers=True,
-        finetune_attention_modules=True,
-        finetune_mlp_modules=True,
-        r=LORA_R,
-        lora_alpha=LORA_ALPHA,
-        lora_dropout=0,
-        bias="none",
-        random_state=SEED,
-        use_rslora=False,
-        loftq_config=None,
-    )
     model.print_trainable_parameters()
     qk(
         f"model loaded in {time.time() - t0:.0f}s dtype={next(model.parameters()).dtype} "
@@ -503,16 +518,6 @@ def main():
     train_ds = MessagesDataset(train_rows)
     val_ds = MessagesDataset(val_rows)
     qk(f"datasets train_rows={len(train_ds)} val_rows={len(val_ds)} (plain map-style, no Arrow)")
-
-    FastVisionModel.for_training(model)
-    collator = UnslothVisionDataCollator(
-        model,
-        tokenizer,
-        max_seq_length=MAX_SEQ_LENGTH,
-        train_on_responses_only=True,
-        instruction_part="<|im_start|>user\n",
-        response_part="<|im_start|>assistant\n",
-    )
 
     def _decode_ids(ids):
         decoder = tokenizer
@@ -646,11 +651,11 @@ def main():
             resume_from = str(latest_local)
             qk(f"RESUME from {resume_from}")
 
-    def build_trainer(batch, accum, callback):
+    def build_trainer(active_model, active_tokenizer, active_collator, batch, accum, callback):
         return SFTTrainer(
-            model=model,
-            tokenizer=tokenizer,
-            data_collator=collator,
+            model=active_model,
+            tokenizer=active_tokenizer,
+            data_collator=active_collator,
             train_dataset=train_ds,
             args=SFTConfig(
                 per_device_train_batch_size=batch,
@@ -683,7 +688,16 @@ def main():
             ),
         )
 
-    # T4 16GB is tight with float32 weights + vision tower gradients: keep the same effective
+    def _is_cuda_oom(exc) -> bool:
+        msg = f"{type(exc).__name__}: {exc}".lower()
+        return (
+            isinstance(exc, torch.cuda.OutOfMemoryError)
+            or "out of memory" in msg
+            or "cuda out of memory" in msg
+            or "cublas_status_alloc_failed" in msg
+        )
+
+    # T4 16GB is tight with 16-bit weights + vision tower gradients: keep the same effective
     # batch (8) and fall back to micro-batch 1 automatically if the first attempt hits OOM.
     train_attempts = [(PER_DEVICE_BATCH, GRAD_ACCUM)]
     if PER_DEVICE_BATCH > 1:
@@ -693,30 +707,38 @@ def main():
     train_metrics = {}
     peak_gb = 0.0
     used_batch, used_accum = PER_DEVICE_BATCH, GRAD_ACCUM
+    trainer = None
     for attempt_index, (batch, accum) in enumerate(train_attempts):
         if attempt_index > 0:
             import gc
             import shutil
 
-            qk(f"RETRY batch={batch} accum={accum} after OOM (restarting from step 0)")
+            qk(f"RETRY batch={batch} accum={accum} after OOM (fresh model reload, restarting from step 0)")
+            # Drop the failed trainer/model before emptying cache so the caching
+            # allocator releases all reserved blocks instead of fragmenting.
             trainer = None
-            torch.cuda.empty_cache()
+            model = None
+            collator = None
             gc.collect()
             torch.cuda.empty_cache()
             if CKPT_DIR.exists():
                 shutil.rmtree(CKPT_DIR)
             CKPT_DIR.mkdir(parents=True, exist_ok=True)
             resume_from = None
+            model, tokenizer, collator = load_fresh_model_and_collator()
         qk(f"STEP train batch={batch} accum={accum} max_seq={MAX_SEQ_LENGTH}")
-        trainer = build_trainer(batch, accum, ProgressCallback())
+        trainer = build_trainer(model, tokenizer, collator, batch, accum, ProgressCallback())
         torch.cuda.reset_peak_memory_stats()
         t0 = time.time()
         try:
             stats = trainer.train(resume_from_checkpoint=resume_from)
         except Exception as exc:
-            is_oom = isinstance(exc, torch.cuda.OutOfMemoryError) or "out of memory" in str(exc).lower()
-            if is_oom and attempt_index + 1 < len(train_attempts):
-                qk(f"OOM_CAUGHT {type(exc).__name__}: {str(exc)[:200]}")
+            if _is_cuda_oom(exc) and attempt_index + 1 < len(train_attempts):
+                free_gb = (
+                    (torch.cuda.get_device_properties(0).total_memory - torch.cuda.memory_reserved(0))
+                    / 1024**3
+                )
+                qk(f"OOM_CAUGHT {type(exc).__name__}: {str(exc)[:200]} reserved_free_gb={free_gb:.2f}")
                 continue
             raise
         train_seconds = time.time() - t0

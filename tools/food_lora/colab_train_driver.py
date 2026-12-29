@@ -55,8 +55,12 @@ IMAGES_ZIP_LOCAL = (
 )
 
 DEFAULT_SESSION = "qingka-db-lora"
+FULL_VISION_SESSION = "qingka-full-vision"
 DEFAULT_HF_CKPT_REPO = "yousa0624/qingka-food-db-aligned-lora"
 FULL_VISION_HF_CKPT_REPO = "yousa0624/qingka-food-vision-2b-lora-full"
+# Public repo that already hosts dataset/vision_images.zip (donor for fast
+# cross-repo reuse when training switches to a new checkpoint repo).
+VISION_IMAGES_DONOR_REPO = DEFAULT_HF_CKPT_REPO
 # Non-quantized Qwen3.5-2B base model id (not 4-bit); keep matching launch_train.py.
 BASE_MODEL_ID = "Qwen" + "/" + "Qwen3.5" + "-" + "2B"
 
@@ -64,6 +68,7 @@ REMOTE_REPO_DIR = "/content/qingka"
 REMOTE_DATA_DIR = "/content/db_lora_data"
 REMOTE_IMAGES_DIR = "/content/vision_images"
 REMOTE_RUN_DIR = "/content/qingka_vision_run"
+REMOTE_RUN_DIR_FULL_VISION = "/content/qingka_vision_full_run"
 REMOTE_LOG = "/content/train.log"
 REMOTE_SCRIPT = f"{REMOTE_REPO_DIR}/tools/food_lora/train_remote_vision.py"
 REMOTE_TOKEN_FILE = "/tmp/.qk_hf_token"
@@ -538,6 +543,15 @@ class DriverConfig:
     finetune_vision: bool = False
     exec_timeout: float = 90.0
     stop_session_on_success: bool = False
+    per_device_batch: int = 2
+    grad_accum: int = 4
+    remote_run_dir: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.remote_run_dir:
+            self.remote_run_dir = (
+                REMOTE_RUN_DIR_FULL_VISION if self.finetune_vision else REMOTE_RUN_DIR
+            )
 
 
 @dataclass
@@ -788,7 +802,11 @@ print('ASSEMBLED_OK', target.stat().st_size)
             raise ColabError(f"could not allocate Colab T4 session after retries")
 
     # ---- environment & data setup ----
+    def _run_dir(self) -> str:
+        return str(self.cfg.remote_run_dir or REMOTE_RUN_DIR)
+
     def ensure_env_and_scripts(self) -> None:
+        run_dir = self._run_dir()
         qk_repo = Path(REMOTE_REPO_DIR)
         setup_code = f"""
 import pathlib, subprocess, sys
@@ -816,7 +834,7 @@ else:
         assets_remote = f"{REMOTE_REPO_DIR}/assets"
         combos_remote = f"{REMOTE_REPO_DIR}/lib/core/data"
         self._exec_code(
-            f"import pathlib\nfor p in [{tools_remote!r}, {assets_remote!r}, {combos_remote!r}, {REMOTE_DATA_DIR!r}, {REMOTE_RUN_DIR!r}, {REMOTE_IMAGES_DIR!r}, {REMOTE_RUN_DIR + '/checkpoints'!r}]:\n    pathlib.Path(p).mkdir(parents=True, exist_ok=True)\nprint('DIRS_OK')",
+            f"import pathlib\nfor p in [{tools_remote!r}, {assets_remote!r}, {combos_remote!r}, {REMOTE_DATA_DIR!r}, {run_dir!r}, {REMOTE_IMAGES_DIR!r}, {run_dir + '/checkpoints'!r}]:\n    pathlib.Path(p).mkdir(parents=True, exist_ok=True)\nprint('DIRS_OK')",
             check=False,
         )
         for name in ("train_remote_vision.py", "eval_utils.py", "food_name_matcher.py"):
@@ -867,11 +885,132 @@ print(t[-300:])
             )
             self.log("[vm] dependency installation complete")
 
+    def _local_images_sha256(self, zip_path: Path) -> str | None:
+        """Compute local zip SHA-256 once per (path, size, mtime)."""
+        try:
+            st = zip_path.stat()
+            key = (str(zip_path.resolve()), st.st_size, st.st_mtime_ns)
+        except OSError:
+            return None
+        cache = getattr(self, "_zip_sha_cache", None)
+        if cache is not None and cache[0] == key:
+            return cache[1]
+        h = hashlib.sha256()
+        with zip_path.open("rb") as fh:
+            while chunk := fh.read(8 * 1024 * 1024):
+                h.update(chunk)
+        digest = h.hexdigest()
+        self._zip_sha_cache = (key, digest)
+        return digest
+
+    @staticmethod
+    def _entry_lfs_sha(entry: Any) -> str | None:
+        lfs = getattr(entry, "lfs", None)
+        sha = getattr(lfs, "sha256", None) if lfs is not None else None
+        if not sha:
+            oid = getattr(entry, "oid", None)
+            # Plain LFS pointer oid (sha256 hex) is 64 hex chars.
+            if isinstance(oid, str) and len(oid) == 64:
+                sha = oid
+        return str(sha).lower() if sha else None
+
+    def _remote_zip_info(self, api: Any, repo_id: str) -> tuple[int | None, str | None]:
+        """Return ``(size, lfs_sha256)`` for HF_IMAGES_ZIP_PATH in ``repo_id``."""
+        remote_size: int | None = None
+        remote_sha: str | None = None
+        if hasattr(api, "get_paths_info"):
+            try:
+                entries = api.get_paths_info(
+                    repo_id=repo_id,
+                    paths=[HF_IMAGES_ZIP_PATH],
+                    repo_type="model",
+                    token=self.cfg.hf_token or None,
+                )
+                for e in entries or []:
+                    if getattr(e, "size", None) is not None:
+                        remote_size = int(e.size)
+                    sha = self._entry_lfs_sha(e)
+                    if sha:
+                        remote_sha = sha
+                    break
+            except Exception as exc:
+                self.log(
+                    f"[images] HF get_paths_info failed for {repo_id} ({type(exc).__name__}); falling back to listing"
+                )
+        if remote_size is None:
+            try:
+                files = api.list_repo_files(
+                    repo_id=repo_id,
+                    repo_type="model",
+                    token=self.cfg.hf_token or None,
+                )
+            except Exception:
+                files = []
+            if HF_IMAGES_ZIP_PATH in (files or []):
+                try:
+                    from huggingface_hub import get_hf_file_metadata, hf_hub_url
+
+                    meta = get_hf_file_metadata(
+                        hf_hub_url(repo_id, HF_IMAGES_ZIP_PATH, repo_type="model"),
+                        token=self.cfg.hf_token or None,
+                    )
+                    remote_size = int(meta.size) if meta.size is not None else None
+                    sha = getattr(getattr(meta, "lfs", None), "sha256", None)
+                    if sha:
+                        remote_sha = str(sha).lower()
+                except Exception:
+                    remote_size = None
+        return remote_size, remote_sha
+
+    def _try_cross_repo_copy_images(
+        self, api: Any, donor_repo: str, local_size: int, local_sha: str | None
+    ) -> bool:
+        """Server-side LFS file copy from a public donor repo (zero local upload)."""
+        if not donor_repo or donor_repo == self.cfg.hf_ckpt_repo:
+            return False
+        d_size, d_sha = self._remote_zip_info(api, donor_repo)
+        if d_size != local_size or (local_sha and d_sha and d_sha != local_sha):
+            return False
+        try:
+            from huggingface_hub import CommitOperationCopy
+
+            make_public_repo(api, self.cfg.hf_ckpt_repo, self.cfg.hf_token)
+            api.create_commit(
+                repo_id=self.cfg.hf_ckpt_repo,
+                repo_type="model",
+                token=self.cfg.hf_token or None,
+                commit_message=f"Copy {HF_IMAGES_ZIP_PATH} from {donor_repo}",
+                operations=[
+                    CommitOperationCopy(
+                        src_path_in_repo=HF_IMAGES_ZIP_PATH,
+                        path_in_repo=HF_IMAGES_ZIP_PATH,
+                        src_repo_id=donor_repo,
+                        src_repo_type="model",
+                    )
+                ],
+            )
+            t_size, t_sha = self._remote_zip_info(api, self.cfg.hf_ckpt_repo)
+            if t_size == local_size and (not local_sha or not t_sha or t_sha == local_sha):
+                self.log(
+                    f"[images] reused {HF_IMAGES_ZIP_PATH} from public donor {donor_repo} "
+                    "via server-side LFS copy (0 bytes uploaded locally)"
+                )
+                return True
+        except Exception as exc:
+            self.log(
+                f"[images] server-side LFS copy from {donor_repo} unavailable ({type(exc).__name__}); "
+                "will fall back to native LFS upload"
+            )
+        return False
+
     def ensure_images_zip_on_hf(self) -> tuple[int, bool]:
         """Ensure ``dataset/vision_images.zip`` exists in the public HF repo.
 
         Returns ``(size_bytes, uploaded_now)``. Idempotent: skips ``upload_file``
-        when the remote LFS file already has the exact same byte size.
+        when the remote LFS file already has the exact same byte size (and LFS
+        SHA-256 when metadata is available). When switching to a new checkpoint
+        repo (e.g. ``--finetune-vision``), reuses the donor repo's LFS file via
+        a server-side commit copy first, then falls back to uploading the local zip.
         """
         zip_path = Path(self.cfg.images_zip)
         if not zip_path.is_file():
@@ -885,62 +1024,21 @@ print(t[-300:])
         api = self._hf_api or factory(self.cfg.hf_token)
         self._hf_api = api
         make_public_repo(api, self.cfg.hf_ckpt_repo, self.cfg.hf_token)
+        local_sha = self._local_images_sha256(zip_path)
 
-        remote_size = None
-        if hasattr(api, "get_paths_info"):
-            try:
-                entries = api.get_paths_info(
-                    repo_id=self.cfg.hf_ckpt_repo,
-                    paths=[HF_IMAGES_ZIP_PATH],
-                    repo_type="model",
-                    token=self.cfg.hf_token or None,
-                )
-                for e in entries or []:
-                    if getattr(e, "size", None) is not None:
-                        remote_size = int(e.size)
-            except Exception as exc:
-                self.log(
-                    f"[images] HF get_paths_info failed ({type(exc).__name__}); falling back to repo listing"
-                )
-        if remote_size is None:
-            try:
-                files = api.list_repo_files(
-                    repo_id=self.cfg.hf_ckpt_repo,
-                    repo_type="model",
-                    token=self.cfg.hf_token or None,
-                )
-            except Exception as exc:
-                self.log(
-                    f"[images] HF list_repo_files failed ({type(exc).__name__}); uploading {HF_IMAGES_ZIP_PATH}"
-                )
-                files = []
-            if HF_IMAGES_ZIP_PATH not in (files or []):
-                remote_size = None
-            elif remote_size is None:
-                # File listed without size metadata: check LFS metadata via HEAD.
-                try:
-                    from huggingface_hub import get_hf_file_metadata, hf_hub_url
-
-                    meta = get_hf_file_metadata(
-                        hf_hub_url(
-                            self.cfg.hf_ckpt_repo,
-                            HF_IMAGES_ZIP_PATH,
-                            repo_type="model",
-                        ),
-                        token=self.cfg.hf_token or None,
-                    )
-                    remote_size = int(meta.size) if meta.size is not None else None
-                except Exception as exc:
-                    self.log(
-                        f"[images] HF metadata lookup failed ({type(exc).__name__}); will re-upload"
-                    )
-
-        if remote_size == local_size:
+        remote_size, remote_sha = self._remote_zip_info(api, self.cfg.hf_ckpt_repo)
+        if remote_size == local_size and (not local_sha or not remote_sha or remote_sha == local_sha):
             self.log(
                 f"[images] HF already has {HF_IMAGES_ZIP_PATH} "
-                f"({local_size} bytes, exact size match), skipping upload"
+                f"({local_size} bytes, size/SHA match), skipping upload"
             )
             return local_size, False
+
+        # Cross-repo reuse from donor (default DB-aligned repo) before uploading 212 MB.
+        donors = [VISION_IMAGES_DONOR_REPO, DEFAULT_HF_CKPT_REPO]
+        for donor in donors:
+            if self._try_cross_repo_copy_images(api, donor, local_size, local_sha):
+                return local_size, False
 
         self.log(
             f"[images] uploading {HF_IMAGES_ZIP_PATH} ({local_size / (1024 * 1024):.1f} MB) "
@@ -1186,8 +1284,9 @@ print('IMAGES_OK' if len(jpgs) >= 2000 else 'IMAGES_MISSING')
             "QK_RUN_DIR": REMOTE_RUN_DIR,
             "QK_REPO_DIR": REMOTE_REPO_DIR,
             "QK_EPOCHS": epochs_str,
-            "QK_PER_DEVICE_BATCH": "2",
-            "QK_GRAD_ACCUM": "4",
+            "QK_PER_DEVICE_BATCH": str(int(self.cfg.per_device_batch)),
+            "QK_GRAD_ACCUM": str(int(self.cfg.grad_accum)),
+            "QK_LORA_R": str(int(os.environ.get("QK_LORA_R", "16"))),
             "QK_SAVE_STEPS": str(self.cfg.save_steps),
             "QK_LOGGING_STEPS": "1",
             "QK_EVAL_SAMPLES": "32",
@@ -1195,6 +1294,8 @@ print('IMAGES_OK' if len(jpgs) >= 2000 else 'IMAGES_MISSING')
             "QK_HF_CKPT_REPO": self.cfg.hf_ckpt_repo,
             "QK_FINETUNE_VISION": "1" if self.cfg.finetune_vision else "0",
             "QK_LANGUAGE_ONLY_LORA": "0" if self.cfg.finetune_vision else "1",
+            "QK_RUN_DIR": self._run_dir(),
+            "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
             "HF_HUB_ENABLE_HF_TRANSFER": "0",
             "PYTHONUNBUFFERED": "1",
             "PYTHONIOENCODING": "utf-8",
@@ -1260,7 +1361,7 @@ print("LAUNCHED pid=", proc.pid)
 
     def ensure_lora_safetensors_remote(self) -> bool:
         out = self._exec_code(
-            f"import pathlib; p = pathlib.Path({REMOTE_RUN_DIR!r})/'lora_adapter'/'adapter_model.safetensors'; print('LORA_OK' if p.is_file() and p.stat().st_size > 0 else 'LORA_MISSING')",
+            f"import pathlib; p = pathlib.Path({self._run_dir()!r})/'lora_adapter'/'adapter_model.safetensors'; print('LORA_OK' if p.is_file() and p.stat().st_size > 0 else 'LORA_MISSING')",
             check=False,
         )
         return "LORA_OK" in out
@@ -1270,7 +1371,7 @@ print("LAUNCHED pid=", proc.pid)
         out_dir = self.cfg.data_dir
         adapter_local_dir = out_dir / "lora_adapter"
         adapter_local_dir.mkdir(parents=True, exist_ok=True)
-        run_remote = REMOTE_RUN_DIR
+        run_remote = self._run_dir()
 
         got_zip = self._download_remote(f"{run_remote}/artifacts.zip", out_dir / "artifacts.zip")
         got_safe = self._download_remote(
@@ -1427,7 +1528,7 @@ print("LAUNCHED pid=", proc.pid)
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--session", default=DEFAULT_SESSION, help="Colab session name")
+    p.add_argument("--session", default=None, help="Colab session name (default qingka-full-vision with --finetune-vision, else qingka-db-lora)")
     p.add_argument("--hf-ckpt-repo", default=None, help="HF public checkpoint repo (default depends on --finetune-vision)")
     p.add_argument("--finetune-vision", action="store_true", help="Unfreeze vision tower (QK_FINETUNE_VISION=1, 282 modules)")
     p.add_argument("--data-dir", type=Path, default=DATA_DIR_LOCAL)
@@ -1437,6 +1538,8 @@ def parse_args(argv=None):
     p.add_argument("--heartbeat-interval", type=float, default=HEARTBEAT_INTERVAL_SEC)
     p.add_argument("--save-steps", type=int, default=50)
     p.add_argument("--epochs", type=float, default=2.0)
+    p.add_argument("--per-device-batch", type=int, default=2, help="Micro-batch size (auto-falls back to 1 on CUDA OOM)")
+    p.add_argument("--grad-accum", type=int, default=4, help="Gradient accumulation steps (2x4 -> 1x8 on OOM)")
     p.add_argument("--colab-bin", default=None, help="Path to colab executable")
     p.add_argument("--stop-on-success", action="store_true", help="Stop the Colab session after downloading results")
     p.add_argument("--check-hf-only", action="store_true", help="Only verify HF token & public repo connectivity, then exit")
@@ -1450,8 +1553,11 @@ def main(argv=None) -> int:
     hf_ckpt_repo = args.hf_ckpt_repo or os.environ.get("QK_HF_CKPT_REPO") or (
         FULL_VISION_HF_CKPT_REPO if args.finetune_vision else DEFAULT_HF_CKPT_REPO
     )
+    session_name = args.session or (
+        FULL_VISION_SESSION if args.finetune_vision else DEFAULT_SESSION
+    )
     cfg = DriverConfig(
-        session_name=args.session,
+        session_name=session_name,
         hf_ckpt_repo=hf_ckpt_repo,
         hf_token=token,
         data_dir=args.data_dir,
@@ -1464,6 +1570,8 @@ def main(argv=None) -> int:
         epochs=args.epochs,
         finetune_vision=args.finetune_vision,
         stop_session_on_success=args.stop_on_success,
+        per_device_batch=args.per_device_batch,
+        grad_accum=args.grad_accum,
     )
     driver = ColabDriver(cfg)
     if args.check_hf_only:

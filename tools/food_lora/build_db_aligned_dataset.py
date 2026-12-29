@@ -44,6 +44,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_dataset as bd  # noqa: E402
 import build_vision_dataset as bvd  # noqa: E402
 from food_name_matcher import (  # noqa: E402
+    BRAND_ALIASES,
     FoodLibraryMatcher,
     LibraryFood,
     dice_similarity,
@@ -167,6 +168,95 @@ PRIORITY_BRANDS = (
 )
 
 DEFAULT_EXCLUDE_FLAGS = ("non_food",)
+
+# Chain / packaged brands seen in real exports or seed_foods rows whose names do
+# not appear in food_name_matcher.BRAND_ALIASES (e.g. 肯德基, 便利蜂, 三品王).
+EXTRA_CHAIN_BRANDS: tuple[str, ...] = (
+    "肯德基",
+    "德克士",
+    "汉堡王",
+    "麦当劳",
+    "必胜客",
+    "星巴克",
+    "奈雪的茶",
+    "霸王茶姬",
+    "蜜雪冰城",
+    "茶百道",
+    "古茗",
+    "沪上阿姨",
+    "益禾堂",
+    "书亦烧仙草",
+    "甜啦啦",
+    "幸运咖",
+    "库迪",
+    "瑞幸",
+    "老乡鸡",
+    "真功夫",
+    "永和大王",
+    "吉野家",
+    "食其家",
+    "萨莉亚",
+    "达美乐",
+    "赛百味",
+    "华莱士",
+    "塔斯汀",
+    "正新鸡排",
+    "周黑鸭",
+    "绝味鸭脖",
+    "三品王",
+    "费大厨",
+    "便利蜂",
+    "罗森",
+    "全家",
+    "711",
+    "7-Eleven",
+    "海底捞",
+    "小龙坎",
+    "呷哺呷哺",
+    "太二",
+    "西贝",
+    "外婆家",
+    "绿茶餐厅",
+    "农夫山泉",
+    "怡宝",
+    "百岁山",
+    "元气森林",
+    "可口可乐",
+    "百事可乐",
+    "康师傅",
+    "统一",
+    "娃哈哈",
+    "伊利",
+    "蒙牛",
+    "光明",
+    "安慕希",
+    "特仑苏",
+    "君乐宝",
+    "雀巢",
+    "卫龙",
+    "良品铺子",
+    "三只松鼠",
+    "百草味",
+)
+_ALL_BRAND_KEYS: tuple[str, ...] = tuple(
+    sorted(
+        {*BRAND_ALIASES.keys(), *PRIORITY_BRANDS, *EXTRA_CHAIN_BRANDS},
+        key=lambda b: (-len(b), b),
+    )
+)
+
+
+def detect_brand(text: str) -> str | None:
+    """Brand detection covering BRAND_ALIASES plus common chain/retail prefixes."""
+
+    b = extract_brand(text)
+    if b is not None:
+        return b
+    compact = re.sub(r"\s+", "", text or "").lower()
+    for key in _ALL_BRAND_KEYS:
+        if key and key.lower() in compact:
+            return key
+    return None
 
 
 def _sha256_text(text: str) -> str:
@@ -627,15 +717,12 @@ def needs_ocr_clue(name: str) -> bool:
     text = (name or "").strip()
     if not text:
         return False
-    if extract_brand(text) is not None or any(b in text for b in PRIORITY_BRANDS):
+    if detect_brand(text) is not None:
         return True
     upper = text.upper()
     if any(alias in text or alias.upper() in upper for aliases in BRAND_ENGLISH_ALIASES.values() for alias in aliases):
         return True
-    if any(key in text for key in PACKAGING_KEYWORDS):
-        return True
-    compact = BRACKET_RE.sub("", text).strip()
-    return len(compact) >= 8 or len(text) >= 9
+    return any(key in text for key in PACKAGING_KEYWORDS)
 
 
 def simulate_ocr_text(dishes: list[dict[str, Any]], rng: random.Random) -> str:
@@ -686,7 +773,7 @@ def simulate_ocr_text(dishes: list[dict[str, Any]], rng: random.Random) -> str:
 
 
 def _dish_brand(name: str) -> str | None:
-    brand = extract_brand(name)
+    brand = detect_brand(name)
     if brand:
         return brand
     for zh in BRAND_ENGLISH_ALIASES:
@@ -705,29 +792,33 @@ def related_library_alternatives(
     Every candidate is an exact row in ``matcher`` (so alternatives always help
     local library fallback), shares category or brand with the primary dish,
     never conflicts on flavour modifiers, and never introduces a brand on a
-    brand-free dish.
+    brand-free dish (even when ``find_local_match`` loosely matched a branded row).
+    Unrelated same-category rows with near-zero name overlap are not emitted.
     """
 
     food = matcher.by_name.get(canonical_name) or matcher.find_local_match(canonical_name)
     anchor = food.name if food is not None else canonical_name
     target_food = food or matcher.by_name.get(anchor)
-    anchor_brand = _dish_brand(anchor)
-    anchor_mods = modifiers_in(anchor)
-    anchor_core = strip_brackets_text(anchor)
+    # Brand purity is judged on what the dish name actually says, NOT on a loose
+    # library match (e.g. 水煮玉米段 -> 海底捞玉米段 must stay brand-free).
+    anchor_brand = _dish_brand(canonical_name)
+    anchor_mods = modifiers_in(canonical_name)
+    anchor_core = strip_brackets_text(canonical_name)
     limit = max(0, int(limit))
     if limit == 0:
         return []
 
     scored: list[tuple[float, int, str]] = []
-    pool = target_food and matcher.bundled or []
+    pool = matcher.bundled or []
     for cand in pool:
         if cand.name == anchor or cand.name == canonical_name:
             continue
-        cand_brand = extract_brand(cand.name)
-        if anchor_brand is None and cand_brand is not None:
-            continue  # never pull a brand-free dish into a brand
+        cand_brand = _dish_brand(cand.name)
+        cand_is_branded = cand_brand is not None or cand.source == "chain"
+        if anchor_brand is None and cand_is_branded:
+            continue  # never pull a brand-free dish into a brand / chain item
         same_brand = anchor_brand is not None and cand_brand == anchor_brand
-        if anchor_brand is not None and cand_brand is not None and not same_brand:
+        if anchor_brand is not None and not same_brand:
             continue
         cand_mods = modifiers_in(cand.name)
         if anchor_mods and cand_mods and anchor_mods != cand_mods:
@@ -736,12 +827,15 @@ def related_library_alternatives(
             if not shared and not (anchor_mods <= cand_mods):
                 continue
         same_cat = target_food is not None and cand.category == target_food.category
-        if not same_brand and not same_cat:
-            continue
         core = strip_brackets_text(cand.name)
         sim = dice_similarity(anchor_core, core)
-        if not same_brand and sim < 0.28:
-            continue
+        if not same_brand:
+            # Require genuine lexical overlap, not merely a shared coarse category.
+            contained = len(anchor_core) >= 2 and len(core) >= 2 and (
+                anchor_core in core or core in anchor_core
+            )
+            if not (same_cat and (sim >= 0.3 or contained)):
+                continue
         score = 10.0 + (35.0 if same_brand else 0.0) + (12.0 if same_cat else 0.0)
         score += sim * 30.0 + 4.0 * len(anchor_mods & cand_mods)
         score -= abs(len(core) - len(anchor_core)) * 1.5
@@ -1257,6 +1351,8 @@ def build_db_aligned_dataset(
             matcher=matcher,
         )
         # Deterministic shuffle of unique user photos, then split by photo_id.
+        # Pre-sort by photo_id first so input record ordering never leaks into split.
+        user_photos.sort(key=lambda p: p["photo_id"])
         rng.shuffle(user_photos)
         n_u = len(user_photos)
         if n_u >= 2 and user_val_ratio > 0:
@@ -1342,14 +1438,16 @@ def build_db_aligned_dataset(
                         train_user.append(leg)
             user_ocr_eligible_photos = sum(1 for p in train_u_photos if p["ocr_eligible"])
 
-    # Text samples (~text_ratio_target share of the combined training set).
+    # Text samples (~text_ratio_target share of the combined training set,
+    # counting both public vision and oversampled user vision rows).
+    non_text_train = len(train_vision) + len(train_user)
     if text_ratio_target >= 0.999:
         target_text = 0
-    elif 0.0 <= text_ratio_target < 1.0 and train_vision:
-        target_text = int(round(len(train_vision) * text_ratio_target / (1.0 - text_ratio_target)))
-    elif text_ratio_target > 0 and not train_vision and (train_user or val_user):
-        # User-only builds: keep a sensible text companion share (~40%).
-        target_text = int(round(max(1, user_train_unique_photos) * text_ratio_target / (1.0 - text_ratio_target)))
+    elif 0.0 <= text_ratio_target < 1.0 and non_text_train:
+        desired_train_text = non_text_train * text_ratio_target / (1.0 - text_ratio_target)
+        # Account for the val_text holdout taken from all_text so train share matches.
+        keep = min(1.0, max(0.05, 1.0 - float(val_text_ratio)))
+        target_text = int(round(desired_train_text / keep))
     else:
         target_text = 0
     all_text = generate_text_samples(
@@ -1459,12 +1557,14 @@ def build_db_aligned_dataset(
         "seed": seed,
         "image_prefix": image_prefix,
         "user_photos_count": len(user_photos),
+        "user_train_unique_photos": user_train_unique_photos,
         "user_train_samples": len(train_user),
         "user_val_samples": len(val_user),
         "splits": {
             "train": {
                 "count": len(train),
                 "vision": len(train_vision),
+                "user": len(train_user),
                 "text": len(train_text),
             },
             "val": {"count": len(val_all), "vision": len(val_vision), "text": len(val_text)},

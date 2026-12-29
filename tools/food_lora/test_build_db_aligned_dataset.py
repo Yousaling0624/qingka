@@ -424,6 +424,53 @@ class DecoupledAndUserZipTests(unittest.TestCase):
         plain_alts = bdba.related_library_alternatives("韭菜炒蛋", matcher, limit=2)
         self.assertFalse(any("汉堡" in a or "肯德基" in a for a in plain_alts))
 
+    def test_alternatives_never_inherit_brand_from_loose_local_match(self):
+        from food_name_matcher import FoodLibraryMatcher
+        seed_path = self.tmp / "seed_brands.json"
+        rows = [
+            {"name": "海底捞玉米段", "category": "蔬菜", "calories": 100, "protein": 3, "fat": 1, "carbs": 20, "sodium": 50, "portionGrams": 80, "portionLabel": "1份", "units": [{"label": "份", "grams": 80}], "source": "chain"},
+            {"name": "海底捞土豆粉", "category": "主食", "calories": 110, "protein": 2, "fat": 1, "carbs": 24, "sodium": 100, "portionGrams": 150, "portionLabel": "1份", "units": [{"label": "份", "grams": 150}], "source": "chain"},
+            {"name": "海底捞手工面", "category": "主食", "calories": 120, "protein": 4, "fat": 1, "carbs": 25, "sodium": 90, "portionGrams": 150, "portionLabel": "1份", "units": [{"label": "份", "grams": 150}], "source": "chain"},
+            {"name": "玉米（煮）", "category": "蔬菜", "calories": 105, "protein": 3, "fat": 1, "carbs": 22, "sodium": 5, "portionGrams": 150, "portionLabel": "1根", "units": [{"label": "根", "grams": 150}], "source": "curated"},
+        ]
+        seed_path.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+        m = FoodLibraryMatcher(seed_path, self.combos)
+        # Loose match binds 水煮玉米段 -> 海底捞玉米段, but gold brand-free dish must not emit 海底捞* alts.
+        alts = bdba.related_library_alternatives("水煮玉米段", m, limit=2)
+        self.assertFalse(any("海底捞" in a for a in alts), alts)
+
+    def test_needs_ocr_clue_only_for_packaging_or_brand_not_long_plain_dishes(self):
+        self.assertFalse(bdba.needs_ocr_clue("番茄炒蛋配青椒炒肉盖饭便当"))
+        self.assertFalse(bdba.needs_ocr_clue("卤鸡腿花生包菜盖饭"))
+        self.assertTrue(bdba.needs_ocr_clue("肯德基黄金鸡块"))
+        self.assertTrue(bdba.needs_ocr_clue("汉堡王酷黑巧心派"))
+        self.assertTrue(bdba.needs_ocr_clue("三品王酸菜牛肉粉"))
+        self.assertTrue(bdba.needs_ocr_clue("袋装每日坚果包装"))
+
+    def test_text_ratio_target_includes_oversampled_user_rows(self):
+        out = self.tmp / "out_ratio"
+        manifest = bdba.build_db_aligned_dataset(
+            labels_path=self.tmp / "nonexistent.csv",
+            images_dir=self.images,
+            review_queue_path=None,
+            ai_service_path=AI_SERVICE,
+            seed_path=self.seed,
+            meal_combos_path=self.combos,
+            out_dir=out,
+            image_prefix="/content/vision_images",
+            seed=5,
+            photo_schema="decoupled",
+            user_export_zips=[self.zip_path],
+            user_oversample=10,
+            user_val_ratio=0.2,
+            user_ocr_aug_prob=0.0,
+            text_ratio_target=0.35,
+        )
+        n_user = manifest["user_train_samples"]
+        n_text = manifest["splits"]["train"]["text"]
+        self.assertGreater(n_user, 0)
+        self.assertAlmostEqual(n_text / (n_text + n_user), 0.35, delta=0.02)
+
 
 if __name__ == "__main__":
     unittest.main()
