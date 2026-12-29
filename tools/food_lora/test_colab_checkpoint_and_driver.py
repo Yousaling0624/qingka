@@ -9,6 +9,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 import urllib.error
@@ -948,6 +949,86 @@ class RepoPathConstantsTests(unittest.TestCase):
         self.assertTrue(drv.IMAGES_ZIP_LOCAL.is_file())
         for rel_local, _ in drv.REPO_ASSETS:
             self.assertTrue((drv.REPO_ROOT / rel_local).is_file(), rel_local)
+
+
+
+
+class FullModalityTrainAndDriverTests(unittest.TestCase):
+    def test_train_remote_vision_flags(self):
+        env_backup = {k: os.environ.get(k) for k in ("QK_FINETUNE_VISION", "QK_LANGUAGE_ONLY_LORA")}
+        try:
+            os.environ.pop("QK_FINETUNE_VISION", None)
+            os.environ.pop("QK_LANGUAGE_ONLY_LORA", None)
+            args = trv.parse_args(["--finetune-vision-layers"])
+            self.assertTrue(args.finetune_vision_layers)
+            self.assertFalse(trv.resolve_language_only(args))
+
+            args_def = trv.parse_args([])
+            self.assertFalse(args_def.finetune_vision_layers)
+            self.assertFalse(trv.resolve_language_only(args_def))  # legacy default keeps vision layers on
+
+            os.environ["QK_FINETUNE_VISION"] = "1"
+            args_env = trv.parse_args([])
+            self.assertTrue(args_env.finetune_vision_layers)
+            self.assertFalse(trv.resolve_language_only(args_env))
+        finally:
+            for k, v in env_backup.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def test_driver_finetune_vision_cli_defaults_and_launch(self):
+        args = drv.parse_args(["--finetune-vision", "--data-dir", "/tmp/d", "--images-zip", "/tmp/i.zip"])
+        self.assertTrue(args.finetune_vision)
+        self.assertIsNone(args.hf_ckpt_repo)
+
+        with mock.patch.object(sys, "argv", ["prog", "--finetune-vision", "--check-hf-only"]), \
+             mock.patch.object(drv, "read_hf_token", return_value="fake-tok"), \
+             mock.patch.object(drv, "find_colab_cli", return_value="colab"), \
+             mock.patch.object(drv.ColabDriver, "ensure_public_hf", return_value=None), \
+             mock.patch("builtins.print"):
+            # Capture cfg by intercepting ColabDriver constructor.
+            captured = {}
+            orig_init = drv.ColabDriver.__init__
+
+            def cap_init(self, cfg, deps=None):
+                captured["cfg"] = cfg
+                orig_init(self, cfg, deps)
+
+            with mock.patch.object(drv.ColabDriver, "__init__", cap_init):
+                drv.main(["--finetune-vision", "--check-hf-only"])
+        cfg = captured["cfg"]
+        self.assertTrue(cfg.finetune_vision)
+        self.assertEqual(cfg.hf_ckpt_repo, drv.FULL_VISION_HF_CKPT_REPO)
+        self.assertTrue(cfg.hf_ckpt_repo.endswith("qingka-food-vision-2b-lora-full"))
+
+        # Launch passes QK_FINETUNE_VISION=1 and --finetune-vision-layers (not --language-only-lora).
+        _td = tempfile.TemporaryDirectory(prefix="qk_full_launch_")
+        self.addCleanup(_td.cleanup)
+        tmp = Path(_td.name)
+        runner = FakeRunner()
+        deps = drv.DriverDeps(runner=runner, sleep=lambda s: None, hf_api_factory=lambda t: FakeHfApi())
+        cfg2 = drv.DriverConfig(
+            session_name="s", hf_ckpt_repo=drv.FULL_VISION_HF_CKPT_REPO, hf_token="",
+            data_dir=tmp, images_zip=tmp / "i.zip", log_path=tmp / "d.log",
+            finetune_vision=True,
+        )
+        d = drv.ColabDriver(cfg2, deps)
+        captured_code = {}
+
+        def fake_exec(code, timeout=None, check=True):
+            captured_code["code"] = code
+            return "LAUNCHED pid=1"
+
+        d._exec_code = fake_exec
+        with contextlib.redirect_stdout(io.StringIO()):
+            d.launch_training()
+        code = captured_code["code"]
+        self.assertIn('"QK_FINETUNE_VISION": "1"', code)
+        self.assertIn('"QK_LANGUAGE_ONLY_LORA": "0"', code)
+        self.assertIn("--finetune-vision-layers", code)
+        self.assertNotIn("language-only-lora", code)
 
 
 if __name__ == "__main__":

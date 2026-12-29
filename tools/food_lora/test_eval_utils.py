@@ -250,5 +250,91 @@ class SampleScoringTests(unittest.TestCase):
         self.assertEqual(summary["by_task"]["vision"]["dish_count_ok_rate"], 1.0)
 
 
+
+class FakeMatcher:
+    def __init__(self, names):
+        self.names = set(names)
+
+    def find_local_match(self, name):
+        return object() if name in self.names else None
+
+
+class DecoupledMetricsTests(unittest.TestCase):
+    def _sample(self, dishes):
+        return {
+            "id": "v:dec",
+            "task": "vision",
+            "food": dishes[0]["name"] if dishes else "none",
+            "messages": [
+                {"role": "system", "content": "sys"},
+                {"role": "user", "content": [{"type": "text", "text": "u"}, {"type": "image", "image": "x.jpg"}]},
+                {"role": "assistant", "content": bd.compact_json({"dishes": dishes})},
+            ],
+        }
+
+    def _dish(self, name, alts, unit, qty, grams):
+        return {"name": name, "alternatives": alts, "unit": unit, "quantity": qty, "grams": grams, "confidence": 0.9}
+
+    def test_decoupled_schema_validates_without_nutrition_and_allows_nonfood_note(self):
+        gold = self._sample([self._dish("汉堡王大皇堡", ["大皇堡"], "个", 1, 280)])
+        ans = {"dishes": [self._dish("汉堡王大皇堡", ["大皇堡"], "个", 1, 280)]}
+        self.assertTrue(eu.schema_ok(ans, "vision"))
+        self.assertTrue(eu.is_decoupled_sample(gold))
+
+        # Non-food decoupled response allowed when note is present.
+        nonfood_gold = self._sample([])
+        nonfood_gold["messages"][2]["content"] = bd.compact_json({"dishes": [], "note": "未识别到食物"})
+        nonfood_pred = '{"dishes":[],"note":"未识别到食物"}'
+        sc = eu.score_sample(nonfood_gold, nonfood_pred)
+        self.assertTrue(sc["schema_ok"])
+        self.assertTrue(sc["schema_valid"])
+        # Legacy empty dishes remains invalid (no regression).
+        self.assertFalse(eu.schema_ok({"dishes": []}, "vision"))
+
+        # Missing unit fails decoupled schema.
+        bad = {"dishes": [dict(ans["dishes"][0], unit="")]}
+        self.assertFalse(eu.schema_ok(bad, "vision"))
+
+    def test_library_top1_top3_alternatives_unit_and_grams_mape(self):
+        matcher = FakeMatcher({"汉堡王大皇堡", "大皇堡", "米饭"})
+        gold = self._sample([
+            self._dish("汉堡王大皇堡", ["大皇堡"], "个", 1, 200),
+            self._dish("米饭", [], "碗", 1, 100),
+        ])
+        pred = {
+            "dishes": [
+                # Main name not in library, alternative "大皇堡" hits library; unit wrong; grams +10% (220 vs 200).
+                self._dish("烤汉堡", ["大皇堡"], "碗", 1, 220),
+                # Top1 exact hit in library; unit ok; grams -20% (80 vs 100).
+                self._dish("米饭", [], "碗", 1, 80),
+            ]
+        }
+        sc = eu.score_sample(gold, bd.compact_json(pred), matcher=matcher)
+        self.assertAlmostEqual(sc["top1_library_hit"], 0.5)
+        self.assertAlmostEqual(sc["top3_with_alts_hit"], 1.0)
+        self.assertAlmostEqual(sc["unit_match"], 0.5)
+        self.assertAlmostEqual(sc["grams_ape"], 0.15)
+        # Decoupled gold must not report nutrition MAPE errors.
+        self.assertIsNone(sc["dish_calories_ape"])
+
+        _, summary = eu.score_outputs([gold], [bd.compact_json(pred)], matcher=matcher)
+        vis_sum = summary["by_task"]["vision"]
+        self.assertAlmostEqual(vis_sum["top1_library_match_rate"], 0.5)
+        self.assertAlmostEqual(vis_sum["top3_with_alternatives_match_rate"], 1.0)
+        self.assertAlmostEqual(vis_sum["unit_match_rate"], 0.5)
+        self.assertAlmostEqual(vis_sum["grams_mape"], 0.15)
+        self.assertAlmostEqual(vis_sum["schema_valid_rate"], 1.0)
+        table = eu.to_markdown(summary)
+        self.assertIn("lib top1", table)
+        self.assertIn("50.0%", table)
+
+    def test_fallback_without_matcher_uses_gold_names(self):
+        gold = self._sample([self._dish("韭菜炒蛋", [], "份", 1, 200)])
+        pred = {"dishes": [self._dish("韭菜炒蛋", [], "份", 1, 200)]}
+        sc = eu.score_sample(gold, bd.compact_json(pred))
+        self.assertEqual(sc["top1_library_hit"], 1.0)
+        self.assertEqual(sc["top3_with_alts_hit"], 1.0)
+
+
 if __name__ == "__main__":
     unittest.main()

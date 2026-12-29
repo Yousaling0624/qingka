@@ -137,8 +137,13 @@ def schema_ok(pred: dict[str, Any], task: str) -> bool:
 
     if task == "vision":
         dishes = pred.get("dishes")
-        if not isinstance(dishes, list) or not dishes:
+        if not isinstance(dishes, list):
             return False
+        if not dishes:
+            # Decoupled local prompt explicitly allows {"dishes":[],"note":"未识别到食物"}.
+            return is_decoupled_prediction(pred) and bool(str(pred.get("note") or "").strip())
+        if is_decoupled_prediction(pred):
+            return all(_decoupled_dish_schema_ok(dish) for dish in dishes)
         return all(_dish_schema_ok(dish) for dish in dishes)
 
     if task in ("describe", "followup"):
@@ -278,6 +283,76 @@ def _score_items(
     result["reply_ok"] = bool(str(pred.get("reply", "")).strip())
 
 
+def is_decoupled_dish(dish: Any) -> bool:
+    """Whether a gold/pred dish uses route-1 decoupled (no-nutrition) fields."""
+
+    if not isinstance(dish, dict):
+        return False
+    if "calories" in dish:
+        return False
+    return "unit" in dish or "alternatives" in dish or "quantity" in dish
+
+
+def is_decoupled_sample(sample_or_gold: Any) -> bool:
+    """Detect decoupled schema from a chat sample or its parsed gold JSON."""
+
+    if not isinstance(sample_or_gold, dict):
+        return False
+    gold = sample_or_gold
+    if isinstance(sample_or_gold.get("messages"), list):
+        try:
+            gold = json.loads(sample_or_gold["messages"][2]["content"])
+        except Exception:
+            return False
+    dishes = gold.get("dishes")
+    if isinstance(dishes, list) and dishes:
+        return is_decoupled_dish(dishes[0])
+    return "dishes" in gold and "image_quality" not in gold
+
+
+def is_decoupled_prediction(pred: dict[str, Any]) -> bool:
+    dishes = pred.get("dishes")
+    if isinstance(dishes, list) and dishes:
+        return any(is_decoupled_dish(d) for d in dishes if isinstance(d, dict))
+    if isinstance(dishes, list) and not dishes and "image_quality" not in pred:
+        return bool(str(pred.get("note") or "").strip())
+    return False
+
+
+def _decoupled_dish_schema_ok(dish: Any) -> bool:
+    if not isinstance(dish, dict):
+        return False
+    if not isinstance(dish.get("name"), str) or not dish["name"].strip():
+        return False
+    if not isinstance(dish.get("unit"), str) or not dish["unit"].strip():
+        return False
+    qty = _num(dish.get("quantity"))
+    if qty is None or qty <= 0:
+        return False
+    grams = _num(dish.get("grams"))
+    if grams is None or not (1 <= grams <= 3000):
+        return False
+    conf = _num(dish.get("confidence"))
+    if conf is None or not (0 <= conf <= 1):
+        return False
+    alts = dish.get("alternatives")
+    if alts is not None and (
+        not isinstance(alts, list) or not all(isinstance(a, str) for a in alts)
+    ):
+        return False
+    bbox = dish.get("bbox")
+    if bbox is not None:
+        if not isinstance(bbox, list) or len(bbox) != 4:
+            return False
+        values = [_num(v) for v in bbox]
+        if any(v is None for v in values):
+            return False
+        x, y, w, h = values  # type: ignore[misc]
+        if not (0 <= x <= 1 and 0 <= y <= 1 and 0 < w <= 1 and 0 < h <= 1):
+            return False
+    return True
+
+
 def _dish_schema_ok(dish: Any) -> bool:
     """Contract check for one ``dishes[]`` entry from the photo prompt."""
 
@@ -395,7 +470,67 @@ def _mean(values: list[float]) -> float | None:
     return sum(values) / len(values) if values else None
 
 
-def score_sample(sample: dict[str, Any], output: str) -> dict[str, Any]:
+def _library_hit(name: str, matcher: Any | None, gold_names: set[str]) -> bool:
+    name = (name or "").strip()
+    if not name:
+        return False
+    if matcher is not None:
+        return matcher.find_local_match(name) is not None
+    return name in gold_names
+
+
+def _score_vision_library_and_portion(
+    sample: dict[str, Any],
+    gold: dict[str, Any],
+    pred: dict[str, Any],
+    result: dict[str, Any],
+    matcher: Any | None,
+) -> None:
+    gold_dishes = [d for d in (gold.get("dishes") or []) if isinstance(d, dict)]
+    pred_dishes = [d for d in (pred.get("dishes") or []) if isinstance(d, dict)]
+    gold_names = {str(d.get("name") or "").strip() for d in gold_dishes}
+
+    if not gold_dishes:
+        result["top1_library_hit"] = None
+        result["top3_with_alts_hit"] = None
+        result["unit_match"] = None
+        result["grams_ape"] = None
+        return
+
+    top1_hits: list[float] = []
+    top3_hits: list[float] = []
+    unit_flags: list[bool] = []
+    gram_apes: list[float] = []
+
+    for idx, g in enumerate(gold_dishes):
+        p = pred_dishes[idx] if idx < len(pred_dishes) else None
+        if p is None:
+            top1_hits.append(0.0)
+            top3_hits.append(0.0)
+            unit_flags.append(False)
+            continue
+        pname = str(p.get("name") or "").strip()
+        alts = [str(a).strip() for a in (p.get("alternatives") or []) if isinstance(a, str) and a.strip()]
+        candidates = [pname] + [a for a in alts[:2] if a != pname]
+        top1 = _library_hit(pname, matcher, gold_names)
+        top3 = any(_library_hit(c, matcher, gold_names) for c in candidates)
+        top1_hits.append(1.0 if top1 else 0.0)
+        top3_hits.append(1.0 if top3 else 0.0)
+
+        g_unit = str(g.get("unit") or "").strip()
+        if g_unit:
+            unit_flags.append(str(p.get("unit") or "").strip() == g_unit)
+        ape = _relative_error(p.get("grams"), g.get("grams"))
+        if ape is not None:
+            gram_apes.append(ape)
+
+    result["top1_library_hit"] = _mean(top1_hits)
+    result["top3_with_alts_hit"] = _mean(top3_hits)
+    result["unit_match"] = _mean([1.0 if ok else 0.0 for ok in unit_flags]) if unit_flags else None
+    result["grams_ape"] = _mean(gram_apes)
+
+
+def score_sample(sample: dict[str, Any], output: str, matcher: Any | None = None) -> dict[str, Any]:
     """Score one generated answer against a gold chat sample."""
 
     task = sample["task"]
@@ -412,6 +547,14 @@ def score_sample(sample: dict[str, Any], output: str) -> dict[str, Any]:
         return result
     result["json_ok"] = True
     result["schema_ok"] = schema_ok(pred, task)
+    if task == "vision" and is_decoupled_sample(sample) and is_decoupled_prediction(pred):
+        # Decoupled schema judged against route-1 contract even if model emitted extras.
+        result["schema_ok"] = (
+            isinstance(pred.get("dishes"), list)
+            and all(_decoupled_dish_schema_ok(d) for d in pred["dishes"])
+            and (bool(pred["dishes"]) or bool(str(pred.get("note") or "").strip()))
+        )
+    result["schema_valid"] = result["schema_ok"]
 
     if task in ("profile", "estimate"):
         result["name_ok"] = str(pred.get("name", "")).strip() == gold["name"]
@@ -430,6 +573,7 @@ def score_sample(sample: dict[str, Any], output: str) -> dict[str, Any]:
 
     if task == "vision":
         _score_dishes(pred, gold, result)
+        _score_vision_library_and_portion(sample, gold, pred, result, matcher)
         return result
 
     return result
@@ -466,6 +610,7 @@ def _summarise_group(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "strict_json_rate": _rate(col("strict_json")),
         "json_ok_rate": _rate(col("json_ok")),
         "schema_ok_rate": _rate(col("schema_ok")),
+        "schema_valid_rate": _rate(col("schema_ok")),
     }
     tasks = {row["task"] for row in rows}
     if tasks & {"profile", "estimate"}:
@@ -517,6 +662,10 @@ def _summarise_group(rows: list[dict[str, Any]]) -> dict[str, Any]:
                 "dish_fat_mae": _avg(col("dish_fat_abs_err")),
                 "dish_carbs_mae": _avg(col("dish_carbs_abs_err")),
                 "dish_sodium_mae": _avg(col("dish_sodium_abs_err")),
+                "top1_library_match_rate": _avg(col("top1_library_hit")),
+                "top3_with_alternatives_match_rate": _avg(col("top3_with_alts_hit")),
+                "unit_match_rate": _avg(col("unit_match")),
+                "grams_mape": _avg(col("grams_ape")),
             }
         )
     return summary
@@ -586,15 +735,15 @@ def to_markdown(summary: dict[str, Any]) -> str:
 def _vision_markdown(summary: dict[str, Any]) -> str:
     header = (
         "| task | n | strict JSON | JSON | schema | dish name | exact dishes | count ok "
-        "| category | kcal MAPE | kcal ≤20% | grams MAE |"
+        "| category | kcal MAPE | kcal ≤20% | grams MAE | lib top1 | lib top3(+alt) | unit | grams MAPE |"
     )
-    sep = "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
+    sep = "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
     lines = [header, sep]
     rows = [("all", summary["overall"]), *summary["by_task"].items()]
     for label, group in rows:
         lines.append(
             "| {label} | {n} | {strict} | {json} | {schema} | {name} | {exact} | {count} "
-            "| {category} | {mape} | {w20} | {gmae} |".format(
+            "| {category} | {mape} | {w20} | {gmae} | {ltop1} | {ltop3} | {umatch} | {gm} |".format(
                 label=label,
                 n=group.get("n", 0),
                 strict=_pct(group.get("strict_json_rate")),
@@ -607,17 +756,23 @@ def _vision_markdown(summary: dict[str, Any]) -> str:
                 mape=_pct(group.get("dish_calories_mape")),
                 w20=_pct(group.get("dish_calories_within_20_rate")),
                 gmae=_num_fmt(group.get("dish_grams_mae")),
+                ltop1=_pct(group.get("top1_library_match_rate")),
+                ltop3=_pct(group.get("top3_with_alternatives_match_rate")),
+                umatch=_pct(group.get("unit_match_rate")),
+                gm=_pct(group.get("grams_mape")),
             )
         )
     return "\n".join(lines)
 
 
 def score_outputs(
-    samples: list[dict[str, Any]], outputs: list[str]
+    samples: list[dict[str, Any]],
+    outputs: list[str],
+    matcher: Any | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Score a list of outputs aligned with ``samples`` and return both."""
 
     if len(samples) != len(outputs):
         raise ValueError(f"samples/outputs 数量不一致: {len(samples)} != {len(outputs)}")
-    scores = [score_sample(sample, output) for sample, output in zip(samples, outputs)]
+    scores = [score_sample(sample, output, matcher=matcher) for sample, output in zip(samples, outputs)]
     return scores, aggregate(scores)

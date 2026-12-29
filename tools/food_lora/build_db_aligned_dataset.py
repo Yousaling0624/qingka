@@ -1,10 +1,20 @@
 #!/usr/bin/env python3
 """Build a database-aligned vision + text LoRA dataset for QingKa.
 
-The phone loads an external language-only GGUF LoRA on the quantized 2B base,
-so one adapter must serve both photo recognition and free-text meal logging:
-* system/user prompts come verbatim from ``ai_prompts.dart`` (``system`` +
-  ``photoInstruction`` for vision, ``describe`` / ``profile`` / ``estimate`` for text);
+Supports two photo schemas:
+* ``legacy``: cloud-style ``system`` + ``photoInstruction`` with 5 nutrition
+  fields (for external language-only GGUF LoRA on the quantized 2B base);
+* ``decoupled`` (CLI default, route 3 full-modality): on-device
+  ``localPhotoSystem`` + ``localPhotoInstruction`` emitting only ``name``,
+  ``alternatives``, ``unit``, ``quantity``, ``grams``, ``confidence``, ``bbox``
+  (nutrition comes from the local food library after matching).
+
+Also imports App ``TrainingExportService`` ZIP exports (``--user-export-zip``)
+with per-photo train/``val_user.jsonl`` isolation, oversampling and simulated
+offline-OCR prompt augmentation for packaged / long brand names.
+
+Text prompts still come verbatim from ``ai_prompts.dart`` (``describe`` /
+``profile`` / ``estimate``);
 * vision gold ``name`` values are rewritten to canonical library names only when a
   strict, hand-reviewed synonym table (or exact match) applies — never loose-matched
   into a brand or combo dish — and nutrition is recomputed from the library row;
@@ -22,7 +32,9 @@ import csv
 import hashlib
 import json
 import random
+import re
 import sys
+import zipfile
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
@@ -31,7 +43,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import build_dataset as bd  # noqa: E402
 import build_vision_dataset as bvd  # noqa: E402
-from food_name_matcher import FoodLibraryMatcher, LibraryFood, extract_brand  # noqa: E402
+from food_name_matcher import (  # noqa: E402
+    FoodLibraryMatcher,
+    LibraryFood,
+    dice_similarity,
+    extract_brand,
+    modifiers_in,
+    split_brackets,
+)
 
 # Hand-reviewed, semantically strict synonyms: colloquial cooking phrasing ->
 # a brand-free exact row in seed_foods.json. Entries that would bind to a
@@ -260,7 +279,7 @@ def align_vision_dish(
 # Spoken alias generation for describe / followup
 # ---------------------------------------------------------------------------
 
-BRACKET_RE = __import__("re").compile(r"[（(][^）)]*[）)]")
+BRACKET_RE = re.compile(r"[（(][^）)]*[）)]")
 
 
 def strip_brackets_text(name: str) -> str:
@@ -561,9 +580,535 @@ def _has_image(sample: dict[str, Any]) -> bool:
     )
 
 
+
+# ---------------------------------------------------------------------------
+# Route-1 decoupled photo schema + user TrainingExportService ZIP import
+# ---------------------------------------------------------------------------
+
+NUTRITION_KEYS = ("calories", "protein_g", "fat_g", "carbs_g", "sodium_mg")
+PHOTO_SCHEMAS = ("legacy", "decoupled")
+
+# English packaging / signboard hints mirrored from PhotoOcrService & common chains.
+BRAND_ENGLISH_ALIASES: dict[str, tuple[str, ...]] = {
+    "汉堡王": ("BURGER KING", "BURGERKING"),
+    "麦当劳": ("McDonald's", "MCDONALDS"),
+    "肯德基": ("KFC",),
+    "星巴克": ("STARBUCKS",),
+    "瑞幸": ("luckin coffee",),
+    "蜜雪冰城": ("MIXUE",),
+    "霸王茶姬": ("CHAGEE",),
+    "喜茶": ("HEYTEA",),
+    "奈雪": ("NAYUKI",),
+    "华莱士": ("Wallace",),
+    "德克士": ("Dicos",),
+    "必胜客": ("Pizza Hut",),
+    "达美乐": ("Domino's",),
+    "赛百味": ("SUBWAY",),
+}
+
+PRODUCT_ENGLISH_ALIASES: dict[str, str] = {
+    "大皇堡": "WHOPPER",
+    "皇堡": "WHOPPER",
+    "小皇堡": "WHOPPER JR",
+    "巨无霸": "BIG MAC",
+    "麦辣鸡腿堡": "McSPICY",
+    "麦香鱼": "Filet-O-Fish",
+    "麦乐鸡": "McNUGGETS",
+    "麦旋风": "McFLURRY",
+    "伯牙绝弦": "Jasmine Green Milk Tea",
+}
+
+PACKAGING_KEYWORDS = ("包装", "袋装", "盒装", "瓶装", "罐装", "净含量", "规格", "g装", "ml", "mL")
+
+
+def needs_ocr_clue(name: str) -> bool:
+    """Whether a dish name is likely to benefit from offline OCR text clues."""
+
+    text = (name or "").strip()
+    if not text:
+        return False
+    if extract_brand(text) is not None or any(b in text for b in PRIORITY_BRANDS):
+        return True
+    upper = text.upper()
+    if any(alias in text or alias.upper() in upper for aliases in BRAND_ENGLISH_ALIASES.values() for alias in aliases):
+        return True
+    if any(key in text for key in PACKAGING_KEYWORDS):
+        return True
+    compact = BRACKET_RE.sub("", text).strip()
+    return len(compact) >= 8 or len(text) >= 9
+
+
+def simulate_ocr_text(dishes: list[dict[str, Any]], rng: random.Random) -> str:
+    """Build realistic, short packaging/tray-paper OCR text for a photo."""
+
+    chunks: list[str] = []
+
+    def push(token: str) -> None:
+        token = token.strip()
+        if token and token not in chunks:
+            chunks.append(token)
+
+    brands_seen: set[str] = set()
+    for dish in dishes[:2]:
+        name = str(dish.get("name") or "")
+        brand = extract_brand(name)
+        if brand is None:
+            for b in BRAND_ENGLISH_ALIASES:
+                if b in name:
+                    brand = b
+                    break
+        if brand and brand not in brands_seen:
+            brands_seen.add(brand)
+            en_aliases = BRAND_ENGLISH_ALIASES.get(brand)
+            if en_aliases and rng.random() < 0.8:
+                push(rng.choice(en_aliases))
+            push(brand)
+            no_brand = name[len(brand) :] if name.startswith(brand) else name
+        else:
+            no_brand = name
+
+        for zh_key, en_val in PRODUCT_ENGLISH_ALIASES.items():
+            if zh_key in name and rng.random() < 0.6:
+                push(en_val)
+                break
+
+        base, _ = split_brackets(no_brand)
+        short = strip_brackets_text(no_brand)
+        push(base.strip() or short or no_brand)
+        tags = [t for t in BRACKET_RE.findall(name)]
+        if tags and rng.random() < 0.5:
+            push(re.findall(r"[^（）()]+", tags[0])[0] if re.findall(r"[^（）()]+", tags[0]) else "")
+
+    if not chunks:
+        push(dishes[0]["name"] if dishes else "食物")
+    text = " ".join(chunks)
+    return text[:220]
+
+
+def _dish_brand(name: str) -> str | None:
+    brand = extract_brand(name)
+    if brand:
+        return brand
+    for zh in BRAND_ENGLISH_ALIASES:
+        if zh in name:
+            return zh
+    return None
+
+
+def related_library_alternatives(
+    canonical_name: str,
+    matcher: FoodLibraryMatcher,
+    limit: int = 2,
+) -> list[str]:
+    """Pick up to ``limit`` related library names for ``alternatives``.
+
+    Every candidate is an exact row in ``matcher`` (so alternatives always help
+    local library fallback), shares category or brand with the primary dish,
+    never conflicts on flavour modifiers, and never introduces a brand on a
+    brand-free dish.
+    """
+
+    food = matcher.by_name.get(canonical_name) or matcher.find_local_match(canonical_name)
+    anchor = food.name if food is not None else canonical_name
+    target_food = food or matcher.by_name.get(anchor)
+    anchor_brand = _dish_brand(anchor)
+    anchor_mods = modifiers_in(anchor)
+    anchor_core = strip_brackets_text(anchor)
+    limit = max(0, int(limit))
+    if limit == 0:
+        return []
+
+    scored: list[tuple[float, int, str]] = []
+    pool = target_food and matcher.bundled or []
+    for cand in pool:
+        if cand.name == anchor or cand.name == canonical_name:
+            continue
+        cand_brand = extract_brand(cand.name)
+        if anchor_brand is None and cand_brand is not None:
+            continue  # never pull a brand-free dish into a brand
+        same_brand = anchor_brand is not None and cand_brand == anchor_brand
+        if anchor_brand is not None and cand_brand is not None and not same_brand:
+            continue
+        cand_mods = modifiers_in(cand.name)
+        if anchor_mods and cand_mods and anchor_mods != cand_mods:
+            # Both sides specify explicit flavour modifiers and disagree.
+            shared = anchor_mods & cand_mods
+            if not shared and not (anchor_mods <= cand_mods):
+                continue
+        same_cat = target_food is not None and cand.category == target_food.category
+        if not same_brand and not same_cat:
+            continue
+        core = strip_brackets_text(cand.name)
+        sim = dice_similarity(anchor_core, core)
+        if not same_brand and sim < 0.28:
+            continue
+        score = 10.0 + (35.0 if same_brand else 0.0) + (12.0 if same_cat else 0.0)
+        score += sim * 30.0 + 4.0 * len(anchor_mods & cand_mods)
+        score -= abs(len(core) - len(anchor_core)) * 1.5
+        if target_food is not None and target_food.portion_grams > 0:
+            rel_diff = abs(cand.portion_grams - target_food.portion_grams) / target_food.portion_grams
+            score -= min(rel_diff, 3.0) * 4.0
+        scored.append((score, len(cand.name), cand.name))
+
+    scored.sort(key=lambda item: (-item[0], item[1], item[2]))
+    out: list[str] = []
+    for _, _, name in scored:
+        if name != anchor and name != canonical_name and name not in out:
+            out.append(name)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _bbox_or_none(value: Any) -> list[int | float] | None:
+    if not isinstance(value, list) or len(value) != 4:
+        return None
+    vals: list[float] = []
+    for v in value:
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            return None
+        vals.append(float(v))
+    x, y, w, h = vals
+    if not (0 <= x <= 1 and 0 <= y <= 1 and 0 < w <= 1 and 0 < h <= 1):
+        return None
+    return [bd.number(v, 4) for v in vals]
+
+
+def _unit_quantity_from_aligned(
+    raw_dish: dict[str, Any], aligned_dish: dict[str, Any], matcher: FoodLibraryMatcher
+) -> tuple[str, int | float]:
+    grams = float(aligned_dish.get("grams") or 100.0)
+    label = ""
+    portion_label = str(aligned_dish.get("portion_label") or raw_dish.get("portion_label") or "")
+    m = re.match(r"^\s*\d+(?:\.\d+)?\s*(.+?)\s*$", portion_label)
+    if m:
+        label = m.group(1)
+    units = aligned_dish.get("units") or []
+    food = matcher.find_local_match(aligned_dish["name"])
+    if food is not None and not units:
+        units = list(food.units)
+    if not label and units and isinstance(units[0], dict):
+        label = str(units[0].get("label") or "").strip()
+    if not label:
+        label = "份"
+    if label == "克":
+        return label, bd.number(grams, 2)
+    unit_grams = 0.0
+    for u in units:
+        if isinstance(u, dict) and str(u.get("label") or "").strip() == label:
+            unit_grams = float(u.get("grams") or 0)
+            break
+    if unit_grams <= 0 and food is not None and food.units:
+        unit_grams = float(food.units[0].get("grams") or 0)
+    if unit_grams <= 0 and food is not None and food.portion_grams > 0:
+        unit_grams = food.portion_grams
+    if unit_grams <= 0:
+        unit_grams = grams if grams > 0 else 100.0
+    qty = max(0.05, round(grams / unit_grams, 2))
+    return label, bd.number(qty, 2)
+
+
+def to_decoupled_dish(
+    raw_dish: dict[str, Any],
+    aligned_dish: dict[str, Any],
+    matcher: FoodLibraryMatcher,
+) -> dict[str, Any]:
+    name = str(aligned_dish["name"]).strip()
+    unit, quantity = _unit_quantity_from_aligned(raw_dish, aligned_dish, matcher)
+    grams = bd.number(float(bd.clamp(float(aligned_dish.get("grams") or 1), 1, 3000)), 1)
+    raw_conf = raw_dish.get("confidence")
+    conf = float(raw_conf) if isinstance(raw_conf, (int, float)) and not isinstance(raw_conf, bool) else 0.85
+    conf = float(bd.clamp(conf, 0.05, 1.0))
+    out: dict[str, Any] = {
+        "name": name,
+        "alternatives": related_library_alternatives(name, matcher, limit=2),
+        "unit": unit,
+        "quantity": quantity,
+        "grams": grams,
+        "confidence": bd.number(conf, 2),
+    }
+    bbox = _bbox_or_none(aligned_dish.get("bbox") or raw_dish.get("bbox"))
+    if bbox is not None:
+        out["bbox"] = bbox
+    return out
+
+
+def user_item_to_dish(item: dict[str, Any], matcher: FoodLibraryMatcher) -> dict[str, Any] | None:
+    """Convert one App `meal_entries` export item into a decoupled gold dish."""
+
+    name = str(item.get("name") or "").strip()
+    if not name:
+        return None
+    try:
+        grams_f = float(item.get("grams"))
+    except (TypeError, ValueError):
+        return None
+    if not (grams_f > 0):
+        return None
+    grams = bd.number(bd.clamp(grams_f, 1, 3000), 1)
+    unit = str(item.get("unit") or "克").strip() or "克"
+    qty: float | None = None
+    try:
+        raw_amt = item.get("unit_amount")
+        if raw_amt is not None and float(raw_amt) > 0:
+            qty = float(raw_amt)
+    except (TypeError, ValueError):
+        qty = None
+    if unit == "克":
+        qty = grams_f
+    elif qty is None:
+        try:
+            ug = float(item.get("unit_grams"))
+        except (TypeError, ValueError):
+            ug = 0.0
+        qty = grams_f / ug if ug > 0 else (grams_f if unit == "克" else 1.0)
+    quantity = bd.number(max(0.01, qty), 2)
+    return {
+        "name": name,
+        "alternatives": related_library_alternatives(name, matcher, limit=2),
+        "unit": unit,
+        "quantity": quantity,
+        "grams": grams,
+        "confidence": 0.95,
+    }
+
+
+def validate_decoupled_sample(sample: dict[str, Any]) -> None:
+    sid = sample.get("id", "<no id>")
+    messages = sample.get("messages")
+    if not isinstance(messages, list) or len(messages) != 3:
+        raise bvd.VisionDatasetError(f"{sid}: messages 必须为 3 条")
+    if messages[0]["role"] != "system" or not str(messages[0]["content"]).strip():
+        raise bvd.VisionDatasetError(f"{sid}: 缺少 system")
+    user_content = messages[1].get("content")
+    if messages[1]["role"] != "user" or not isinstance(user_content, list):
+        raise bvd.VisionDatasetError(f"{sid}: user content 必须为图文数组")
+    texts = [p.get("text") for p in user_content if isinstance(p, dict) and p.get("type") == "text"]
+    imgs = [p.get("image") for p in user_content if isinstance(p, dict) and p.get("type") == "image"]
+    if len(texts) != 1 or not texts[0].strip() or len(imgs) != 1 or not str(imgs[0]).strip():
+        raise bvd.VisionDatasetError(f"{sid}: user content 需要恰好 1 条 text 与 1 张 image")
+    try:
+        answer = json.loads(messages[2]["content"])
+    except (json.JSONDecodeError, KeyError) as exc:
+        raise bvd.VisionDatasetError(f"{sid}: assistant 不是合法 JSON: {exc}") from exc
+    if not isinstance(answer, dict) or not isinstance(answer.get("dishes"), list):
+        raise bvd.VisionDatasetError(f"{sid}: 缺少 dishes 数组")
+    if not answer["dishes"] and not answer.get("note"):
+        raise bvd.VisionDatasetError(f"{sid}: 空 dishes 需带 note")
+    for dish in answer["dishes"]:
+        if not isinstance(dish, dict) or not str(dish.get("name") or "").strip():
+            raise bvd.VisionDatasetError(f"{sid}: dish.name 为空")
+        for bad_key in NUTRITION_KEYS:
+            if bad_key in dish:
+                raise bvd.VisionDatasetError(f"{sid}: decoupled schema 不应含 {bad_key}")
+        alts = dish.get("alternatives")
+        if not isinstance(alts, list) or len(alts) > 2 or any(not isinstance(a, str) or not a.strip() for a in alts):
+            raise bvd.VisionDatasetError(f"{sid}: alternatives 必须为最多 2 个非空字符串")
+        if len(set(alts)) != len(alts) or dish["name"] in alts:
+            raise bvd.VisionDatasetError(f"{sid}: alternatives 重复或包含主名")
+        unit = dish.get("unit")
+        if not isinstance(unit, str) or not unit.strip():
+            raise bvd.VisionDatasetError(f"{sid}: unit 为空")
+        qty = dish.get("quantity")
+        if not isinstance(qty, (int, float)) or isinstance(qty, bool) or qty <= 0:
+            raise bvd.VisionDatasetError(f"{sid}: quantity 非法")
+        grams = dish.get("grams")
+        if not isinstance(grams, (int, float)) or isinstance(grams, bool) or not (1 <= grams <= 3000):
+            raise bvd.VisionDatasetError(f"{sid}: grams 越界")
+        conf = dish.get("confidence")
+        if not isinstance(conf, (int, float)) or isinstance(conf, bool) or not (0 <= conf <= 1):
+            raise bvd.VisionDatasetError(f"{sid}: confidence 越界")
+        if "bbox" in dish and _bbox_or_none(dish["bbox"]) is None:
+            raise bvd.VisionDatasetError(f"{sid}: bbox 非法")
+
+
+def _safe_zip_rel(name: str) -> str | None:
+    norm = name.replace("\\", "/")
+    p = Path(norm)
+    if norm.startswith("/") or p.is_absolute() or any(part in ("..", "") for part in norm.split("/")):
+        # Allow trailing slash directory entries separately; reject traversal.
+        if any(part == ".." for part in norm.split("/")) or norm.startswith("/"):
+            return None
+    parts = [part for part in norm.split("/") if part]
+    if not parts or any(part == ".." for part in parts):
+        return None
+    return "/".join(parts)
+
+
+def load_user_export_records(
+    *,
+    user_export_zips: list[Path],
+    images_out_dir: Path,
+    image_prefix: str,
+    matcher: FoodLibraryMatcher,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Read App export ZIPs, extract deduplicated photos and convert dishes.
+
+    Returns ``(photos, zip_summaries)`` where each photo dict holds unique
+    ``photo_id``, absolute ``local_path``, ``stored_image`` (for chat messages),
+    ``dishes`` (decoupled gold list) and ``ocr_eligible``.
+    """
+
+    import hashlib as _hashlib
+
+    images_out_dir.mkdir(parents=True, exist_ok=True)
+    photos: list[dict[str, Any]] = []
+    zip_summaries: list[dict[str, Any]] = []
+    seen_photo_sha: dict[str, int] = {}  # content sha256 -> index in photos
+
+    for zip_index, zip_path in enumerate(user_export_zips):
+        zip_path = Path(zip_path)
+        if not zip_path.is_file():
+            raise FileNotFoundError(f"用户导出 ZIP 不存在: {zip_path}")
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            safe_names = {info.filename: _safe_zip_rel(info.filename) for info in zf.infolist()}
+            if "records.jsonl" not in safe_names or safe_names["records.jsonl"] != "records.jsonl":
+                raise bvd.VisionDatasetError(f"{zip_path} 缺少 records.jsonl")
+            raw_lines = zf.read("records.jsonl").decode("utf-8-sig").splitlines()
+            zip_manifest = {}
+            if "manifest.json" in safe_names and safe_names["manifest.json"] == "manifest.json":
+                zip_manifest = json.loads(zf.read("manifest.json").decode("utf-8-sig"))
+            records_count = 0
+            skipped_items = 0
+            for line in raw_lines:
+                if not line.strip():
+                    continue
+                record = json.loads(line)
+                photo_rel = _safe_zip_rel(str(record.get("photo") or ""))
+                if not photo_rel or photo_rel not in safe_names or safe_names[photo_rel] != photo_rel:
+                    raise bvd.VisionDatasetError(f"{zip_path}: 非法或不存在的照片路径 {photo_rel!r}")
+                photo_bytes = zf.read(photo_rel)
+                if not photo_bytes:
+                    continue
+                sha = _hashlib.sha256(photo_bytes).hexdigest()
+                items = record.get("items") if isinstance(record.get("items"), list) else []
+                dishes: list[dict[str, Any]] = []
+                for item in items:
+                    if not isinstance(item, dict):
+                        skipped_items += 1
+                        continue
+                    dish = user_item_to_dish(item, matcher)
+                    if dish is None:
+                        skipped_items += 1
+                    else:
+                        dishes.append(dish)
+                if not dishes:
+                    continue
+                if sha in seen_photo_sha:
+                    # Identical photo bytes: keep single photo record, merge new unique names.
+                    existing = photos[seen_photo_sha[sha]]
+                    existing_names = {d["name"] for d in existing["dishes"]}
+                    for d in dishes:
+                        if d["name"] not in existing_names:
+                            existing["dishes"].append(d)
+                            existing_names.add(d["name"])
+                    continue
+                ext = Path(photo_rel).suffix.lower() or ".jpg"
+                dest_name = f"u{zip_index:02d}_{len(photos):05d}{ext}"
+                dest_path = images_out_dir / dest_name
+                dest_path.write_bytes(photo_bytes)
+                photo_id = f"user:{zip_index}:{sha[:16]}"
+                entry = {
+                    "photo_id": photo_id,
+                    "local_path": dest_path,
+                    "stored_image": f"{image_prefix.rstrip('/')}/user_photos/{dest_name}",
+                    "rel_image": f"user_photos/{dest_name}",
+                    "dishes": dishes,
+                    "food": "+".join(d["name"] for d in dishes)[:60],
+                    "ocr_eligible": any(needs_ocr_clue(d["name"]) for d in dishes),
+                    "date": str(record.get("date") or ""),
+                    "meal_type": str(record.get("meal_type") or ""),
+                    "zip": zip_path.name,
+                }
+                seen_photo_sha[sha] = len(photos)
+                photos.append(entry)
+                records_count += 1
+            zip_summaries.append(
+                {
+                    "zip": str(zip_path),
+                    "format_version": zip_manifest.get("format_version"),
+                    "unique_photos_imported": records_count,
+                    "skipped_invalid_items": skipped_items,
+                }
+            )
+    return photos, zip_summaries
+
+
+def make_decoupled_vision_sample(
+    *,
+    sample_id: str,
+    system_prompt: str,
+    instruction: str,
+    stored_image: str,
+    dishes: list[dict[str, Any]],
+    food_label: str,
+) -> dict[str, Any]:
+    answer: dict[str, Any] = {"dishes": dishes}
+    sample = {
+        "id": sample_id,
+        "task": "vision",
+        "food": food_label,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": instruction},
+                    {"type": "image", "image": stored_image},
+                ],
+            },
+            {"role": "assistant", "content": bd.compact_json(answer)},
+        ],
+    }
+    validate_decoupled_sample(sample)
+    return sample
+
+
+def _user_legacy_sample(
+    photo: dict[str, Any],
+    system_prompt: str,
+    instruction: str,
+    matcher: FoodLibraryMatcher,
+    tag: str,
+) -> dict[str, Any] | None:
+    dishes = []
+    for d in photo["dishes"]:
+        food = matcher.find_local_match(d["name"])
+        grams = float(d["grams"])
+        item = {
+            "name": d["name"],
+            "category": food.category if food else "菜品",
+            "grams": bd.number(grams, 1),
+        }
+        if food is not None and food.calories > 0:
+            item.update(food.nutrition_for(grams))
+        else:
+            item.update({"calories": 150, "protein_g": 5.0, "fat_g": 5.0, "carbs_g": 20.0, "sodium_mg": 200})
+        item.update({"confidence": 0.9, "assumptions": ["用户确认份量"]})
+        dishes.append(item)
+    sample = {
+        "id": f"{photo['photo_id']}:{tag}",
+        "task": "vision",
+        "food": photo["food"],
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": instruction},
+                    {"type": "image", "image": photo["stored_image"]},
+                ],
+            },
+            {"role": "assistant", "content": bd.compact_json({"dishes": dishes, "image_quality": "good"})},
+        ],
+    }
+    bvd.validate_vision_sample(sample)
+    return sample
+
+
 def build_db_aligned_dataset(
     *,
-    labels_path: Path,
+    labels_path: Path | None,
     images_dir: Path,
     review_queue_path: Path | None,
     ai_service_path: Path,
@@ -577,9 +1122,26 @@ def build_db_aligned_dataset(
     seed: int = 3407,
     exclude_flags: tuple[str, ...] = DEFAULT_EXCLUDE_FLAGS,
     check_images: bool = True,
+    photo_schema: str = "legacy",
+    user_export_zips: list[Path] | None = None,
+    user_oversample: int = 8,
+    user_val_ratio: float = 0.15,
+    user_ocr_aug_prob: float = 0.5,
 ) -> dict[str, Any]:
+    if photo_schema not in PHOTO_SCHEMAS:
+        raise ValueError(f"未知 photo_schema={photo_schema!r}，可选 {PHOTO_SCHEMAS}")
+    if not (0.0 <= user_val_ratio < 1.0):
+        raise ValueError(f"user_val_ratio 需在 [0, 1) 内，当前 {user_val_ratio}")
+    if user_oversample < 1:
+        raise ValueError(f"user_oversample 需 >= 1，当前 {user_oversample}")
+    if not (0.0 <= user_ocr_aug_prob <= 1.0):
+        raise ValueError(f"user_ocr_aug_prob 需在 [0, 1] 内，当前 {user_ocr_aug_prob}")
+
     prompts = bd.load_prompts(ai_service_path)
     photo_instruction = bd.load_photo_instruction(ai_service_path)
+    local_photo_prompts = (
+        bd.load_local_photo_prompts(ai_service_path) if photo_schema == "decoupled" else None
+    )
     matcher = FoodLibraryMatcher(seed_path, meal_combos_path)
 
     review_flags = (
@@ -590,14 +1152,15 @@ def build_db_aligned_dataset(
     excl = {f.strip() for f in exclude_flags if f and f.strip()}
 
     groups: dict[str, list[dict[str, str]]] = {}
-    with labels_path.open("r", encoding="utf-8-sig", newline="") as handle:
-        reader = csv.DictReader(handle)
-        for line_no, row in enumerate(reader, start=2):
-            row["_line"] = str(line_no)
-            image = (row.get("image") or "").strip()
-            if not image or review_flags.get(image, set()) & excl:
-                continue
-            groups.setdefault(image, []).append(row)
+    if labels_path is not None and Path(labels_path).is_file():
+        with Path(labels_path).open("r", encoding="utf-8-sig", newline="") as handle:
+            reader = csv.DictReader(handle)
+            for line_no, row in enumerate(reader, start=2):
+                row["_line"] = str(line_no)
+                image = (row.get("image") or "").strip()
+                if not image or review_flags.get(image, set()) & excl:
+                    continue
+                groups.setdefault(image, []).append(row)
 
     rng = random.Random(seed)
     vision_samples: list[dict[str, Any]] = []
@@ -631,33 +1194,164 @@ def build_db_aligned_dataset(
             answer["image_quality"] = quality
         else:
             answer["image_quality"] = "good"
-        sample = {
-            "id": f"vision:{image}",
-            "task": "vision",
-            "food": aligned_dishes[0]["name"],
-            "messages": [
-                {"role": "system", "content": prompts["systemPrompt"]},
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": photo_instruction},
-                        {"type": "image", "image": stored_image},
-                    ],
-                },
-                {"role": "assistant", "content": bd.compact_json(answer)},
-            ],
-        }
-        bvd.validate_vision_sample(sample)
+        if photo_schema == "decoupled":
+            assert local_photo_prompts is not None
+            dec_dishes = [
+                to_decoupled_dish(raw_d, al_d, matcher)
+                for raw_d, al_d in zip(
+                    [bvd.build_dish(r) for r in rows], aligned_dishes
+                )
+            ]
+            sample = make_decoupled_vision_sample(
+                sample_id=f"vision:{image}",
+                system_prompt=local_photo_prompts.system,
+                instruction=local_photo_prompts.instruction(None),
+                stored_image=stored_image,
+                dishes=dec_dishes,
+                food_label=dec_dishes[0]["name"],
+            )
+        else:
+            sample = {
+                "id": f"vision:{image}",
+                "task": "vision",
+                "food": aligned_dishes[0]["name"],
+                "messages": [
+                    {"role": "system", "content": prompts["systemPrompt"]},
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": photo_instruction},
+                            {"type": "image", "image": stored_image},
+                        ],
+                    },
+                    {"role": "assistant", "content": bd.compact_json(answer)},
+                ],
+            }
+            bvd.validate_vision_sample(sample)
         vision_samples.append(sample)
 
     # Split vision deterministically by image (already sorted by image path).
-    rng.shuffle(vision_samples)
-    val_vis_n = max(1, int(round(len(vision_samples) * val_vision_ratio)))
-    val_vision = sorted(vision_samples[:val_vis_n], key=lambda s: s["id"])
-    train_vision = sorted(vision_samples[val_vis_n:], key=lambda s: s["id"])
+    if vision_samples:
+        rng.shuffle(vision_samples)
+        val_vis_n = max(1, int(round(len(vision_samples) * val_vision_ratio))) if len(vision_samples) > 1 else 0
+        val_vision = sorted(vision_samples[:val_vis_n], key=lambda s: s["id"])
+        train_vision = sorted(vision_samples[val_vis_n:], key=lambda s: s["id"])
+    else:
+        val_vision, train_vision = [], []
+
+    # ---- User real-photo export ZIPs (isolated by photo into val_user.jsonl) ----
+    assert local_photo_prompts is not None or photo_schema != "decoupled"
+    user_photos: list[dict[str, Any]] = []
+    user_zip_summaries: list[dict[str, Any]] = []
+    train_user: list[dict[str, Any]] = []
+    val_user: list[dict[str, Any]] = []
+    user_ocr_variant_samples = 0
+    user_ocr_eligible_photos = 0
+    user_train_unique_photos = 0
+
+    if user_export_zips:
+        user_photos, user_zip_summaries = load_user_export_records(
+            user_export_zips=list(user_export_zips),
+            images_out_dir=out_dir / "user_photos",
+            image_prefix=image_prefix,
+            matcher=matcher,
+        )
+        # Deterministic shuffle of unique user photos, then split by photo_id.
+        rng.shuffle(user_photos)
+        n_u = len(user_photos)
+        if n_u >= 2 and user_val_ratio > 0:
+            n_u_val = min(n_u - 1, max(1, int(round(n_u * user_val_ratio))))
+        else:
+            n_u_val = 0
+        val_u_photos = sorted(user_photos[:n_u_val], key=lambda p: p["photo_id"])
+        train_u_photos = user_photos[n_u_val:]
+        user_train_unique_photos = len(train_u_photos)
+
+        if photo_schema == "decoupled":
+            sys_p = local_photo_prompts.system
+            instr_plain = local_photo_prompts.instruction(None)
+            for p in val_u_photos:
+                val_user.append(
+                    make_decoupled_vision_sample(
+                        sample_id=f"{p['photo_id']}:val",
+                        system_prompt=sys_p,
+                        instruction=instr_plain,
+                        stored_image=p["stored_image"],
+                        dishes=p["dishes"],
+                        food_label=p["food"],
+                    )
+                )
+            # Build one base sample + probabilistic OCR variant per copy, then repeat.
+            copy_groups: list[list[dict[str, Any]]] = []
+            for p in train_u_photos:
+                group_samples: list[dict[str, Any]] = [
+                    make_decoupled_vision_sample(
+                        sample_id=f"{p['photo_id']}:base",
+                        system_prompt=sys_p,
+                        instruction=instr_plain,
+                        stored_image=p["stored_image"],
+                        dishes=p["dishes"],
+                        food_label=p["food"],
+                    )
+                ]
+                if p["ocr_eligible"]:
+                    user_ocr_eligible_photos += 1
+                for copy_idx in range(user_oversample):
+                    if p["ocr_eligible"] and rng.random() < user_ocr_aug_prob:
+                        ocr_text = simulate_ocr_text(p["dishes"], rng)
+                        group_samples.append(
+                            make_decoupled_vision_sample(
+                                sample_id=f"{p['photo_id']}:ocr:{copy_idx}",
+                                system_prompt=sys_p,
+                                instruction=local_photo_prompts.instruction(ocr_text),
+                                stored_image=p["stored_image"],
+                                dishes=p["dishes"],
+                                food_label=p["food"],
+                            )
+                        )
+                        user_ocr_variant_samples += 1
+                    else:
+                        group_samples.append(
+                            make_decoupled_vision_sample(
+                                sample_id=f"{p['photo_id']}:plain:{copy_idx}",
+                                system_prompt=sys_p,
+                                instruction=instr_plain,
+                                stored_image=p["stored_image"],
+                                dishes=p["dishes"],
+                                food_label=p["food"],
+                            )
+                        )
+                copy_groups.append(group_samples)
+            # Round-robin interleave across distinct user photos before mixing
+            # with public data so oversampled copies are not adjacent repeats.
+            for round_idx in range(max((len(g) for g in copy_groups), default=0)):
+                for group_samples in copy_groups:
+                    if round_idx < len(group_samples):
+                        train_user.append(group_samples[round_idx])
+        else:
+            # In legacy mode user real photos still use legacy prompts via decoupled
+            # dish data enriched with library nutrition when available.
+            for p in val_u_photos:
+                leg = _user_legacy_sample(p, prompts["systemPrompt"], photo_instruction, matcher, "val")
+                if leg is not None:
+                    val_user.append(leg)
+            for p in train_u_photos:
+                for copy_idx in range(user_oversample):
+                    leg = _user_legacy_sample(p, prompts["systemPrompt"], photo_instruction, matcher, f"copy{copy_idx}")
+                    if leg is not None:
+                        train_user.append(leg)
+            user_ocr_eligible_photos = sum(1 for p in train_u_photos if p["ocr_eligible"])
 
     # Text samples (~text_ratio_target share of the combined training set).
-    target_text = int(round(len(train_vision) * text_ratio_target / (1.0 - text_ratio_target)))
+    if text_ratio_target >= 0.999:
+        target_text = 0
+    elif 0.0 <= text_ratio_target < 1.0 and train_vision:
+        target_text = int(round(len(train_vision) * text_ratio_target / (1.0 - text_ratio_target)))
+    elif text_ratio_target > 0 and not train_vision and (train_user or val_user):
+        # User-only builds: keep a sensible text companion share (~40%).
+        target_text = int(round(max(1, user_train_unique_photos) * text_ratio_target / (1.0 - text_ratio_target)))
+    else:
+        target_text = 0
     all_text = generate_text_samples(
         prompts=prompts,
         matcher=matcher,
@@ -665,11 +1359,16 @@ def build_db_aligned_dataset(
         rng=rng,
     )
     rng.shuffle(all_text)
-    val_text_n = max(1, int(round(len(all_text) * val_text_ratio)))
-    val_text = sorted(all_text[:val_text_n], key=lambda s: s["id"])
-    train_text = sorted(all_text[val_text_n:], key=lambda s: s["id"])
+    if all_text:
+        val_text_n = min(len(all_text), max(1, int(round(len(all_text) * val_text_ratio)))) if len(all_text) > 1 else 0
+        val_text = sorted(all_text[:val_text_n], key=lambda s: s["id"])
+        train_text = sorted(all_text[val_text_n:], key=lambda s: s["id"])
+    else:
+        val_text, train_text = [], []
 
-    train = train_vision + train_text
+    # User training samples go into train.jsonl; user val samples stay isolated
+    # in val_user.jsonl (not mixed into val.jsonl / val_vision.jsonl).
+    train = train_vision + train_user + train_text
     rng.shuffle(train)
     val_all = val_vision + val_text
     rng.shuffle(val_all)
@@ -680,6 +1379,7 @@ def build_db_aligned_dataset(
         "val_vision": (val_vision, "val_vision.jsonl"),
         "val_text": (val_text, "val_text.jsonl"),
         "val": (val_all, "val.jsonl"),
+        "val_user": (val_user, "val_user.jsonl"),
     }
     for _, (rows, filename) in outputs.items():
         bd.write_jsonl(out_dir / filename, rows)
@@ -700,6 +1400,8 @@ def build_db_aligned_dataset(
         "profile": _sha256_text(prompts["profilePrompt"]),
         "describe": _sha256_text(prompts["describePrompt"]),
     }
+    if local_photo_prompts is not None:
+        prompt_meta.update(local_photo_prompts.sha256_map())
 
     # Before/after hit-rate report on vision dish names.
     before_exact = sum(1 for n in raw_dish_names if n in matcher.by_name) / (len(raw_dish_names) or 1)
@@ -736,13 +1438,29 @@ def build_db_aligned_dataset(
         "text_train_local_match": _describe_local_match_rate(train_text, matcher),
         "spoken_alias_pool_size": len(build_brand_spoken_candidates(matcher)),
         "prompt_sha256": prompt_meta,
+        "photo_schema": photo_schema,
+        "user_photos_count": len(user_photos),
+        "user_train_unique_photos": user_train_unique_photos,
+        "user_val_unique_photos": len(val_user),
+        "user_train_samples": len(train_user),
+        "user_val_samples": len(val_user),
+        "user_ocr_eligible_train_photos": user_ocr_eligible_photos,
+        "user_ocr_variant_samples": user_ocr_variant_samples,
+        "user_oversample": user_oversample,
+        "user_val_ratio": user_val_ratio,
+        "user_ocr_aug_prob": user_ocr_aug_prob,
+        "user_export_zips": user_zip_summaries,
     }
 
     manifest = {
-        "dataset_version": 2,
+        "dataset_version": 3 if photo_schema == "decoupled" else 2,
         "kind": "vision_text_db_aligned",
+        "photo_schema": photo_schema,
         "seed": seed,
         "image_prefix": image_prefix,
+        "user_photos_count": len(user_photos),
+        "user_train_samples": len(train_user),
+        "user_val_samples": len(val_user),
         "splits": {
             "train": {
                 "count": len(train),
@@ -750,8 +1468,10 @@ def build_db_aligned_dataset(
                 "text": len(train_text),
             },
             "val": {"count": len(val_all), "vision": len(val_vision), "text": len(val_text)},
+            "val_user_file": {"count": len(val_user)},
             "val_vision": {"count": len(val_vision)},
             "val_text": {"count": len(val_text)},
+            "val_user": {"count": len(val_user), "unique_photos": len(val_user)},
         },
         "excluded": {"flags": sorted(excl)},
         "prompt_sha256": prompt_meta,
@@ -788,6 +1508,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--val-text-ratio", type=float, default=0.1)
     p.add_argument("--seed", type=int, default=3407)
     p.add_argument("--exclude-flags", default=",".join(DEFAULT_EXCLUDE_FLAGS))
+    p.add_argument(
+        "--photo-schema",
+        choices=list(PHOTO_SCHEMAS),
+        default="decoupled",
+        help="decoupled (default, route-1 localPhotoSystem + no nutrition) or legacy",
+    )
+    p.add_argument(
+        "--user-export-zip",
+        type=Path,
+        action="append",
+        default=[],
+        dest="user_export_zip",
+        help="App TrainingExportService ZIP path (repeatable)",
+    )
+    p.add_argument("--user-oversample", type=int, default=8)
+    p.add_argument("--user-val-ratio", type=float, default=0.15)
+    p.add_argument("--user-ocr-aug-prob", type=float, default=0.5)
     return p.parse_args(argv)
 
 
@@ -807,6 +1544,11 @@ def main(argv: list[str] | None = None) -> int:
         val_text_ratio=args.val_text_ratio,
         seed=args.seed,
         exclude_flags=tuple(f for f in args.exclude_flags.split(",") if f),
+        photo_schema=args.photo_schema,
+        user_export_zips=list(args.user_export_zip) if args.user_export_zip else None,
+        user_oversample=args.user_oversample,
+        user_val_ratio=args.user_val_ratio,
+        user_ocr_aug_prob=args.user_ocr_aug_prob,
     )
     print(json.dumps(manifest["splits"], ensure_ascii=False))
     print(json.dumps(manifest["report"], ensure_ascii=False, indent=2))

@@ -29,6 +29,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import urllib.error
@@ -55,6 +56,7 @@ IMAGES_ZIP_LOCAL = (
 
 DEFAULT_SESSION = "qingka-db-lora"
 DEFAULT_HF_CKPT_REPO = "yousa0624/qingka-food-db-aligned-lora"
+FULL_VISION_HF_CKPT_REPO = "yousa0624/qingka-food-vision-2b-lora-full"
 # Non-quantized Qwen3.5-2B base model id (not 4-bit); keep matching launch_train.py.
 BASE_MODEL_ID = "Qwen" + "/" + "Qwen3.5" + "-" + "2B"
 
@@ -106,6 +108,7 @@ DATA_FILES = (
     "val.jsonl",
     "val_vision.jsonl",
     "val_text.jsonl",
+    "val_user.jsonl",
     "manifest.json",
     "alignment_report.json",
 )
@@ -532,6 +535,7 @@ class DriverConfig:
     max_reconnects: int = MAX_RECONNECTS
     save_steps: int = 50
     epochs: float = 2.0
+    finetune_vision: bool = False
     exec_timeout: float = 90.0
     stop_session_on_success: bool = False
 
@@ -1055,7 +1059,38 @@ print('IMAGES_HF_OK', target.stat().st_size, len(list(dest.rglob('*.jpg'))))
                 local_tar.unlink(missing_ok=True)
             self.log("[data] uploaded and extracted dataset files")
 
-        # 2) Images zip (212 MB): skip when extracted images already present.
+        # 1b) User real-photo images extracted by build_db_aligned_dataset.py into
+        # <data_dir>/user_photos/ -> remote /content/vision_images/user_photos/.
+        user_photos_dir = self.cfg.data_dir / "user_photos"
+        if user_photos_dir.is_dir():
+            self.ensure_user_photos()
+
+        # 2) Images zip: skip entirely when train.jsonl only needs user_photos/ images.
+        refs_user_only = True
+        saw_image_ref = False
+        try:
+            with (self.cfg.data_dir / "train.jsonl").open("r", encoding="utf-8") as fh:
+                for line in fh:
+                    if not line.strip():
+                        continue
+                    row = json.loads(line)
+                    content = row.get("messages", [{}, {}])[1].get("content")
+                    if isinstance(content, list):
+                        for part in content:
+                            if isinstance(part, dict) and part.get("type") == "image":
+                                saw_image_ref = True
+                                if "/user_photos/" not in str(part.get("image") or ""):
+                                    refs_user_only = False
+                                    break
+                    if not refs_user_only:
+                        break
+        except Exception:
+            refs_user_only = False
+        if refs_user_only and saw_image_ref:
+            self.log("[images] train.jsonl only references user_photos/, skipping public vision_images.zip")
+            return
+
+        # Public Images zip: skip when extracted images already present.
         check_imgs = self._exec_code(
             """
 import pathlib
@@ -1074,6 +1109,51 @@ print('IMAGES_OK' if len(jpgs) >= 2000 else 'IMAGES_MISSING')
         # instead of pushing 212 MB through the Jupyter Contents API from local.
         zip_size, uploaded_now = self.ensure_images_zip_on_hf()
         self.ensure_images_via_hf(zip_size)
+
+    def ensure_user_photos(self) -> None:
+        """Pack and upload local ``user_photos/`` into VM ``vision_images/user_photos/``."""
+
+        local_dir = self.cfg.data_dir / "user_photos"
+        files = sorted(p for p in local_dir.rglob("*") if p.is_file() and not p.is_symlink())
+        if not files:
+            return
+        expected_bytes = sum(p.stat().st_size for p in files)
+        probe = self._exec_code(
+            f"import pathlib\n"
+            f"d = pathlib.Path({REMOTE_IMAGES_DIR!r}) / 'user_photos'\n"
+            f"n = sum(p.stat().st_size for p in d.rglob('*') if p.is_file()) if d.is_dir() else -1\n"
+            f"print('USER_PHOTOS_OK' if n == {expected_bytes} else 'USER_PHOTOS_MISSING', n)\n",
+            check=False,
+        )
+        if "USER_PHOTOS_OK" in probe:
+            self.log(f"[user-photos] {len(files)} files already present on VM (size match)")
+            return
+        fd, tmp_name = tempfile.mkstemp(prefix="qk_user_photos_", suffix=".tar.gz")
+        os.close(fd)
+        local_tar = Path(tmp_name)
+        try:
+            with tarfile.open(str(local_tar), mode="w:gz", compresslevel=6) as tf:
+                for p in files:
+                    rel = p.relative_to(local_dir).as_posix()
+                    info = tf.gettarinfo(str(p), arcname=f"user_photos/{rel}")
+                    info.uid = info.gid = 0
+                    info.uname = info.gname = ""
+                    info.mtime = 0
+                    with p.open("rb") as fh:
+                        tf.addfile(info, fh)
+            remote_tar = "/content/user_photos.tar.gz"
+            self._upload_small(local_tar, remote_tar)
+            extract_code = (
+                f"import subprocess, pathlib\n"
+                f"dest = pathlib.Path({REMOTE_IMAGES_DIR!r})\n"
+                f"dest.mkdir(parents=True, exist_ok=True)\n"
+                f"subprocess.run(['tar', '-xzf', {remote_tar!r}, '-C', str(dest)], check=True)\n"
+                f"print('USER_PHOTOS_EXTRACTED')\n"
+            )
+            self._exec_code(extract_code, timeout=300)
+            self.log(f"[user-photos] uploaded and extracted {len(files)} files to VM")
+        finally:
+            local_tar.unlink(missing_ok=True)
 
     # ---- remote token + launch ----
     def write_remote_token_file(self) -> None:
@@ -1113,10 +1193,13 @@ print('IMAGES_OK' if len(jpgs) >= 2000 else 'IMAGES_MISSING')
             "QK_EVAL_SAMPLES": "32",
             "QK_RESUME": "1",
             "QK_HF_CKPT_REPO": self.cfg.hf_ckpt_repo,
+            "QK_FINETUNE_VISION": "1" if self.cfg.finetune_vision else "0",
+            "QK_LANGUAGE_ONLY_LORA": "0" if self.cfg.finetune_vision else "1",
             "HF_HUB_ENABLE_HF_TRANSFER": "0",
             "PYTHONUNBUFFERED": "1",
             "PYTHONIOENCODING": "utf-8",
         }
+        train_mode_flag = "--finetune-vision-layers" if self.cfg.finetune_vision else "--language-only-lora"
         env_lit = json.dumps(env_map)
         code = f"""
 import json, os, pathlib, subprocess
@@ -1135,7 +1218,7 @@ log_path = pathlib.Path({REMOTE_LOG!r})
 if log_path.exists():
     log_path.rename(str(log_path) + ".prev")
 proc = subprocess.Popen(
-    ["python", "-u", {REMOTE_SCRIPT!r}, "--language-only-lora"],
+    ["python", "-u", {REMOTE_SCRIPT!r}, {train_mode_flag!r}],
     stdout=open(log_path, "w", buffering=1),
     stderr=subprocess.STDOUT,
     stdin=subprocess.DEVNULL,
@@ -1345,7 +1428,8 @@ print("LAUNCHED pid=", proc.pid)
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--session", default=DEFAULT_SESSION, help="Colab session name")
-    p.add_argument("--hf-ckpt-repo", default=os.environ.get("QK_HF_CKPT_REPO", DEFAULT_HF_CKPT_REPO))
+    p.add_argument("--hf-ckpt-repo", default=None, help="HF public checkpoint repo (default depends on --finetune-vision)")
+    p.add_argument("--finetune-vision", action="store_true", help="Unfreeze vision tower (QK_FINETUNE_VISION=1, 282 modules)")
     p.add_argument("--data-dir", type=Path, default=DATA_DIR_LOCAL)
     p.add_argument("--images-zip", type=Path, default=IMAGES_ZIP_LOCAL)
     p.add_argument("--log", type=Path, default=None, help="Driver log path (default <data-dir>/driver.log)")
@@ -1363,9 +1447,12 @@ def main(argv=None) -> int:
     args = parse_args(argv)
     token = read_hf_token()
     colab_bin = find_colab_cli(args.colab_bin) if not args.check_hf_only or True else ""
+    hf_ckpt_repo = args.hf_ckpt_repo or os.environ.get("QK_HF_CKPT_REPO") or (
+        FULL_VISION_HF_CKPT_REPO if args.finetune_vision else DEFAULT_HF_CKPT_REPO
+    )
     cfg = DriverConfig(
         session_name=args.session,
-        hf_ckpt_repo=args.hf_ckpt_repo,
+        hf_ckpt_repo=hf_ckpt_repo,
         hf_token=token,
         data_dir=args.data_dir,
         images_zip=args.images_zip,
@@ -1375,6 +1462,7 @@ def main(argv=None) -> int:
         max_reconnects=args.max_reconnects,
         save_steps=args.save_steps,
         epochs=args.epochs,
+        finetune_vision=args.finetune_vision,
         stop_session_on_success=args.stop_on_success,
     )
     driver = ColabDriver(cfg)

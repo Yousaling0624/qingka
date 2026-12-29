@@ -676,6 +676,94 @@ App「中餐定制 2B」档现已改为 LiteRT-LM `.litertlm` 单文件（约 2.
 
 ---
 
+## 路线 3：端侧解耦 schema + 用户真实照片合训（全模态视觉塔解冻）
+
+端侧拍照已切换为路线 1 的解耦契约：`AiPrompts.localPhotoSystem` + `localPhotoInstruction(ocrText)`，模型只输出 `name` / `alternatives`（≤2 个相近备选）/ `unit` / `quantity` / `grams` / `confidence` / `bbox`，**不再要求模型算 5 项营养数字**（营养由本地食物库按克重换算）。同时 App 内「我的 → 备份与恢复 → 导出微调数据集（含照片 ZIP）」可导出 `qingka-training-export-<timestamp>.zip`（`manifest.json` + `records.jsonl` + `photos/`，每张照片对应一条多菜品记录，含用户确认的菜名、克重、`unit`、`unit_amount`）。
+
+下面脚本已全部就绪并带单元测试，**无需改动 App Dart 代码**即可在拿到用户真实照片 ZIP 后直接一键扩量、全模态训练、CPU 合并并导出新「视觉微调 2B」GGUF。
+
+### 1. 构建解耦数据集并融合用户 ZIP
+
+- `build_dataset.py` 新增 `load_local_photo_prompts(...)`，直接从 `ai_prompts.dart` 提取 `localPhotoSystem` 与 `localPhotoInstruction` 函数（提取不带 OCR / 带 OCR 模板），记录 SHA-256 到 `prompt_sha256`（`localPhotoSystem`、`localPhotoInstruction`、`localPhotoInstructionWithOcrTemplate`），单元测试锁定零漂移。
+- `build_db_aligned_dataset.py`：
+  - `--photo-schema decoupled`（**CLI 默认**；Python 函数 `photo_schema` 默认仍为 `"legacy"` 以兼容旧测试/旧流程）。`decoupled` 视觉样本统一使用 `localPhotoSystem` + `localPhotoInstruction`，assistant JSON 去掉全部营养字段与 `category`/`assumptions`；`alternatives` 从食物库同品牌/同类目高相关行中选取（最多 2 个，绝不把无品牌菜引向品牌菜、不引入冲突口味）。
+  - `--user-export-zip PATH`（可重复传多个 ZIP）：
+    - 解析 `records.jsonl` 与 `photos/`（带 zip-slip 防护与内容 SHA-256 去重），图片解压到 `<out-dir>/user_photos/`（样本内图片路径为 `{--image-prefix}/user_photos/<file>`，默认前缀 `/content/vision_images`）；
+    - 字段映射：`unit = item.unit or "克"`，`quantity = unit_amount`（`unit == "克"` 时 `quantity = grams`），`grams` 限制在 1–3000，`confidence = 0.95`，同一照片的所有 `items` 合并进同一个 `dishes` 数组；
+    - **按照片隔离切分**：先对唯一用户照片划分验证集（`--user-val-ratio` 默认 `0.15`）写入独立的 `val_user.jsonl`（**不混入 `val.jsonl` / `val_vision.jsonl`**，且 `val_user` 图片绝不出现在训练集）；剩余照片的训练样本按 `--user-oversample`（默认 `8`）倍过采样；
+    - **OCR 线索增强**：对带品牌/包装关键词或长菜名的样本，按 `--user-ocr-aug-prob`（默认 `0.5`）额外生成带模拟 OCR 文本（品牌中英文别名 + 去括号品名，如 `BURGER KING WHOPPER 大皇堡`）的指令副本，同时保留无 OCR 的原样本，使模型既能用 OCR 也能独立看图。
+  - `manifest.json` 与 `alignment_report.json` 均记录 `photo_schema`、`user_photos_count`、`user_train_samples`、`user_val_samples`、`user_ocr_variant_samples` 等统计。
+
+拿到 ZIP 后的一键扩量命令（在仓库根目录执行）：
+
+```bash
+python tools/food_lora/build_db_aligned_dataset.py \
+  --photo-schema decoupled \
+  --labels build/cfn_vision_full/out/vision_labels.auto.csv \
+  --images-dir build/cfn_vision_full/images \
+  --review-queue build/cfn_vision_full/out/review_queue.csv \
+  --image-prefix /content/vision_images \
+  --out-dir build/food_lora_full_vision \
+  --text-ratio-target 0.35 \
+  --user-export-zip /path/to/qingka-training-export-20261229_120000.zip \
+  --user-oversample 8 \
+  --user-val-ratio 0.15 \
+  --user-ocr-aug-prob 0.5
+# 也可以只用自己的真实照片（不传 labels 文件）：
+python tools/food_lora/build_db_aligned_dataset.py \
+  --photo-schema decoupled --labels /nonexistent \
+  --user-export-zip /path/to/qingka-training-export.zip \
+  --out-dir build/food_lora_user_only
+```
+
+### 2. 解冻视觉塔的全模态训练与评测
+
+- `train_remote_vision.py`：
+  - 支持 `--finetune-vision-layers` 或环境变量 `QK_FINETUNE_VISION=1`（与 `--language-only-lora` 互斥；传入前者会关闭 `--language-only-lora`）。此时 `finetune_vision_layers=True`、`finetune_language_layers=True`，`Qwen3.5-2B` 共 282 个视觉（96）+ 语言（186）模块一起训练 LoRA。
+  - 保留公开 HF 仓 `QK_HF_CKPT_REPO`（强制 `private=False`）每 `QK_SAVE_STEPS`（默认 50）步备份与断点续训（`QK_RESUME=1`）。
+  - 评测自动识别 `decoupled`（无营养）与 `legacy`（有营养）gold：统一输出 `schema_valid_rate`、`top1_library_match_rate`（主名命中本地食物库）、`top3_with_alternatives_match_rate`（主名 + `alternatives` 任一命中食物库）、`unit_match_rate`、`grams_mape`；若数据目录存在 `val_user.jsonl`，额外对完整 `val_user.jsonl` 单独跑微调后与基座（`disable_adapter()`）对比，写入 `eval_report.json` 的 `tuned_user` / `base_user` 与 `run_status.json` 的 `tuned_user_overall`。
+- `colab_train_driver.py`：
+  - 新增 `--finetune-vision`：传入 `QK_FINETUNE_VISION=1`、`QK_LANGUAGE_ONLY_LORA=0` 和 `--finetune-vision-layers`；未显式指定 `--hf-ckpt-repo` 时自动使用公开仓 `yousa0624/qingka-food-vision-2b-lora-full`（`private=False`）。原有 `--data-dir` 与 `--images-zip` 继续支持。
+  - 自动打包上传 `<data-dir>/user_photos/` 到 VM 的 `/content/vision_images/user_photos/`（按总字节幂等跳过）；`DATA_FILES` 包含 `val_user.jsonl`；当 `train.jsonl` 只引用 `user_photos/` 图片时自动跳过 212MB 公开图包的上传/拉取。
+  - 显存提示：全模态训练比纯语言层多约 96 个模块的激活梯度，T4 16GB 若 `PER_DEVICE_BATCH=2` OOM，驱动脚本会自动回退到 `batch=1, accum=8`（`QK_MAX_SEQ_LENGTH` 默认 2048，必要时可降到 1536）。
+
+```bash
+PYTHONIOENCODING=utf-8 python tools/food_lora/colab_train_driver.py \
+  --finetune-vision \
+  --data-dir build/food_lora_full_vision \
+  --images-zip build/cfn_vision_full/vision_images.zip \
+  --epochs 2 --save-steps 50
+# 只先检查 token 和公开 checkpoint 仓库连通性（private=False）：
+PYTHONIOENCODING=utf-8 python tools/food_lora/colab_train_driver.py --finetune-vision --check-hf-only
+```
+
+训练完成后 adapter 会自动下载到 `<data-dir>/lora_adapter/`，并备份在公开仓 `final/lora_adapter/`。
+
+### 3. 纯 CPU 合并全模态 LoRA 并导出新 `mmproj-F16.gguf` + `Q4_K_M`
+
+`tools/food_lora/merge_and_export_vision_gguf.py` 把此前散落在 Kaggle scratch 里的合并与量化流程正式固化：
+
+1. **纯 CPU safetensors 合并（不需要 torch / PEFT / GPU）**：内置 numpy safetensors 读写（支持 `BF16` / `F16` / `F32` 与单文件 / `model.safetensors.index.json` 分片），从基座与 `adapter_config.json` 读取 `r`、`lora_alpha`，计算 `scale = alpha / r`，逐模块在 fp32 下算 `W' = W + (B @ A) * scale` 后转回原 dtype（BF16 使用 round-to-nearest-even）。支持 PEFT 前缀重映射（`base_model.model.model.visual...` / `model.language_model...`），校验全部模块都能在基座找到权重；视觉塔模块写入新的 `mmproj`、语言层写入主模型。输出 `<out-dir>/merged_16bit/model.safetensors`（未改动的权重直接字节级复制）并复制 `config.json`、tokenizer 与 `chat_template.jinja` 等配置。
+2. **llama.cpp GGUF 导出**：调用 `convert_hf_to_gguf.py` 生成中间 BF16 主模型（`--outtype bf16`）与 F16 视觉投影（`--mmproj --outtype f16`），再用 `llama-quantize ... Q4_K_M` 量化主模型。文件名默认直接读取 `lib/core/models/local_model.dart` 中 `LocalModelCatalog.vision` 的两个 `fileName`。每个产物都会校验 GGUF magic/version/header、计算精确字节数与 SHA-256。
+3. **公开上传与 Dart 配置摘要**：`--push-hf-repo` 强制 `create_repo(private=False)` + `update_repo_settings(private=False)` + `repo_info` 检查（若仍为私有则拒绝上传），所有异常与日志均脱敏 token；上传完成后从 `repo_info.sha` 获取固定 commit revision，输出 JSON 摘要与可直接粘贴进 `LocalModelCatalog.vision` 的 Dart 代码片段（含固定 revision 的 HF / hf-mirror URL、`sizeBytes`、`sha256`）。
+
+注意：llama.cpp `convert_hf_to_gguf.py` 需要 torch + transformers（支持 Qwen3.5 的版本，建议独立 venv，见第 9 节「GGUF 导出与接入 App」），`llama-quantize` 需先编译（`cmake -B build -DGGML_NATIVE=OFF -DLLAMA_BUILD_TESTS=OFF ... && cmake --build build --target llama-quantize`）：
+
+```bash
+python tools/food_lora/merge_and_export_vision_gguf.py \
+  --adapter build/food_lora_full_vision/lora_adapter \
+  --base unsloth/Qwen3.5-2B \
+  --base-revision fffbc0d8711cf87df6d1f97938c5e50ef94aadc7 \
+  --out-dir build/vision_gguf_route3 \
+  --llama-cpp-dir build/llama.cpp \
+  --converter-python build/gguf_venv/bin/python \
+  --push-hf-repo yousa0624/qingka-food-vision-2b-gguf
+```
+
+上传并验证 LFS SHA-256 一致后，把脚本输出的 `dart_catalog.dartSnippet` 更新到 `lib/core/models/local_model.dart` 的 `LocalModelCatalog.vision`（若改动了模型契约或提示，同步检查 `AiService` 解析测试与 Golden/冒烟测试），然后按仓库门禁跑 `flutter test` 并提交。
+
+---
+
 ## 10. 参考
 
 - Qwen3.5-2B 模型卡：https://huggingface.co/Qwen/Qwen3.5-2B

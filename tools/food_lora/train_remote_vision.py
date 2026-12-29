@@ -357,7 +357,21 @@ def upload_final_artifacts(run_dir=RUN_DIR, repo_id=None, token=None, api=None):
     return True
 
 
+def resolve_language_only(args):
+    """Resolve whether vision tower LoRA is disabled from args / env."""
+
+    if args.finetune_vision_layers and args.language_only_lora:
+        raise SystemExit(
+            "--finetune-vision-layers (QK_FINETUNE_VISION=1) and "
+            "--language-only-lora (QK_LANGUAGE_ONLY_LORA=1) are mutually exclusive"
+        )
+    if args.finetune_vision_layers:
+        return False
+    return bool(args.language_only_lora)
+
+
 def parse_args(argv=None):
+    argv_list = list(argv) if argv is not None else None
     parser = argparse.ArgumentParser(
         description="Train the QingKa Qwen3.5-2B vision Chinese-food LoRA."
     )
@@ -371,14 +385,31 @@ def parse_args(argv=None):
             "for the original 2B GGUF tier with export_vision_text_lora.py."
         ),
     )
-    args, _ = parser.parse_known_args(argv)
+    parser.add_argument(
+        "--finetune-vision-layers",
+        action="store_true",
+        default=os.environ.get("QK_FINETUNE_VISION", "0") == "1",
+        help=(
+            "Unfreeze the vision tower LoRA targets (finetune_vision_layers=True, "
+            "282 vision+language modules for Qwen3.5-2B). Overrides "
+            "QK_LANGUAGE_ONLY_LORA unless both flags are explicitly passed."
+        ),
+    )
+    args, _ = parser.parse_known_args(argv_list)
+    explicit_list = argv_list if argv_list is not None else list(os.sys.argv[1:])
+    if args.finetune_vision_layers and args.language_only_lora:
+        # Allow CLI --finetune-vision-layers to override a stale QK_LANGUAGE_ONLY_LORA=1
+        # environment variable unless both flags are explicitly on the command line.
+        if "--language-only-lora" in explicit_list and "--finetune-vision-layers" in explicit_list:
+            raise SystemExit("--language-only-lora and --finetune-vision-layers cannot be combined")
+        args.language_only_lora = False
     return args
 
 
 def main():
     t_start = time.time()
     args = parse_args()
-    language_only = bool(args.language_only_lora)
+    language_only = resolve_language_only(args)
     run_name = f"{RUN_NAME}_lang" if language_only else RUN_NAME
     RUN_DIR.mkdir(parents=True, exist_ok=True)
     CKPT_DIR.mkdir(exist_ok=True)
@@ -410,10 +441,12 @@ def main():
     val_file = DATA_DIR / "val.jsonl"
     val_vision_file = DATA_DIR / "val_vision.jsonl"
     val_text_file = DATA_DIR / "val_text.jsonl"
+    val_user_file = DATA_DIR / "val_user.jsonl"
 
     train_rows = read_jsonl(train_file)
     val_vision_rows = read_jsonl(val_vision_file) if val_vision_file.is_file() else []
     val_text_rows = read_jsonl(val_text_file) if val_text_file.is_file() else []
+    val_user_rows = read_jsonl(val_user_file) if val_user_file.is_file() else []
     val_rows = (
         val_vision_rows + val_text_rows
         if (val_vision_rows or val_text_rows)
@@ -421,7 +454,7 @@ def main():
     )
     missing = [
         path
-        for row in (*train_rows, *val_rows)
+        for row in (*train_rows, *val_rows, *val_user_rows)
         if (path := image_path_from_sample(row)) is not None and not Path(path).is_file()
     ]
     n_train_img = sum(1 for row in train_rows if image_path_from_sample(row))
@@ -757,7 +790,14 @@ def main():
             pred = eu.decode_json_object(out) or {}
             names = []
             if sample["task"] == "vision":
-                names = [d.get("name") for d in (pred.get("dishes") or []) if isinstance(d, dict)]
+                names = []
+                for d in (pred.get("dishes") or []):
+                    if not isinstance(d, dict):
+                        continue
+                    names.append(d.get("name"))
+                    for alt in d.get("alternatives") or []:
+                        if alt:
+                            names.append(alt)
             elif "name" in pred:
                 names = [pred.get("name")]
             else:
@@ -779,7 +819,7 @@ def main():
                     f"eval[{label}] {index}/{len(samples)} "
                     f"elapsed_min={(time.time() - t_start) / 60:.0f}"
                 )
-        scores, summary = eu.score_outputs(samples, outputs)
+        scores, summary = eu.score_outputs(samples, outputs, matcher=lib_matcher)
         summary["local_library_match"] = _lib_hit_summary(samples, outputs)
         return scores, summary, outputs
 
@@ -811,6 +851,29 @@ def main():
         except AttributeError as exc:
             qk(f"BASE_EVAL_SKIPPED {exc}")
 
+    tuned_user_summary = None
+    base_user_summary = None
+    user_eval_samples: list = []
+    if val_user_rows:
+        qk(f"STEP eval val_user rows={len(val_user_rows)}")
+        # Evaluate the full isolated user validation split by default (it is small).
+        max_user_eval = int(os.environ.get("QK_EVAL_USER_SAMPLES", "0"))
+        user_eval_samples = (
+            rng_eval.sample(val_user_rows, max_user_eval)
+            if max_user_eval > 0 and len(val_user_rows) > max_user_eval
+            else list(val_user_rows)
+        )
+        _, tuned_user_summary, _ = run_eval(user_eval_samples, "tuned_user")
+        qk("TUNED_USER " + json.dumps(tuned_user_summary["overall"], ensure_ascii=False))
+        print(eu.to_markdown(tuned_user_summary), flush=True)
+        if RUN_BASE_EVAL:
+            try:
+                with model.disable_adapter():
+                    _, base_user_summary, _ = run_eval(user_eval_samples, "base_user")
+                qk("BASE_USER " + json.dumps(base_user_summary["overall"], ensure_ascii=False))
+            except AttributeError as exc:
+                qk(f"BASE_USER_EVAL_SKIPPED {exc}")
+
     report = {
         "mode": "vision",
         "model": MODEL_NAME,
@@ -840,6 +903,10 @@ def main():
         },
         "tuned": tuned_summary,
         "base": base_summary,
+        "tuned_user": tuned_user_summary,
+        "base_user": base_user_summary,
+        "val_user_file": str(val_user_file) if val_user_rows else None,
+        "val_user_samples": len(val_user_rows),
     }
     (RUN_DIR / "eval_report.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -885,6 +952,8 @@ def main():
         "peak_vram_gb": round(peak_gb, 2),
         "tuned_overall": tuned_summary["overall"],
         "base_overall": base_summary["overall"] if base_summary else None,
+        "finetune_vision_layers": not language_only,
+        "tuned_user_overall": tuned_user_summary["overall"] if tuned_user_summary else None,
     }
     (RUN_DIR / "run_status.json").write_text(
         json.dumps(status, ensure_ascii=False, indent=2), encoding="utf-8"

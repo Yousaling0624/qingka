@@ -202,6 +202,97 @@ def load_photo_instruction(ai_service_path: Path) -> str:
     )
 
 
+def _unescape_dart_single_quoted(raw: str) -> str:
+    return (
+        raw.replace(r"\n", "\n")
+        .replace(r"\r", "\r")
+        .replace(r"\t", "\t")
+        .replace(r"\'", "'")
+        .replace(r"\\", "\\")
+    )
+
+
+@dataclass(frozen=True)
+class LocalPhotoPrompts:
+    """Route-1 decoupled local photo prompts extracted verbatim from Dart."""
+
+    system: str
+    base: str
+    ocr_prefix: str
+    ocr_suffix: str
+
+    def instruction(self, ocr_text: str | None = None) -> str:
+        """Mirror ``AiPrompts.localPhotoInstruction({ocrText})``."""
+
+        cleaned = (ocr_text or "").strip()
+        if not cleaned:
+            return self.base
+        return f"{self.base}{self.ocr_prefix}{cleaned}{self.ocr_suffix}"
+
+    def sha256_map(self) -> dict[str, str]:
+        return {
+            "localPhotoSystem": hashlib.sha256(self.system.encode("utf-8")).hexdigest(),
+            "localPhotoInstruction": hashlib.sha256(self.base.encode("utf-8")).hexdigest(),
+            "localPhotoInstructionWithOcrTemplate": hashlib.sha256(
+                f"{self.ocr_prefix}OCR{self.ocr_suffix}".encode("utf-8")
+            ).hexdigest(),
+        }
+
+
+def load_local_photo_prompts(ai_service_path: Path) -> LocalPhotoPrompts:
+    """Extract ``AiPrompts.localPhotoSystem`` and ``localPhotoInstruction``.
+
+    Reads ``ai_prompts.dart`` (or ``ai_service.dart`` directly when given a
+    standalone prompt file) so training stays aligned with the on-device
+    decoupled JSON contract (no 5 nutrition numbers, includes alternatives,
+    unit/quantity and optional offline OCR text).
+    """
+
+    system: str | None = None
+    instruction_parts: tuple[str, str, str] | None = None
+    sys_re = re.compile(
+        r"static const(?: String)? localPhotoSystem =\s*'''(?P<body>.*?)''';",
+        re.DOTALL,
+    )
+    fn_re = re.compile(
+        r"static String localPhotoInstruction\([^)]*\)\s*\{(?P<body>.*?)\n  \}",
+        re.DOTALL,
+    )
+    base_re = re.compile(r"const base =\s*'(?P<base>(?:[^'\\]|\\.)*)';")
+    tpl_re = re.compile(
+        r"return\s+'\$base(?P<prefix>(?:[^'\\]|\\.)*)\$cleaned(?P<suffix>(?:[^'\\]|\\.)*)';"
+    )
+    for path in _prompt_sources(ai_service_path):
+        if not path.is_file():
+            continue
+        source = path.read_text(encoding="utf-8")
+        m_sys = sys_re.search(source)
+        if m_sys and system is None:
+            system = m_sys.group("body").strip("\n")
+        m_fn = fn_re.search(source)
+        if m_fn and instruction_parts is None:
+            body = m_fn.group("body")
+            m_base = base_re.search(body)
+            m_tpl = tpl_re.search(body)
+            if m_base and m_tpl:
+                instruction_parts = (
+                    _unescape_dart_single_quoted(m_base.group("base")),
+                    _unescape_dart_single_quoted(m_tpl.group("prefix")),
+                    _unescape_dart_single_quoted(m_tpl.group("suffix")),
+                )
+    if system is None or instruction_parts is None:
+        raise DatasetError(
+            f"无法从 {ai_service_path} 提取 localPhotoSystem / localPhotoInstruction，"
+            "请确认 ai_prompts.dart 中的端侧拍照提示词声明格式未变。"
+        )
+    return LocalPhotoPrompts(
+        system=system,
+        base=instruction_parts[0],
+        ocr_prefix=instruction_parts[1],
+        ocr_suffix=instruction_parts[2],
+    )
+
+
 # ---------------------------------------------------------------------------
 # Food data
 # ---------------------------------------------------------------------------
