@@ -481,5 +481,19 @@ class ColabDriverTests(unittest.TestCase):
         self.assertEqual(calls["n"], 3)  # initial attempt + 2 reconnects
 
 
+class RepoPathConstantsTests(unittest.TestCase):
+    def test_repo_root_and_tools_dir_point_into_repository(self):
+        repo_root = Path(drv.__file__).resolve().parents[2]
+        self.assertEqual(drv.REPO_ROOT, repo_root)
+        self.assertEqual(drv.ROOT, repo_root)
+        self.assertEqual(drv.TOOLS_DIR, repo_root / "tools" / "food_lora")
+        self.assertTrue((drv.TOOLS_DIR / "train_remote_vision.py").is_file())
+        self.assertTrue((drv.REPO_ROOT / "assets" / "seed_foods.json").is_file())
+        self.assertTrue(drv.DATA_DIR_LOCAL.is_dir())
+        self.assertTrue(drv.IMAGES_ZIP_LOCAL.is_file())
+        for rel_local, _ in drv.REPO_ASSETS:
+            self.assertTrue((drv.REPO_ROOT / rel_local).is_file(), rel_local)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -38,7 +38,8 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 from urllib.parse import quote
 
-ROOT = Path(__file__).resolve().parents[3]
+REPO_ROOT = Path(__file__).resolve().parents[2]
+ROOT = REPO_ROOT
 TOOLS_DIR = ROOT / "tools" / "food_lora"
 DATA_DIR_LOCAL = ROOT / "build" / "food_lora_db_aligned"
 IMAGES_ZIP_LOCAL = (
