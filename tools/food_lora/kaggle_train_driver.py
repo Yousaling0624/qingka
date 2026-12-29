@@ -343,39 +343,40 @@ def prepare_local_bundle(
 
 
 def dataset_is_private_and_ready(ref: str) -> tuple[bool, str]:
-    """Verify Kaggle dataset privacy via official REST v1 view endpoint (no secret output)."""
+    """Verify Kaggle dataset privacy via official kagglesdk client (no secret output)."""
 
     try:
-        import requests
         from kaggle.api.kaggle_api_extended import KaggleApi
+        from kagglesdk.datasets.types.dataset_api_service import ApiGetDatasetRequest
 
         env = read_local_kaggle_env()
-        prev = os.environ.get("KAGGLE_API_TOKEN")
+        prev_tok = os.environ.get("KAGGLE_API_TOKEN")
+        prev_cfg = os.environ.get("KAGGLE_CONFIG_DIR")
         if env.get("KAGGLE_API_TOKEN"):
             os.environ["KAGGLE_API_TOKEN"] = env["KAGGLE_API_TOKEN"]
+        if env.get("KAGGLE_CONFIG_DIR"):
+            os.environ["KAGGLE_CONFIG_DIR"] = env["KAGGLE_CONFIG_DIR"]
         try:
             api = KaggleApi()
             api.authenticate()
-            u = api.get_config_value("username")
-            k = api.get_config_value("key")
+            owner, slug = ref.split("/", 1)
+            with api.build_kaggle_client() as client:
+                req = ApiGetDatasetRequest()
+                req.owner_slug = owner
+                req.dataset_slug = slug
+                data = client.datasets.dataset_api_client.get_dataset(req).to_dict()
         finally:
-            if prev is None:
+            if prev_tok is None:
                 os.environ.pop("KAGGLE_API_TOKEN", None)
             else:
-                os.environ["KAGGLE_API_TOKEN"] = prev
-        s = requests.Session()
-        if u and k:
-            s.auth = (u, k)
-        elif env.get("KAGGLE_API_TOKEN"):
-            s.headers["Authorization"] = f"Bearer {env['KAGGLE_API_TOKEN']}"
-        r = s.get(f"https://www.kaggle.com/api/v1/datasets/view/{ref}", timeout=30)
-        if r.status_code != 200:
-            return False, f"HTTP {r.status_code} checking dataset view"
-        data = r.json()
+                os.environ["KAGGLE_API_TOKEN"] = prev_tok
+            if prev_cfg is None:
+                os.environ.pop("KAGGLE_CONFIG_DIR", None)
+            else:
+                os.environ["KAGGLE_CONFIG_DIR"] = prev_cfg
         is_priv = data.get("isPrivate")
-        if is_priv is None:
-            is_priv = not bool(data.get("isPublic", False))
-        return (is_priv is True), f"isPrivate={is_priv} status={data.get('status', '?')}"
+        status = data.get("status") or data.get("datasetStatus") or "?"
+        return (is_priv is True), f"isPrivate={is_priv} status={status}"
     except Exception as exc:
         return False, f"privacy verification failed: {type(exc).__name__}: {str(exc)[:120]}"
 

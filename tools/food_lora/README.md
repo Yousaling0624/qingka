@@ -770,7 +770,7 @@ python tools/food_lora/merge_and_export_vision_gguf.py \
 `tools/food_lora/kaggle_train_driver.py` + `kaggle_kernel_template.py` 把路线 3 完整搬到 Kaggle Notebook（`.ipynb` 单 cell，自带 `enable_gpu: true`、`enable_internet: true`、`machine_shape: NvidiaTeslaT4`、`-t 43200` 12 小时超时）：
 
 - **隐私与数据**：
-  - 本地 `build/food_lora_full_vision/` 的 `train.jsonl` / `val*.jsonl` / `manifest.json` + 代码脚本 + `user_photos/`（打包为顶层 `user_photos.zip`）上传到 **Kaggle 私有数据集**（默认 `<user>/qingka-full-vision-data`），驱动会用 Kaggle API `/api/v1/datasets/view` 校验 `isPrivate == True` 才会 push kernel。36 张用户照片绝不会传到公开 HF 仓。
+  - 本地 `build/food_lora_full_vision/` 的 `train.jsonl` / `val*.jsonl` / `manifest.json` + 代码脚本 + `user_photos/`（打包为顶层 `user_photos.zip`）上传到 **Kaggle 私有数据集**（默认 `<user>/qingka-full-vision-data`），驱动会通过官方 `kagglesdk` `get_dataset` 接口校验 `isPrivate == True` 才会 push kernel。36 张用户照片绝不会传到公开 HF 仓。
   - 222 MB 公共图包不上传 Kaggle 数据集：kernel 启动时直接从公开 HF 仓 `yousa0624/qingka-food-vision-2b-lora-full` 的 `dataset/vision_images.zip` 下载解压到 `/kaggle/working/vision_images/`。
   - jsonl 内嵌图片路径在 VM 端统一重写为 `/kaggle/working/vision_images/...`（自动兼容本机 Git Bash 的 `C:/Program Files/Git/content/...` 前缀污染），落盘前预检缺失图片数必须为 0。
 - **HF Token 传递**：默认通过**另一个独立的 Kaggle 私有 secret 数据集**（`<user>/qingka-route3-hf-token`，只含 `hf_token.txt`）挂载；若账号在 Kaggle Secrets 中配置了 `HF_TOKEN`，kernel 也会优先尝试 `UserSecretsClient().get_secret("HF_TOKEN")`。token 只写进 kernel 进程内存 `os.environ["HF_TOKEN"]`，不嵌入 notebook 源码、不写入 `/kaggle/working` 文件，日志输出统一脱敏。
