@@ -125,7 +125,7 @@ def parse_kernel_status(text: str) -> str:
         "RUNNING",
         "QUEUED",
     )
-    m = re.search(r"KernelStatus\.([A-Z_]+)", text, flags=re.IGNORECASE)
+    m = re.search(r"Kernel(?:Worker)?Status\.([A-Z_]+)", text, flags=re.IGNORECASE)
     if m:
         state = m.group(1).upper()
         for k in known:

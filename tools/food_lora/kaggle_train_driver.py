@@ -481,7 +481,7 @@ def list_remote_checkpoints(repo_id: str) -> dict[str, Any]:
 
 def print_status_once(kernel_ref: str, hf_ckpt_repo: str, env: dict[str, str]) -> str:
     out = run_kaggle_cli(["kernels", "status", kernel_ref], env, check=False, timeout=60)
-    if not kt.re.search(r"KernelStatus\.", out, flags=kt.re.IGNORECASE) and is_transient_error(out):
+    if not re.search(r"Kernel(?:Worker)?Status\.", out, flags=re.IGNORECASE) and is_transient_error(out):
         print(f"[status] transient network/SSL error while polling status; treating as UNKNOWN: {out.strip()[:120]}", flush=True)
         state = "UNKNOWN"
     else:

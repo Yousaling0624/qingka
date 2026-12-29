@@ -163,6 +163,7 @@ class NotebookExecAndRetryTest(unittest.TestCase):
         self.assertEqual(kt.parse_kernel_status("Traceback ... SSLError: SSL_ERROR_SYSCALL ..."), "UNKNOWN")
         self.assertEqual(kt.parse_kernel_status("yousa has status 'KernelStatus.ERROR'"), "ERROR")
         self.assertEqual(kt.parse_kernel_status("yousa has status 'KernelStatus.RUNNING'"), "RUNNING")
+        self.assertEqual(kt.parse_kernel_status('yousa has status "KernelWorkerStatus.QUEUED"'), "QUEUED")
 
     def test_run_kaggle_cli_retries_transient_ssl(self):
         import subprocess
