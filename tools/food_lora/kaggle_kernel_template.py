@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
@@ -156,6 +157,183 @@ def safe_extract_zip(zip_path: Path, dest: Path) -> int:
     return count
 
 
+def safe_extract_tar(tar_path: Path, dest: Path) -> int:
+    """Extract a ``.tar.gz``/``.tgz``/``.tar`` archive safely (no path traversal)."""
+
+    import tarfile
+
+    dest.mkdir(parents=True, exist_ok=True)
+    root = dest.resolve()
+    with tarfile.open(tar_path, "r:*") as tf:
+        members = tf.getmembers()
+        for m in members:
+            target = (dest / m.name).resolve()
+            if root != target and root not in target.parents:
+                raise RuntimeError(f"unsafe tar member: {m.name}")
+            if m.islnk() or m.issym():
+                raise RuntimeError(f"refusing link in tar member: {m.name}")
+        try:
+            tf.extractall(dest, filter="data")
+        except TypeError:  # Python < 3.12 fallback
+            tf.extractall(dest)
+        return len(members)
+
+
+def summarize_input_tree(kinput: Path, max_lines: int = 120) -> str:
+    """Return a shallow directory listing summary (paths only, never file contents)."""
+
+    lines: list[str] = []
+    if not kinput.is_dir():
+        return f"{kinput} (missing)"
+    for p in sorted(kinput.rglob("*")):
+        try:
+            rel = p.relative_to(kinput)
+        except ValueError:
+            continue
+        if len(rel.parts) > 5:
+            continue
+        kind = "d" if p.is_dir() else "f"
+        lines.append(f"{kind}:{rel.as_posix()}")
+        if len(lines) >= max_lines:
+            lines.append(f"... (truncated at {max_lines} entries)")
+            break
+    return f"{kinput} entries={len(lines)} -> " + ", ".join(lines)
+
+
+def _is_data_dir(p: Path) -> bool:
+    return p.is_dir() and (p / "train.jsonl").is_file() and (p / "train_remote_vision.py").is_file()
+
+
+def locate_training_data(kinput: Path, data_slug: str = "", work_extract_dir: Path | None = None) -> tuple[Path | None, Path | None]:
+    """Locate training data under ``/kaggle/input`` (any nesting depth).
+
+    Supports both layouts:
+    - Loose files (Kaggle auto-extracts ``.zip``/``.tar.gz`` uploads into directories,
+      possibly nested like ``user_photos/user_photos/...`` or mounted at
+      ``/kaggle/input/datasets/<owner>/<slug>``): returns ``(data_dir, None)``.
+    - Unextracted archive (``*.tar.gz``/``.tgz``/``*.zip``) containing ``train.jsonl``:
+      extracts into ``work_extract_dir`` and returns ``(extracted_root, archive_path)``.
+
+    Prefers directories matching ``data_slug`` over unrelated datasets.
+    Returns ``(None, None)`` when nothing is found.
+    """
+
+    if not kinput.is_dir():
+        return None, None
+
+    # 1. Direct slug candidates (both legacy /kaggle/input/<slug> and new /kaggle/input/datasets/<owner>/<slug>).
+    direct_candidates: list[Path] = []
+    for base in (kinput / data_slug,):
+        if data_slug and _is_data_dir(base):
+            direct_candidates.append(base)
+    if data_slug and (kinput / "datasets").is_dir():
+        for owner_dir in sorted((kinput / "datasets").iterdir()):
+            if owner_dir.is_dir() and _is_data_dir(owner_dir / data_slug):
+                direct_candidates.append(owner_dir / data_slug)
+    if direct_candidates:
+        return direct_candidates[0], None
+
+    # 2. Recursive search for loose extracted directories (any mount layout).
+    loose_dirs = [p.parent for p in sorted(kinput.rglob("train.jsonl")) if _is_data_dir(p.parent)]
+    if loose_dirs:
+        if data_slug:
+            matching = [d for d in loose_dirs if data_slug in d.parts or data_slug in d.as_posix()]
+            if matching:
+                return matching[0], None
+        return loose_dirs[0], None
+
+    # 3. Archive layout: find *.tar.gz / *.tgz / *.zip that contain train.jsonl.
+    import zipfile
+
+    archives: list[Path] = []
+    for pattern in ("*.tar.gz", "*.tgz", "*.tar", "*.zip"):
+        archives.extend(sorted(kinput.rglob(pattern)))
+    if data_slug:
+        archives.sort(key=lambda a: (0 if data_slug in a.name else 1, a.as_posix()))
+    for arch in archives:
+        try:
+            if arch.suffix.lower() == ".zip":
+                with zipfile.ZipFile(arch) as zf:
+                    names = zf.namelist()
+            else:
+                import tarfile
+
+                with tarfile.open(arch, "r:*") as tf:
+                    names = tf.getnames()
+            if not any(Path(n).name == "train.jsonl" for n in names):
+                continue
+            dest = work_extract_dir or (Path("/kaggle/working") / "extracted_training_data")
+            if dest.exists():
+                shutil.rmtree(dest)
+            dest.mkdir(parents=True, exist_ok=True)
+            if arch.suffix.lower() == ".zip":
+                safe_extract_zip(arch, dest)
+            else:
+                safe_extract_tar(arch, dest)
+            # The archive itself may wrap everything in a single top-level folder.
+            candidates = [dest] + [p.parent for p in sorted(dest.rglob("train.jsonl"))]
+            for c in candidates:
+                if _is_data_dir(c):
+                    return c, arch
+            if (dest / "train.jsonl").is_file():
+                return dest, arch
+        except Exception as exc:
+            print(f"[QK] skip unreadable archive {arch.name}: {type(exc).__name__}", flush=True)
+            continue
+    return None, None
+
+
+def stage_user_photos(data_src: Path, images_root: Path) -> dict[str, int]:
+    """Ensure private user photos end up at ``<images_root>/user_photos/<name>``.
+
+    Handles ``user_photos.zip`` (when still zipped) AND Kaggle's auto-extracted loose
+    files (including double-nested ``user_photos/user_photos/*.png`` produced when
+    Kaggle extracts an inner zip whose members already start with ``user_photos/``).
+    """
+
+    images_root.mkdir(parents=True, exist_ok=True)
+    n_zip = 0
+    for user_zip in sorted(data_src.rglob("user_photos.zip")):
+        n_zip += safe_extract_zip(user_zip, images_root)
+
+    copied = 0
+    # Collect loose image files under any user_photos/ directory in data_src and images_root.
+    candidates: list[Path] = []
+    for root in (data_src, images_root):
+        for p in root.rglob("*"):
+            if not p.is_file() or p.suffix.lower() not in IMAGE_EXTS:
+                continue
+            parts_lower = [part.lower() for part in p.relative_to(root).parts]
+            if "user_photos" in parts_lower:
+                candidates.append((root, p, parts_lower))
+
+    for root, p, parts_lower in candidates:
+        rel_parts = p.relative_to(root).parts
+        idx = max(i for i, part in enumerate(parts_lower) if part == "user_photos")
+        rel = Path(*rel_parts[idx + 1 :])
+        if not rel.parts:
+            continue
+        dest = images_root / "user_photos" / rel
+        if dest.resolve() == p.resolve():
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(p, dest)
+        copied += 1
+
+    # Clean accidental nested user_photos/user_photos after merging so lookups are deterministic.
+    nested = images_root / "user_photos" / "user_photos"
+    if nested.is_dir():
+        for sub in sorted(nested.rglob("*")):
+            if sub.is_file():
+                rel = sub.relative_to(nested)
+                target = images_root / "user_photos" / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if not target.exists():
+                    shutil.copy2(sub, target)
+        shutil.rmtree(nested)
+    return {"zip_members": n_zip, "loose_copied": copied}
+
+
 # ---------------------------------------------------------------------------
 # Below runs on Kaggle VM only when main() is invoked by the notebook cell.
 # ---------------------------------------------------------------------------
@@ -251,16 +429,18 @@ def run_kaggle_workflow(cfg: dict) -> None:
     os.environ["HF_TOKEN"] = hf_tok
     os.environ["HUGGING_FACE_HUB_TOKEN"] = hf_tok
 
-    # Locate the private training dataset (contains train.jsonl + user_photos.zip).
-    data_src = None
+    # Locate the private training dataset (contains train.jsonl + code + user photos).
+    # Kaggle mounts datasets at /kaggle/input/<slug> or /kaggle/input/datasets/<owner>/<slug>
+    # and may auto-extract uploaded zips into nested loose directories.
+    qk("INPUT_SUMMARY " + summarize_input_tree(KINPUT, max_lines=80))
     data_slug = (cfg.get("dataset_ref") or "").split("/")[-1]
-    for cand in ([KINPUT / data_slug] if data_slug else []) + sorted(KINPUT.iterdir() if KINPUT.is_dir() else []):
-        if cand.is_dir() and (cand / "train.jsonl").is_file():
-            data_src = cand
-            break
+    data_src, data_archive = locate_training_data(KINPUT, data_slug=data_slug, work_extract_dir=WORK / "training_pkg")
     if data_src is None:
-        raise RuntimeError(f"training dataset input not found under {KINPUT}")
-    qk(f"dataset input dir={data_src.name} files={sorted(p.name for p in data_src.iterdir())[:20]}")
+        raise RuntimeError(f"training dataset input not found under {KINPUT}; summary={summarize_input_tree(KINPUT, max_lines=40)}")
+    qk(
+        f"dataset input dir={data_src} archive={data_archive.name if data_archive else None} "
+        f"files={sorted(p.name for p in data_src.iterdir())[:20]}"
+    )
 
     # ------------------------------------------------------------------
     # 1. Public images from HF + private user photos from dataset package
@@ -279,11 +459,8 @@ def run_kaggle_workflow(cfg: dict) -> None:
     )
     qk(f"public images zip ready in {time.time() - t0:.0f}s size={Path(zip_path).stat().st_size}")
     n_pub = safe_extract_zip(Path(zip_path), IMAGES_ROOT)
-    user_zip = data_src / "user_photos.zip"
-    n_user_zip = 0
-    if user_zip.is_file():
-        n_user_zip = safe_extract_zip(user_zip, IMAGES_ROOT)
-    qk(f"images extracted public_members={n_pub} user_zip_members={n_user_zip}")
+    photo_stats = stage_user_photos(data_src, IMAGES_ROOT)
+    qk(f"images extracted public_members={n_pub} user_photos={photo_stats}")
 
     # ------------------------------------------------------------------
     # 2. Place code + seed files into REPO layout and rewrite jsonl paths
@@ -292,8 +469,17 @@ def run_kaggle_workflow(cfg: dict) -> None:
     assets_dst = REPO / "assets"
     data_code_dst = REPO / "lib" / "core" / "data"
     models_dst = REPO / "lib" / "core" / "models"
-    for d in (tools_dst, assets_dst, data_code_dst, models_dst, DATA_DIR):
+    RUN_DIR.mkdir(parents=True, exist_ok=True)
+    for d in (tools_dst, assets_dst, data_code_dst, models_dst, DATA_DIR, RUN_DIR):
         d.mkdir(parents=True, exist_ok=True)
+
+    def find_asset(name: str) -> Path | None:
+        direct = data_src / name
+        if direct.is_file():
+            return direct
+        hits = sorted(p for p in data_src.rglob(name) if p.is_file())
+        return hits[0] if hits else None
+
     for py_name in (
         "train_remote_vision.py",
         "eval_utils.py",
@@ -301,8 +487,8 @@ def run_kaggle_workflow(cfg: dict) -> None:
         "export_vision_text_lora.py",
         "merge_and_export_vision_gguf.py",
     ):
-        src = data_src / py_name
-        if not src.is_file():
+        src = find_asset(py_name)
+        if src is None:
             raise RuntimeError(f"missing code file in dataset package: {py_name}")
         shutil.copy2(src, tools_dst / py_name)
     for flat_name, dest in (
@@ -310,17 +496,22 @@ def run_kaggle_workflow(cfg: dict) -> None:
         ("meal_combos.dart", data_code_dst / "meal_combos.dart"),
         ("local_model.dart", models_dst / "local_model.dart"),
     ):
-        if (data_src / flat_name).is_file():
-            shutil.copy2(data_src / flat_name, dest)
+        src = find_asset(flat_name)
+        if src is not None:
+            shutil.copy2(src, dest)
 
     target_root = IMAGES_ROOT.as_posix()
     for name in ("train.jsonl", "val.jsonl", "val_vision.jsonl", "val_text.jsonl", "val_user.jsonl"):
-        src = data_src / name
-        if src.is_file():
+        src = find_asset(name)
+        if src is not None:
             (DATA_DIR / name).write_text(rewrite_dataset_jsonl(src.read_text(encoding="utf-8"), target_root), encoding="utf-8")
-    shutil.copy2(data_src / "manifest.json", DATA_DIR / "manifest.json")
+    manifest_src = find_asset("manifest.json")
+    if manifest_src is not None:
+        shutil.copy2(manifest_src, DATA_DIR / "manifest.json")
+        manifest = json.loads((DATA_DIR / "manifest.json").read_text(encoding="utf-8"))
+    else:
+        manifest = {}
     # Patch manifest image_prefix for consistency (not used for path resolution).
-    manifest = json.loads((DATA_DIR / "manifest.json").read_text(encoding="utf-8"))
     manifest["image_prefix"] = target_root
     (DATA_DIR / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -345,7 +536,16 @@ def run_kaggle_workflow(cfg: dict) -> None:
         r = subprocess.run([smi, "-L"], capture_output=True, text=True, timeout=30)
         qk("nvidia-smi -L: " + r.stdout.strip().replace("\n", " | "))
     log_run([PY, "-m", "pip", "install", "--break-system-packages", "--upgrade", "-qqq", "uv"], LOGS / "install.log")
-    uv = shutil.which("uv") or str(Path(PY).parent / "uv")
+    uv = (
+        shutil.which("uv")
+        or str(Path(PY).parent / "uv")
+        or str(Path.home() / ".local" / "bin" / "uv")
+    )
+    if not Path(uv).is_file():
+        for cand in (Path(PY).parent / "uv", Path.home() / ".local" / "bin" / "uv"):
+            if cand.is_file():
+                uv = str(cand)
+                break
     try:
         import numpy
         import PIL
@@ -490,7 +690,11 @@ def run_gguf_stage(cfg, qk, WORK: Path, RUN_DIR: Path, LOGS: Path, uv: str, PY: 
     run_cwd(["cmake", "--build", "build", "--config", "Release", "--target", "llama-quantize", "-j", "8"], LOGS / "llama_build.log", cwd=llama_dir, timeout=2400)
     quant_bin = llama_dir / "build" / "bin" / "llama-quantize"
     if not quant_bin.is_file():
-        raise RuntimeError(f"llama-quantize binary not found at {quant_bin}")
+        hits = sorted(p for p in llama_dir.rglob("llama-quantize") if p.is_file())
+        if hits:
+            quant_bin = hits[0]
+        else:
+            raise RuntimeError(f"llama-quantize binary not found under {llama_dir}")
 
     qk("STEP GGUF: install gguf/converter deps into main env (proven transformers==5.2.0 + tokenizers pin)")
     run_cwd(

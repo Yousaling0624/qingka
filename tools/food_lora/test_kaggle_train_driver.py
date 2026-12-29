@@ -134,6 +134,104 @@ class MetadataAndNotebookTest(unittest.TestCase):
             self.assertEqual((paths["secret_dataset_dir"] / "hf_token.txt").read_text(encoding="utf-8"), secret)
 
 
+class KaggleMountLayoutTest(unittest.TestCase):
+    def _make_dataset_tree(self, root: Path, *, nested_user_photos: bool = True, zipped: bool = False):
+        root.mkdir(parents=True, exist_ok=True)
+        (root / "train.jsonl").write_text(json.dumps({"id": "x", "messages": []}) + "\n", encoding="utf-8")
+        (root / "manifest.json").write_text('{"splits":{}}', encoding="utf-8")
+        (root / "train_remote_vision.py").write_text("# code\n", encoding="utf-8")
+        (root / "merge_and_export_vision_gguf.py").write_text("# code\n", encoding="utf-8")
+        if zipped:
+            with zipfile.ZipFile(root / "user_photos.zip", "w") as zf:
+                zf.writestr("user_photos/u00_00000.png", b"\x89PNG\r\n\x1a\n")
+                zf.writestr("user_photos/u00_00001.png", b"\x89PNG\r\n\x1a\n")
+        elif nested_user_photos:
+            # Kaggle auto-extracts user_photos.zip (members start with user_photos/) into a dir
+            # named after the zip, producing user_photos/user_photos/*.png.
+            up = root / "user_photos" / "user_photos"
+            up.mkdir(parents=True)
+            (up / "u00_00000.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+            (up / "u00_00001.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        else:
+            up = root / "user_photos"
+            up.mkdir(parents=True)
+            (up / "u00_00000.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+            (up / "u00_00001.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    def test_locate_loose_under_new_datasets_mount_and_stage_nested_user_photos(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            kinput = Path(tmp) / "input"
+            data = kinput / "datasets" / "yousaling0624" / "qingka-full-vision-data"
+            secret = kinput / "datasets" / "yousaling0624" / "secret-ds"
+            self._make_dataset_tree(data, nested_user_photos=True)
+            secret.mkdir(parents=True)
+            (secret / "hf_token.txt").write_text("hf_SECRET_SHOULD_NOT_BE_READ\n", encoding="utf-8")
+            found, archive = kt.locate_training_data(kinput, data_slug="qingka-full-vision-data")
+            self.assertEqual(found, data)
+            self.assertIsNone(archive)
+
+            summary = kt.summarize_input_tree(kinput)
+            self.assertIn("datasets/yousaling0624/qingka-full-vision-data/train.jsonl", summary)
+            self.assertNotIn("hf_SECRET_SHOULD_NOT_BE_READ", summary)
+
+            images = Path(tmp) / "working" / "vision_images"
+            stats = kt.stage_user_photos(found, images)
+            self.assertEqual(stats["loose_copied"], 2)
+            self.assertTrue((images / "user_photos" / "u00_00000.png").is_file())
+            self.assertTrue((images / "user_photos" / "u00_00001.png").is_file())
+            self.assertFalse((images / "user_photos" / "user_photos").exists())
+
+    def test_locate_legacy_slug_mount_with_flat_user_photos(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            kinput = Path(tmp) / "input"
+            data = kinput / "qingka-full-vision-data"
+            self._make_dataset_tree(data, nested_user_photos=False)
+            found, archive = kt.locate_training_data(kinput, data_slug="qingka-full-vision-data")
+            self.assertEqual(found, data)
+            self.assertIsNone(archive)
+            images = Path(tmp) / "working" / "vision_images"
+            stats = kt.stage_user_photos(found, images)
+            self.assertEqual(stats["loose_copied"], 2)
+            self.assertTrue((images / "user_photos" / "u00_00000.png").is_file())
+
+    def test_locate_archive_layout_tar_gz_and_zip(self):
+        import tarfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            kinput = Path(tmp) / "input" / "datasets" / "owner"
+            src = Path(tmp) / "src" / "pkg"
+            self._make_dataset_tree(src, zipped=True)
+            kinput.mkdir(parents=True)
+            tar_path = kinput / "qingka-full-vision-data.tar.gz"
+            with tarfile.open(tar_path, "w:gz") as tf:
+                tf.add(src, arcname="qingka-full-vision-data")
+            found, archive = kt.locate_training_data(
+                Path(tmp) / "input", data_slug="qingka-full-vision-data", work_extract_dir=Path(tmp) / "extract"
+            )
+            self.assertIsNotNone(found)
+            self.assertEqual(archive, tar_path)
+            self.assertTrue((found / "train.jsonl").is_file())
+            images = Path(tmp) / "working" / "vision_images"
+            stats = kt.stage_user_photos(found, images)
+            self.assertEqual(stats["zip_members"], 2)
+            self.assertTrue((images / "user_photos" / "u00_00000.png").is_file())
+
+    def test_locate_archive_layout_zip_without_outer_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            kinput = Path(tmp) / "input" / "qingka-full-vision-data"
+            kinput.mkdir(parents=True)
+            z = kinput / "bundle.zip"
+            with zipfile.ZipFile(z, "w") as zf:
+                zf.writestr("train.jsonl", "{}\n")
+                zf.writestr("train_remote_vision.py", "# code\n")
+                zf.writestr("user_photos.zip", b"")
+            found, archive = kt.locate_training_data(
+                Path(tmp) / "input", data_slug="qingka-full-vision-data", work_extract_dir=Path(tmp) / "extract"
+            )
+            self.assertEqual(found, Path(tmp) / "extract")
+            self.assertEqual(archive, z)
+
+
 class NotebookExecAndRetryTest(unittest.TestCase):
     def test_config_with_true_false_none_and_unicode_execs_cleanly(self):
         cfgs = [
