@@ -13,6 +13,7 @@ import 'package:llamadart/llamadart.dart'
 
 import '../db/app_database.dart';
 import '../models/local_model.dart';
+import '../models/recognition_progress.dart';
 import '../models/models.dart';
 import 'local_model_runtime.dart';
 import 'local_model_store.dart';
@@ -592,8 +593,33 @@ class LocalModelService extends ChangeNotifier {
         }
         throw LocalModelException(_describeLoraSaveError(error));
       }
-      await _unloadLocked();
+      await _applyLoraChangeLocked();
     });
+  }
+
+  /// Applies current LoRA preferences to an already-loaded model via hot-swap
+  /// when possible, otherwise falls back to unloading so next inference loads
+  /// with the updated adapter configuration.
+  Future<void> _applyLoraChangeLocked({bool allowHotSwap = true}) async {
+    final loadedTier = _state.loadedTier;
+    if (allowHotSwap &&
+        _runtime.isLoaded &&
+        loadedTier != null &&
+        loadedTier.supportsCustomLora) {
+      final active = _state.isLoraActive ? _state.loraAdapter!.path : null;
+      try {
+        final ok = await _runtime.updateLora(
+          loraPath: active,
+          loraScale: _state.loraScale,
+        );
+        if (ok && _runtime.isLoaded && _state.loadedTier == loadedTier) {
+          return;
+        }
+      } catch (_) {
+        // Fall back to reloading on next inference below.
+      }
+    }
+    await _unloadLocked();
   }
 
   /// Sets the LoRA adapter strength (clamped to the catalog range). Reloads
@@ -625,7 +651,7 @@ class LocalModelService extends ChangeNotifier {
         }
         throw LocalModelException(_describeLoraSaveError(error));
       }
-      await _unloadLocked();
+      await _applyLoraChangeLocked();
     });
   }
 
@@ -640,7 +666,21 @@ class LocalModelService extends ChangeNotifier {
         throw LocalModelException(_downloadBusyMessage('移除 LoRA 适配器'));
       }
       if (_state.loraAdapter == null) return;
-      await _unloadLocked();
+      final loadedTier = _state.loadedTier;
+      var hotRemoved = false;
+      if (_runtime.isLoaded &&
+          loadedTier != null &&
+          loadedTier.supportsCustomLora) {
+        try {
+          hotRemoved = await _runtime.updateLora(
+            loraPath: null,
+            loraScale: _state.loraScale,
+          );
+        } catch (_) {
+          hotRemoved = false;
+        }
+      }
+      if (!hotRemoved) await _unloadLocked();
       await _store.removeLora();
       try {
         await _getDb().setSetting(SettingsKeys.localModelLoraEnabled, '');
@@ -1267,6 +1307,7 @@ class LocalModelService extends ChangeNotifier {
     required int maxTokens,
     double temperature = 0.1,
     bool jsonMode = true,
+    void Function(RecognitionProgress)? onProgress,
   }) async {
     await initialize();
     if (!_state.supported) {
@@ -1290,6 +1331,21 @@ class LocalModelService extends ChangeNotifier {
       throw LocalModelException('本地模型文件不完整，请重新下载 ${tier.label}');
     }
 
+    final needsModelLoad = _state.loadedTier != tier || !_runtime.isLoaded;
+    final loraPathForLoad = tier.supportsCustomLora && _state.isLoraActive
+        ? _state.loraAdapter!.path
+        : null;
+    if (needsModelLoad) {
+      onProgress?.call(
+        RecognitionProgress(
+          stage: loraPathForLoad != null
+              ? RecognitionStage.loadingLora
+              : RecognitionStage.loadingModel,
+          message: loraPathForLoad != null ? '正在加载本地模型并挂载 LoRA' : null,
+          maxTokens: maxTokens,
+        ),
+      );
+    }
     return _exclusive(() async {
       await _ensureLoadedLocked(tier, paths);
       try {
@@ -1299,6 +1355,7 @@ class LocalModelService extends ChangeNotifier {
           maxTokens: maxTokens,
           temperature: temperature,
           jsonMode: jsonMode,
+          onProgress: onProgress,
         );
       } on LocalModelException {
         rethrow;

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qingka/core/db/app_database.dart';
 import 'package:qingka/core/models/models.dart';
+import 'package:qingka/core/models/recognition_progress.dart';
 import 'package:qingka/core/providers.dart';
 import 'package:qingka/core/services/ai_service.dart';
 import 'package:qingka/core/services/local_model_service.dart';
@@ -39,6 +40,7 @@ class _FakeAiService extends AiService {
     required String message,
     required List<AiFoodItem> draft,
     required AiConfig config,
+    void Function(RecognitionProgress)? onProgress,
   }) {
     messages.add(message);
     drafts.add(List.of(draft));

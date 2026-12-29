@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qingka/core/db/app_database.dart';
 import 'package:qingka/core/models/models.dart';
+import 'package:qingka/core/models/recognition_progress.dart';
 import 'package:qingka/core/providers.dart';
 import 'package:qingka/core/services/ai_service.dart';
 import 'package:qingka/core/theme/app_theme.dart';
@@ -23,6 +24,7 @@ class _StubPhotoAiService extends AiService {
   Future<AiFoodResult> analyzeImage({
     required String path,
     required AiConfig config,
+    void Function(RecognitionProgress)? onProgress,
   }) async {
     analyzeCalls++;
     return result;

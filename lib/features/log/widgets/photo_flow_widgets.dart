@@ -49,6 +49,7 @@ class _AiItemCard extends StatefulWidget {
     required this.onEditGrams,
     required this.onRemove,
     required this.onSplit,
+    this.unmatchedPanel,
   });
 
   final AiFoodItem item;
@@ -56,6 +57,7 @@ class _AiItemCard extends StatefulWidget {
   final VoidCallback onEditGrams;
   final VoidCallback onRemove;
   final VoidCallback onSplit;
+  final Widget? unmatchedPanel;
 
   @override
   State<_AiItemCard> createState() => _AiItemCardState();
@@ -116,11 +118,12 @@ class _AiItemCardState extends State<_AiItemCard> {
                 ),
               ),
               SizedBox(width: t.space.sm),
-              AppTag(
-                label: '置信度 $confidenceLabel',
-                foreground: confidenceColor,
-                background: confidenceBackground,
-              ),
+              if (widget.unmatchedPanel == null)
+                AppTag(
+                  label: item.fromLibrary ? '食物库' : '置信度 $confidenceLabel',
+                  foreground: confidenceColor,
+                  background: confidenceBackground,
+                ),
               SizedBox(width: t.space.xxs),
               AppIconButton(
                 icon: Icons.edit_rounded,
@@ -141,6 +144,7 @@ class _AiItemCardState extends State<_AiItemCard> {
               ),
             ],
           ),
+          ?widget.unmatchedPanel,
           SizedBox(height: t.space.md),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,

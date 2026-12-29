@@ -1,6 +1,7 @@
 import '../db/app_database.dart';
 import '../models/food_units.dart';
 import '../models/models.dart';
+import '../models/recognition_progress.dart';
 import 'ai_service.dart';
 import 'food_library_service.dart';
 import 'food_name_matcher.dart';
@@ -25,18 +26,32 @@ class DescribeLogService {
     required String message,
     required List<AiFoodItem> draft,
     required AiConfig config,
+    void Function(RecognitionProgress)? onProgress,
   }) async {
     final result = await _ai.describeMeal(
       message: message,
       draft: draft,
       config: config,
+      onProgress: onProgress,
+    );
+    onProgress?.call(
+      const RecognitionProgress(
+        stage: RecognitionStage.matchingLibrary,
+        message: '正在匹配本地食物库',
+      ),
     );
     final withUnits = _carryDraftUnits(result.items, draft);
-    final resolved = await _resolveItems(withUnits);
+    final strict =
+        config.effectiveStrictLibraryMatch ||
+        result.local ||
+        result.fallbackFromCloud;
+    final resolved = strict
+        ? await _resolveItemsStrict(withUnits)
+        : await _resolveItems(withUnits);
     if (resolved.isEmpty && result.items.isNotEmpty) {
       throw AiException('无法解析食物营养，请换个说法再试一次');
     }
-    if (!result.mock) {
+    if (!result.mock && !strict) {
       // Dishes the library did not know are AI estimates; store them right
       // away (best-effort) so they are searchable next time and reused on
       // save instead of being estimated again.
@@ -107,6 +122,18 @@ class DescribeLogService {
   /// contained by, the described label.
   static FoodUnit? matchUnit(List<FoodUnit> units, String label) =>
       matchFoodUnit(units, label);
+
+  Future<List<AiFoodItem>> _resolveItemsStrict(List<AiFoodItem> items) async {
+    final library = FoodLibraryService(_db, _ai);
+    final matches = await library.resolveStrictItems(items);
+    final out = <AiFoodItem>[];
+    for (final match in matches) {
+      if (match.matched || match.item.calories > 0) {
+        out.add(match.item);
+      }
+    }
+    return out;
+  }
 
   Future<List<AiFoodItem>> _resolveItems(List<AiFoodItem> items) async {
     final resolved = <AiFoodItem>[];

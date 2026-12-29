@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:llamadart/llamadart.dart';
 
 import '../models/local_model.dart';
+import '../models/recognition_progress.dart';
 import '../utils/gguf_metadata.dart';
 
 /// User-facing failure from local model loading, inference or download.
@@ -73,6 +74,15 @@ abstract class LocalModelRuntime {
     required int maxTokens,
     required double temperature,
     required bool jsonMode,
+    void Function(RecognitionProgress)? onProgress,
+  });
+
+  /// Hot-swaps the external GGUF LoRA adapter on the already-loaded model
+  /// without reloading the base weights. Returns true when applied in place;
+  /// false when hot-swap is unsupported or the runtime reloaded the model.
+  Future<bool> updateLora({
+    String? loraPath,
+    double loraScale = LocalModelCatalog.loraDefaultScale,
   });
 
   Future<void> unload();
@@ -100,7 +110,10 @@ abstract class LocalInferenceEngine {
     required int maxTokens,
     required double temperature,
     required bool jsonMode,
+    void Function(RecognitionProgress)? onProgress,
   });
+
+  Future<void> updateLora({String? loraPath, required double loraScale});
 
   Future<LocalEngineReport?> loadReport();
 
@@ -344,6 +357,7 @@ class LlamaLocalRuntime implements LocalModelRuntime {
     required int maxTokens,
     required double temperature,
     required bool jsonMode,
+    void Function(RecognitionProgress)? onProgress,
   }) async {
     final loadedEngine = _engine;
     if (loadedEngine == null) {
@@ -361,6 +375,7 @@ class LlamaLocalRuntime implements LocalModelRuntime {
           maxTokens: maxTokens,
           temperature: temperature,
           jsonMode: jsonMode,
+          onProgress: onProgress,
         );
         if (raw.trim().isEmpty && _canFallbackFrom(deviceAtStart)) {
           // An empty accelerator reply is treated like a decode failure.
@@ -411,6 +426,7 @@ class LlamaLocalRuntime implements LocalModelRuntime {
     required int maxTokens,
     required double temperature,
     required bool jsonMode,
+    void Function(RecognitionProgress)? onProgress,
   }) async {
     // llamadart's native JSON-schema provider is qualified only for canonical
     // Qwen3 templates on macOS arm64 CPU, and LiteRT-LM has no GBNF grammar
@@ -419,12 +435,22 @@ class LlamaLocalRuntime implements LocalModelRuntime {
     // LiteRT-LM answer best-effort JSON while llama.cpp keeps strict grammar
     // constraints.
     final engineJsonMode = jsonMode && !_isLiteRtLm;
+    final hasImage = messages.any((m) => m.imagePath != null);
+    onProgress?.call(
+      RecognitionProgress(
+        stage: hasImage
+            ? RecognitionStage.encodingVision
+            : RecognitionStage.analyzingText,
+        maxTokens: maxTokens,
+      ),
+    );
     try {
       return await engine.complete(
         messages: messages,
         maxTokens: maxTokens,
         temperature: temperature,
         jsonMode: engineJsonMode,
+        onProgress: onProgress,
       );
     } finally {
       if (_isLiteRtLm) {
@@ -637,6 +663,45 @@ class LlamaLocalRuntime implements LocalModelRuntime {
   }
 
   @override
+  Future<bool> updateLora({
+    String? loraPath,
+    double loraScale = LocalModelCatalog.loraDefaultScale,
+  }) async {
+    final previousPath = _loraPath;
+    _loraPath = loraPath;
+    _loraScale = loraScale;
+    final engine = _engine;
+    final tier = _tier;
+    if (engine == null) return true;
+    if (_isLiteRtLm || tier == null || !tier.supportsCustomLora) return false;
+    try {
+      await engine.updateLora(loraPath: loraPath, loraScale: loraScale);
+      return true;
+    } catch (_) {
+      // Hot-swap failed (backend refusal or adapter mismatch): reload the base
+      // model cleanly so the stored LoRA configuration still applies.
+      try {
+        final nextPath = _loraPath;
+        final nextScale = _loraScale;
+        await load(
+          tier: tier,
+          modelPath: _modelPath!,
+          projectorPath: _projectorPath,
+          accelerator: _accelerator,
+          npuDispatchDir: _npuDispatchDir,
+          performanceMode: _performanceMode,
+          loraPath: nextPath,
+          loraScale: nextScale,
+        );
+        return false;
+      } catch (_) {
+        _loraPath = previousPath;
+        rethrow;
+      }
+    }
+  }
+
+  @override
   Future<void> unload() async {
     final engine = _engine;
     _engine = null;
@@ -753,25 +818,66 @@ class _LlamaEngineAdapter implements LocalInferenceEngine {
     required int maxTokens,
     required double temperature,
     required bool jsonMode,
+    void Function(RecognitionProgress)? onProgress,
   }) async {
     final chat = <LlamaChatMessage>[
       for (final message in messages) _toLlamaMessage(message),
     ];
-    final completion = await _engine.complete(
-      chat,
-      params: GenerationParams(
-        maxTokens: maxTokens,
-        temp: temperature,
-        topK: 20,
-        topP: 0.8,
-        penalty: 1.05,
-      ),
-      // Qwen3.5 templates only open a think block when this is true. Keep it
-      // off for all tiers so recognition returns JSON directly.
-      enableThinking: false,
-      responseFormat: jsonMode ? const {'type': 'json_object'} : null,
+    final params = GenerationParams(
+      maxTokens: maxTokens,
+      temp: temperature,
+      topK: 20,
+      topP: 0.8,
+      penalty: 1.05,
     );
-    return completion.text;
+    // Qwen3.5 templates only open a think block when enableThinking is true;
+    // keep it false so recognition streams JSON directly.
+    final responseFormat = jsonMode ? const {'type': 'json_object'} : null;
+    if (onProgress == null) {
+      final completion = await _engine.complete(
+        chat,
+        params: params,
+        enableThinking: false,
+        responseFormat: responseFormat,
+      );
+      return completion.text;
+    }
+    final buffer = StringBuffer();
+    var count = 0;
+    var lastReportMs = 0;
+    await for (final c in _engine.create(
+      chat,
+      params: params,
+      enableThinking: false,
+      responseFormat: responseFormat,
+    )) {
+      final piece = c.text;
+      if (piece.isEmpty) continue;
+      buffer.write(piece);
+      count++;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (count == 1 || now - lastReportMs >= 120) {
+        lastReportMs = now;
+        onProgress(
+          RecognitionProgress(
+            stage: RecognitionStage.generating,
+            generatedTokens: count,
+            maxTokens: maxTokens,
+          ),
+        );
+      }
+    }
+    return buffer.toString();
+  }
+
+  @override
+  Future<void> updateLora({String? loraPath, required double loraScale}) async {
+    // Single-slot external LoRA: clearLoras also resets llamadart's tracked
+    // adapter locations, so replacing or changing scale cannot double-apply.
+    await _engine.clearLoras();
+    if (loraPath != null && loraPath.isNotEmpty) {
+      await _engine.setLoraSource(ModelSource.path(loraPath), scale: loraScale);
+    }
   }
 
   @override

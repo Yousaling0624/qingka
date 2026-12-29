@@ -55,26 +55,21 @@ extension on _PhotoFlowScreenState {
       SizedBox(height: t.space.xxl),
       BentoCard(
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
-              width: 32,
-              height: 32,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.4,
-                color: t.accentStrong,
-              ),
+            RecognitionProgressView(
+              progress: _progress,
+              isPhoto: true,
+              isLocal: local,
             ),
-            SizedBox(height: t.space.lg),
-            Text(local ? '正在本地识别食物…' : '正在识别食物…', style: t.text.section),
-            SizedBox(height: t.space.xs),
+            SizedBox(height: t.space.md),
             Text(
               local
                   ? '首次识别需要载入模型，可能要 10–30 秒；全程离线，不会上传照片。'
                   : mayFallback
-                  ? '通常需要 3–8 秒；若云端请求失败，会自动切换到本地模型，可能需要更久，请保持网络畅通。'
+                  ? '若云端请求失败，会自动切换到本地模型；切换后生成过程与 token 进度会实时显示。'
                   : '通常需要 3–8 秒，请保持网络畅通。',
-              textAlign: TextAlign.center,
               style: t.text.caption,
             ),
           ],
@@ -353,8 +348,23 @@ extension on _PhotoFlowScreenState {
           item: _items[i],
           onEdit: () => _editItem(i),
           onEditGrams: () => _editGrams(i),
-          onRemove: () => rebuild(() => _items.removeAt(i)),
+          onRemove: () => _removeItem(i),
           onSplit: () => _splitItem(i),
+          unmatchedPanel: _strictActive && !_items[i].fromLibrary
+              ? LibraryMatchPanel(
+                  candidates: i < _candidates.length
+                      ? _candidates[i]
+                      : const [],
+                  logOnly: _items[i].logOnly,
+                  onlineBusy: _onlineBusy,
+                  onBindFood: (food) => _bindCandidateFood(i, food),
+                  onSearchLibrary: () => _searchLibraryForItem(i),
+                  onSearchOnline: () => _searchOnlineForItem(i),
+                  onLogOnly: () => rebuild(
+                    () => _items[i] = _items[i].copyWith(logOnly: true),
+                  ),
+                )
+              : null,
         ),
         SizedBox(height: t.space.sm),
       ],

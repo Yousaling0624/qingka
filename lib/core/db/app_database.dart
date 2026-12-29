@@ -308,6 +308,37 @@ class AppDatabase extends _$AppDatabase {
     return sel.get();
   }
 
+  /// Candidate rows for [FoodNameMatcher.matchTopK]: bundled foods plus
+  /// user-created custom foods (never legacy `ai` guesses).
+  Future<List<Food>> findMatchCandidates(
+    List<String> tokens, {
+    int limit = 600,
+    bool includeCustom = true,
+  }) {
+    final valid = tokens
+        .map((t) => t.trim())
+        .where((t) => t.length >= 2)
+        .take(120)
+        .toList();
+    if (valid.isEmpty) return Future.value(const []);
+    final sel = select(foods)
+      ..where((f) {
+        Expression<bool>? predicate;
+        for (final token in valid) {
+          final like = f.name.like('%$token%');
+          predicate = predicate == null ? like : predicate | like;
+        }
+        final sourceOk = includeCustom
+            ? (f.source.isIn(const ['curated', 'cnf', 'chain', 'estimate']) |
+                  f.isCustom.equals(true) |
+                  f.source.equals('custom'))
+            : f.source.isIn(const ['curated', 'cnf', 'chain', 'estimate']);
+        return sourceOk & predicate!;
+      })
+      ..limit(limit);
+    return sel.get();
+  }
+
   /// Stable merge identity for bundled foods, and their own id for user data.
   static String foodIdentity(Food food) =>
       isBundledFood(food) ? seededFoodId(food.name) : food.id;

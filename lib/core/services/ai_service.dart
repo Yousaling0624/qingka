@@ -9,9 +9,11 @@ import '../db/app_database.dart';
 import '../data/food_categories.dart';
 import '../models/food_units.dart';
 import '../models/local_model.dart';
+import '../models/recognition_progress.dart';
 import '../models/models.dart';
 import 'ai_mock_results.dart';
 import 'ai_prompts.dart';
+import 'online_food_search_service.dart';
 import 'ai_request_compat.dart';
 import 'ai_response_parser.dart';
 import 'local_model_runtime.dart';
@@ -132,6 +134,14 @@ class AiService {
     final engine = engineRaw == AiEngine.local.name
         ? AiEngine.local
         : AiEngine.cloud;
+    final strictRaw = await db.getSetting(SettingsKeys.strictFoodLibraryMatch);
+    final bool? strictMatch = switch (strictRaw) {
+      'true' => true,
+      'false' => false,
+      _ => null,
+    };
+    final cloudSearch =
+        (await db.getSetting(SettingsKeys.cloudEnableSearch)) == 'true';
     final apiKey = await _storage.read(key: _keyStorageKey) ?? '';
     return AiConfig(
       baseUrl: baseUrl,
@@ -139,6 +149,8 @@ class AiService {
       apiKey: apiKey,
       enabled: enabled,
       engine: engine,
+      strictFoodLibraryMatch: strictMatch,
+      cloudEnableSearch: cloudSearch,
     );
   }
 
@@ -150,6 +162,10 @@ class AiService {
     await db.setSetting(SettingsKeys.aiModel, config.model.trim());
     await db.setSetting(SettingsKeys.aiEnabled, config.enabled.toString());
     await db.setSetting(SettingsKeys.aiEngine, config.engine.name);
+    await db.setSetting(
+      SettingsKeys.cloudEnableSearch,
+      config.cloudEnableSearch.toString(),
+    );
     if (config.apiKey.trim().isEmpty) {
       await _storage.delete(key: _keyStorageKey);
     } else {
@@ -226,6 +242,7 @@ class AiService {
     required Future<T> Function(LocalModelTier tier, {required bool fallback})
     local,
     required Future<T> Function() withoutCloud,
+    void Function(RecognitionProgress)? onProgress,
   }) async {
     final localTier = await _readyLocalTier();
 
@@ -236,6 +253,14 @@ class AiService {
 
     if (!config.isChatReady) {
       if (localTier != null) {
+        if (config.hasKey || config.baseUrl.trim().isNotEmpty) {
+          onProgress?.call(
+            RecognitionProgress(
+              stage: RecognitionStage.fallbackToLocal,
+              message: config.isChatReady ? '切换到本地模型识别' : '云端未配置完整，使用本地模型离线识别',
+            ),
+          );
+        }
         return local(localTier, fallback: true);
       }
       if (!config.hasKey) {
@@ -247,6 +272,12 @@ class AiService {
       return await cloud();
     } on AiException catch (cloudError) {
       if (localTier == null) rethrow;
+      onProgress?.call(
+        const RecognitionProgress(
+          stage: RecognitionStage.fallbackToLocal,
+          message: '云端识别异常，正在切换本地模型',
+        ),
+      );
       try {
         return await local(localTier, fallback: true);
       } on AiException catch (localError) {
@@ -265,6 +296,7 @@ class AiService {
     required int maxTokens,
     double temperature = 0.1,
     bool jsonMode = true,
+    void Function(RecognitionProgress)? onProgress,
   }) async {
     final local = _localModel;
     if (local == null) throw AiException('本地模型未初始化');
@@ -275,6 +307,7 @@ class AiService {
         maxTokens: maxTokens,
         temperature: temperature,
         jsonMode: jsonMode,
+        onProgress: onProgress,
       );
     } on LocalModelException catch (error) {
       throw AiException(error.message);
@@ -391,10 +424,17 @@ class AiService {
   Future<AiFoodResult> analyzeImage({
     required String path,
     required AiConfig config,
+    void Function(RecognitionProgress)? onProgress,
   }) async {
     if (!config.enabled) {
       throw AiException('AI 功能已在设置中关闭');
     }
+    onProgress?.call(
+      const RecognitionProgress(
+        stage: RecognitionStage.preparingImage,
+        message: '正在预处理照片',
+      ),
+    );
     final file = File(path);
     if (!await file.exists()) {
       throw AiException('图片文件不存在');
@@ -419,6 +459,13 @@ class AiService {
         ],
         maxTokens: 700,
         temperature: 0.1,
+        onProgress: onProgress,
+      );
+      onProgress?.call(
+        const RecognitionProgress(
+          stage: RecognitionStage.generating,
+          message: '正在整理菜品识别结果',
+        ),
       );
       final parsed = _parseContent(content);
       return AiFoodResult(
@@ -432,6 +479,13 @@ class AiService {
 
     Future<AiFoodResult> cloudOp() async {
       final dataUrl = await _imageDataUrl(file);
+      onProgress?.call(
+        const RecognitionProgress(
+          stage: RecognitionStage.generating,
+          message: '正在请求云端视觉模型',
+          maxTokens: 1200,
+        ),
+      );
       final content = await chatCompletion(
         config: config,
         maxTokens: 1200,
@@ -459,6 +513,7 @@ class AiService {
       config: config,
       cloud: cloudOp,
       local: localOp,
+      onProgress: onProgress,
       withoutCloud: () async {
         await Future<void>.delayed(const Duration(milliseconds: 650));
         return mockResult();
@@ -879,6 +934,7 @@ class AiService {
     required String message,
     required List<AiFoodItem> draft,
     required AiConfig config,
+    void Function(RecognitionProgress)? onProgress,
   }) async {
     final text = message.trim();
     if (text.isEmpty) throw AiException('先说说你吃了什么');
@@ -910,6 +966,7 @@ class AiService {
           ],
           maxTokens: 260,
           temperature: 0.05,
+          onProgress: onProgress,
         );
         final parsed = parseDescribeResult(content);
         final items = collapseLiteItems(parsed.items, text);
@@ -933,6 +990,7 @@ class AiService {
         ],
         maxTokens: 900,
         temperature: 0.1,
+        onProgress: onProgress,
       );
       final parsed = parseDescribeResult(content);
       return AiDescribeResult(
@@ -946,6 +1004,12 @@ class AiService {
     }
 
     Future<AiDescribeResult> cloudOp() async {
+      onProgress?.call(
+        const RecognitionProgress(
+          stage: RecognitionStage.analyzingText,
+          message: '正在请求云端模型理解描述',
+        ),
+      );
       final content = await chatCompletion(
         config: config,
         maxTokens: 1200,
@@ -964,6 +1028,7 @@ class AiService {
       config: config,
       cloud: cloudOp,
       local: localOp,
+      onProgress: onProgress,
       withoutCloud: () async {
         await Future<void>.delayed(const Duration(milliseconds: 650));
         return mockDescribe();
@@ -1109,6 +1174,7 @@ class AiService {
           'max_tokens': effectiveMaxTokens,
         'messages': messages,
         if (withJsonMode) 'response_format': {'type': 'json_object'},
+        ...?OnlineFoodSearchService.cloudSearchExtraBody(config: config),
       };
       return _dio
           .post<dynamic>(

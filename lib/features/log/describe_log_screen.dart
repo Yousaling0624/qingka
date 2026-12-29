@@ -2,11 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/db/app_database.dart';
 import '../../core/models/local_model.dart';
+import '../../core/models/recognition_progress.dart';
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
 import '../../core/repositories/meal_log_repository.dart';
 import '../../core/services/ai_service.dart';
+import '../../core/services/food_library_service.dart';
+import '../../core/services/food_name_matcher.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
 import '../../core/utils/dates.dart';
@@ -15,7 +19,9 @@ import '../../core/widgets/app_detail_scaffold.dart';
 import '../../core/widgets/app_tag.dart';
 import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/recognition_progress_view.dart';
 import 'widgets/ai_item_edit_sheet.dart';
+import 'widgets/library_match_panel.dart';
 
 part 'widgets/describe_log_widgets.dart';
 
@@ -29,6 +35,7 @@ class _Turn {
   String? note;
   String? summary;
   String? error;
+  RecognitionProgress? progress;
 }
 
 class DescribeLogScreen extends ConsumerStatefulWidget {
@@ -56,6 +63,9 @@ class _DescribeLogScreenState extends ConsumerState<DescribeLogScreen> {
   bool _mock = false;
   bool _local = false;
   bool _fallback = false;
+  bool _strictActive = false;
+  bool _onlineBusy = false;
+  List<List<FoodMatchCandidate>> _candidates = [];
 
   @override
   void initState() {
@@ -111,6 +121,9 @@ class _DescribeLogScreenState extends ConsumerState<DescribeLogScreen> {
       _loading = true;
       turn.loading = true;
       turn.error = null;
+      turn.progress = const RecognitionProgress(
+        stage: RecognitionStage.analyzingText,
+      );
     });
     try {
       final config = await ref.read(aiConfigProvider.future);
@@ -120,15 +133,41 @@ class _DescribeLogScreenState extends ConsumerState<DescribeLogScreen> {
             message: turn.userText,
             draft: List.of(_items),
             config: config,
+            onProgress: (p) {
+              if (!mounted || !turn.loading) return;
+              rebuild(() => turn.progress = p);
+            },
           );
+      if (!mounted) return;
+      final strict =
+          (config.effectiveStrictLibraryMatch ||
+              result.local ||
+              result.fallbackFromCloud) &&
+          !result.mock;
+      final nextCandidates = <List<FoodMatchCandidate>>[];
+      if (strict) {
+        final db = ref.read(databaseProvider);
+        for (final item in result.items) {
+          nextCandidates.add(
+            item.fromLibrary
+                ? const <FoodMatchCandidate>[]
+                : await FoodNameMatcher.matchTopK(db, item.name),
+          );
+        }
+      }
       if (!mounted) return;
       rebuild(() {
         _items = List.of(result.items);
+        _candidates = nextCandidates.isEmpty
+            ? [for (final _ in result.items) <FoodMatchCandidate>[]]
+            : nextCandidates;
+        _strictActive = strict;
         if (result.mealType != null) _meal = result.mealType!;
         _mock = result.mock;
         _local = result.local;
         _fallback = result.fallbackFromCloud;
         turn.loading = false;
+        turn.progress = const RecognitionProgress(stage: RecognitionStage.done);
         turn.reply = result.reply ?? _defaultReply(result.items);
         turn.note = result.note;
         turn.summary = result.items.isEmpty
@@ -162,6 +201,8 @@ class _DescribeLogScreenState extends ConsumerState<DescribeLogScreen> {
       _mock = false;
       _local = false;
       _fallback = false;
+      _strictActive = false;
+      _candidates = [];
       _input.clear();
     });
   }
@@ -189,7 +230,125 @@ class _DescribeLogScreenState extends ConsumerState<DescribeLogScreen> {
       ),
     );
     if (edited == null || !mounted) return;
-    setState(() => _items[index] = edited);
+    List<FoodMatchCandidate> nextCandidates = const [];
+    if (!edited.fromLibrary && _strictActive) {
+      nextCandidates = await FoodNameMatcher.matchTopK(
+        ref.read(databaseProvider),
+        edited.name,
+      );
+    }
+    if (!mounted) return;
+    setState(() {
+      _items[index] = edited;
+      _ensureCandidateSlots();
+      _candidates[index] = nextCandidates;
+    });
+  }
+
+  void _ensureCandidateSlots() {
+    while (_candidates.length < _items.length) {
+      _candidates.add(const []);
+    }
+  }
+
+  void _bindCandidateFood(int index, Food food) {
+    setState(() {
+      _items[index] = FoodLibraryService.bindFood(food, _items[index]);
+      if (index < _candidates.length) _candidates[index] = const [];
+    });
+  }
+
+  Future<void> _searchLibraryForItem(int index) async {
+    final food = await showFoodLibraryPicker(
+      context,
+      initialQuery: _items[index].name,
+    );
+    if (food == null || !mounted) return;
+    _bindCandidateFood(index, food);
+  }
+
+  Future<void> _searchOnlineForItem(int index) async {
+    if (_onlineBusy) return;
+    setState(() => _onlineBusy = true);
+    try {
+      final candidate = await showOnlineFoodSearch(
+        context,
+        initialQuery: _items[index].name,
+      );
+      if (candidate == null || !mounted) return;
+      final saveToLibrary = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('采纳联网营养'),
+          content: Text(
+            '已查到「${candidate.displayName}」（${formatNutrient(candidate.caloriesPer100g)} kcal/100g）。是否同时保存为我的自定义食物？',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('仅本次记录'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('存入食物库'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      if (saveToLibrary == true) {
+        final saved = await saveOnlineCandidateToLibrary(ref, candidate);
+        if (!mounted) return;
+        _bindCandidateFood(index, saved);
+        ref.invalidate(foodsProvider);
+      } else {
+        setState(() {
+          _items[index] = candidate.toAiFoodItem(_items[index].grams);
+          if (index < _candidates.length) _candidates[index] = const [];
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _onlineBusy = false);
+    }
+  }
+
+  Future<bool> _confirmUnmatchedBeforeSave() async {
+    final count = _items.where((i) => i.isLibraryUnconfirmed).length;
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('还有 $count 项未匹配食物库'),
+        content: const Text(
+          '为避免 AI 估算污染食物库，建议先点候选芯片、「搜索食物库」或「联网搜索营养」确认营养；也可以全部仅记入本次饮食（不写入食物库）。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'cancel'),
+            child: const Text('去匹配 / 联网确认'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, 'logOnly'),
+            child: const Text('全部仅本次记录'),
+          ),
+        ],
+      ),
+    );
+    if (action != 'logOnly') return false;
+    setState(() {
+      for (var i = 0; i < _items.length; i++) {
+        if (_items[i].isLibraryUnconfirmed) {
+          _items[i] = _items[i].copyWith(logOnly: true);
+        }
+      }
+    });
+    return true;
+  }
+
+  void _removeItem(int index) {
+    setState(() {
+      _items.removeAt(index);
+      if (index < _candidates.length) _candidates.removeAt(index);
+    });
   }
 
   Future<void> _editGrams(int index) async {
@@ -207,6 +366,10 @@ class _DescribeLogScreenState extends ConsumerState<DescribeLogScreen> {
 
   Future<void> _save() async {
     if (_items.isEmpty || _saving) return;
+    if (_strictActive && _items.any((item) => item.isLibraryUnconfirmed)) {
+      final confirmed = await _confirmUnmatchedBeforeSave();
+      if (!confirmed || !mounted) return;
+    }
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
     try {

@@ -36,6 +36,8 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
   bool _loaded = false;
   bool _enabled = true;
   AiEngine _engine = AiEngine.cloud;
+  bool? _strictFoodLibraryMatch;
+  bool _cloudEnableSearch = false;
   AiPreset _preset = AiPreset.custom;
   bool _saving = false;
   bool _switchingEngine = false;
@@ -59,6 +61,8 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     _apiKey.text = config.apiKey;
     _enabled = config.enabled;
     _engine = config.engine;
+    _strictFoodLibraryMatch = config.strictFoodLibraryMatch;
+    _cloudEnableSearch = config.cloudEnableSearch;
     _preset = aiPresetForBaseUrl(config.baseUrl);
     _loaded = true;
   }
@@ -69,6 +73,8 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     apiKey: _apiKey.text.trim(),
     enabled: _enabled,
     engine: _engine,
+    strictFoodLibraryMatch: _strictFoodLibraryMatch,
+    cloudEnableSearch: _cloudEnableSearch,
   );
 
   String get _statusLabel => switch (_testStatus) {
@@ -83,6 +89,18 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     _TestStatus.failure => t.warningStrong,
     _ => t.textSecondary,
   };
+
+  bool _isDashScopeUrl(String value) =>
+      (Uri.tryParse(value.trim())?.host.toLowerCase() ?? '').contains(
+        'dashscope.aliyuncs.com',
+      );
+
+  Future<void> _toggleStrictLibraryMatch(bool value) async {
+    final db = ref.read(databaseProvider);
+    setState(() => _strictFoodLibraryMatch = value);
+    await db.setSetting(SettingsKeys.strictFoodLibraryMatch, value.toString());
+    ref.invalidate(aiConfigProvider);
+  }
 
   void _resetTestState() {
     _testEpoch++;
@@ -387,6 +405,45 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
           selected: _engine,
           labelOf: (engine) => engine.label,
           onChanged: _setEngine,
+        ),
+        SizedBox(height: t.space.sm),
+        SettingsGroup(
+          children: [
+            SettingsTile(
+              icon: Icons.fact_check_outlined,
+              iconColor: t.featureAi,
+              title: '严格匹配本地食物库',
+              subtitle: _strictFoodLibraryMatch == null
+                  ? (_engine == AiEngine.local
+                        ? '跟随默认（本地模型已开启）：高置信命中才入库，其余确认后再记'
+                        : '跟随默认（当前关闭）：AI 新菜自动加入食物库')
+                  : (_strictFoodLibraryMatch!
+                        ? '已开启：未命中不自动新建食物，需从食物库候选或联网确认'
+                        : '已关闭：允许 AI 估算自动加入食物库'),
+              trailing: FeatureSwitch(
+                value: _strictFoodLibraryMatch ?? _engine == AiEngine.local,
+                color: t.featureAi,
+                onChanged: _toggleStrictLibraryMatch,
+              ),
+            ),
+            if (_engine == AiEngine.cloud &&
+                _isDashScopeUrl(_baseUrl.text)) ...[
+              Divider(height: 1, indent: 52, color: t.divider),
+              SettingsTile(
+                icon: Icons.public_rounded,
+                iconColor: t.featureAi,
+                title: '云端联网搜索（服务商扩展）',
+                subtitle: '仅向 DashScope 兼容接口发送 enable_search 参数，不影响其他服务商',
+                trailing: FeatureSwitch(
+                  value: _cloudEnableSearch,
+                  color: t.featureAi,
+                  onChanged: (value) => setState(() {
+                    _cloudEnableSearch = value;
+                  }),
+                ),
+              ),
+            ],
+          ],
         ),
         SizedBox(height: t.space.sm),
         InlineNotice(

@@ -5,11 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/db/app_database.dart';
 import '../../core/models/local_model.dart';
+import '../../core/models/recognition_progress.dart';
 import '../../core/models/models.dart';
 import '../../core/providers.dart';
 import '../../core/repositories/meal_log_repository.dart';
 import '../../core/services/ai_service.dart';
+import '../../core/services/food_library_service.dart';
+import '../../core/services/food_name_matcher.dart';
 import '../../core/services/meal_combo_service.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/theme/glass.dart';
@@ -20,7 +24,9 @@ import '../../core/widgets/app_detail_scaffold.dart';
 import '../../core/widgets/app_tag.dart';
 import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/recognition_progress_view.dart';
 import 'widgets/ai_item_edit_sheet.dart';
+import 'widgets/library_match_panel.dart';
 
 part 'widgets/photo_flow_sections.dart';
 
@@ -56,6 +62,10 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
   String? _error;
   bool _loading = false;
   bool _saving = false;
+  bool _onlineBusy = false;
+  bool _strictActive = false;
+  RecognitionProgress? _progress;
+  List<List<FoodMatchCandidate>> _candidates = [];
 
   @override
   void initState() {
@@ -104,13 +114,34 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _progress = const RecognitionProgress(
+        stage: RecognitionStage.preparingImage,
+      );
+      _strictActive = false;
+      _candidates = [];
     });
     try {
       final config = await ref.read(aiConfigProvider.future);
       final result = await ref
           .read(aiServiceProvider)
-          .analyzeImage(path: path, config: config);
+          .analyzeImage(
+            path: path,
+            config: config,
+            onProgress: (progress) {
+              if (!mounted) return;
+              setState(() => _progress = progress);
+            },
+          );
       if (!mounted) return;
+      final strict =
+          config.effectiveStrictLibraryMatch ||
+          result.local ||
+          result.fallbackFromCloud;
+      setState(
+        () => _progress = const RecognitionProgress(
+          stage: RecognitionStage.matchingLibrary,
+        ),
+      );
       // Crop each dish out of the shared photo so log rows can show the dish
       // itself instead of the same full plate on every entry.
       var items = result.items;
@@ -123,16 +154,17 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
           // Thumbnail cropping is cosmetic; never fail the recognition for it.
         }
       }
-      // Models still tend to split a rice bowl into protein + rice + sides.
-      // Fold those groups back into one whole-meal record; the card keeps the
-      // original items expandable and can split them again on demand.
       items = const MealComboService().mergeRecognized(items);
       final library = ref.read(foodLibraryServiceProvider);
-      if (!result.mock) {
-        // Match recognized names against the local food library first so
-        // chain dishes (`大皇堡辣味汉堡` -> `汉堡王大皇堡（天椒）`) reuse the
-        // library row's canonical name, nutrition and id instead of
-        // creating a duplicate `ai` food.
+      var candidates = <List<FoodMatchCandidate>>[];
+      if (!result.mock && strict) {
+        // Strict library matching (local model by default, or user-enabled):
+        // high-confidence hits bind foodId + library nutrition; other items
+        // stay unconfirmed and NEVER auto-create `ai` rows.
+        final resolved = await library.resolveStrictItems(items);
+        items = [for (final m in resolved) m.item];
+        candidates = [for (final m in resolved) m.candidates];
+      } else if (!result.mock) {
         try {
           items = await library.resolveRecognizedItems(items);
         } catch (_) {
@@ -143,11 +175,14 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
       setState(() {
         _result = result;
         _items = List.of(items);
+        _candidates = candidates.isEmpty
+            ? [for (final _ in items) <FoodMatchCandidate>[]]
+            : candidates;
+        _strictActive = strict && !result.mock;
         _loading = false;
+        _progress = const RecognitionProgress(stage: RecognitionStage.done);
       });
-      if (!result.mock) {
-        // Recognized dishes unknown to the library become searchable next
-        // time. Best-effort and must never turn success into an error.
+      if (!result.mock && !strict) {
         await library.ensureFoods(items.where((item) => !item.fromLibrary));
         if (mounted) ref.invalidate(foodsProvider);
       }
@@ -172,6 +207,8 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
     setState(() {
       _result = result;
       _items = List.of(items);
+      _candidates = [for (final _ in items) <FoodMatchCandidate>[]];
+      _strictActive = false;
       _imagePath = null;
       _error = null;
     });
@@ -183,11 +220,17 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
       _items = [];
       _error = null;
       _imagePath = null;
+      _strictActive = false;
+      _candidates = [];
     });
   }
 
   Future<void> _save() async {
     if (_items.isEmpty || _saving) return;
+    if (_strictActive && _items.any((item) => item.isLibraryUnconfirmed)) {
+      final confirmed = await _confirmUnmatchedBeforeSave();
+      if (!confirmed || !mounted) return;
+    }
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
@@ -222,6 +265,123 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
     }
   }
 
+  void _ensureCandidateSlots() {
+    while (_candidates.length < _items.length) {
+      _candidates.add(const []);
+    }
+  }
+
+  Future<bool> _confirmUnmatchedBeforeSave() async {
+    final count = _items.where((i) => i.isLibraryUnconfirmed).length;
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('还有 $count 项未匹配食物库'),
+        content: const Text(
+          '为避免 AI 估算污染食物库，建议先点候选芯片、「搜索食物库」或「联网搜索营养」确认营养；也可以全部仅记入本次饮食（不写入食物库）。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'cancel'),
+            child: const Text('去匹配 / 联网确认'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, 'logOnly'),
+            child: const Text('全部仅本次记录'),
+          ),
+        ],
+      ),
+    );
+    if (action != 'logOnly') return false;
+    setState(() {
+      for (var i = 0; i < _items.length; i++) {
+        if (_items[i].isLibraryUnconfirmed) {
+          _items[i] = _items[i].copyWith(logOnly: true);
+        }
+      }
+    });
+    return true;
+  }
+
+  void _bindCandidateFood(int index, Food food) {
+    final item = FoodLibraryService.bindFood(food, _items[index]);
+    setState(() {
+      _items[index] = item;
+      if (index < _candidates.length) _candidates[index] = const [];
+    });
+  }
+
+  Future<void> _searchLibraryForItem(int index) async {
+    final food = await showFoodLibraryPicker(
+      context,
+      initialQuery: _items[index].name,
+    );
+    if (food == null || !mounted) return;
+    _bindCandidateFood(index, food);
+  }
+
+  Future<void> _searchOnlineForItem(int index) async {
+    if (_onlineBusy) return;
+    setState(() => _onlineBusy = true);
+    final previousStage = _progress;
+    _progress = const RecognitionProgress(
+      stage: RecognitionStage.searchingOnline,
+    );
+    try {
+      final candidate = await showOnlineFoodSearch(
+        context,
+        initialQuery: _items[index].name,
+      );
+      if (candidate == null || !mounted) return;
+      final saveChoice = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('采纳联网营养'),
+          content: Text(
+            '已查到「${candidate.displayName}」（${formatNutrient(candidate.caloriesPer100g)} kcal/100g，来源：${candidate.sourceLabel}）。是否同时保存为我的自定义食物，方便下次直接匹配？',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('仅本次记录'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('存入食物库'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      if (saveChoice == true) {
+        final saved = await saveOnlineCandidateToLibrary(ref, candidate);
+        if (!mounted) return;
+        _bindCandidateFood(index, saved);
+        ref.invalidate(foodsProvider);
+        showAppSnack(context, '已存入食物库并替换该项');
+      } else {
+        final adopted = candidate
+            .toAiFoodItem(_items[index].grams)
+            .copyWith(
+              bbox: _items[index].bbox,
+              photoPath: _items[index].photoPath,
+              logOnly: true,
+            );
+        setState(() {
+          _items[index] = adopted;
+          if (index < _candidates.length) _candidates[index] = const [];
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _onlineBusy = false;
+          _progress = previousStage;
+        });
+      }
+    }
+  }
+
   Future<void> _editGrams(int index) async {
     final item = _items[index];
     final value = await showDialog<double>(
@@ -242,17 +402,51 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
       AiItemEditSheet(item: item),
     );
     if (edited == null) return;
-    setState(() => _items[index] = edited);
+    List<FoodMatchCandidate> nextCandidates = const [];
+    if (!edited.fromLibrary && _strictActive) {
+      try {
+        nextCandidates = await FoodNameMatcher.matchTopK(
+          ref.read(databaseProvider),
+          edited.name,
+        );
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    setState(() {
+      _items[index] = edited;
+      _ensureCandidateSlots();
+      _candidates[index] = nextCandidates;
+    });
   }
 
-  void _splitItem(int index) {
+  void _removeItem(int index) {
+    setState(() {
+      _items.removeAt(index);
+      if (index < _candidates.length) _candidates.removeAt(index);
+    });
+  }
+
+  Future<void> _splitItem(int index) async {
     final item = _items[index];
     if (item.components.isEmpty) return;
+    final db = ref.read(databaseProvider);
+    final subCandidates = <List<FoodMatchCandidate>>[
+      for (final component in item.components)
+        _strictActive
+            ? await FoodNameMatcher.matchTopK(db, component.name)
+            : const <FoodMatchCandidate>[],
+    ];
+    if (!mounted) return;
     setState(() {
       _items = [
         ..._items.take(index),
         ...item.components,
         ..._items.skip(index + 1),
+      ];
+      _candidates = [
+        ..._candidates.take(index),
+        ...subCandidates,
+        ..._candidates.skip(index + 1),
       ];
     });
   }
@@ -260,7 +454,10 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
   Future<void> _addManualItem() async {
     final item = await showAppSheet<AiFoodItem>(context, const _AddItemSheet());
     if (item != null) {
-      setState(() => _items = [..._items, item]);
+      setState(() {
+        _items = [..._items, item];
+        _candidates = [..._candidates, const []];
+      });
     }
   }
 

@@ -3,11 +3,14 @@ import 'dart:async';
 import 'package:llamadart/llamadart.dart' show ModelDownloadCancelToken;
 import 'package:qingka/core/db/app_database.dart';
 import 'package:qingka/core/models/local_model.dart';
+import 'package:qingka/core/models/recognition_progress.dart';
 import 'package:qingka/core/services/local_model_runtime.dart';
 import 'package:qingka/core/services/local_model_service.dart';
 import 'package:qingka/core/services/local_model_store.dart';
 
 class FakeLocalRuntime implements LocalModelRuntime {
+  FakeLocalRuntime({bool hotLora = false}) : hotLoraSupported = hotLora;
+
   bool loaded = false;
   LocalModelTier? tier;
   int loadCount = 0;
@@ -32,6 +35,11 @@ class FakeLocalRuntime implements LocalModelRuntime {
   FakeRuntimeFailure? loadFailure;
   FakeRuntimeFailure? completeFailure;
 
+  /// When true, updateLora hot-swap succeeds in place (keeps model loaded).
+  bool hotLoraSupported = false;
+  final List<({String? loraPath, double loraScale})> loraUpdates = [];
+  Object? loraUpdateFailure;
+
   /// Device reported as active after [load] (and optionally after a
   /// completion via [activeDeviceAfterComplete]).
   LocalModelDevice? activeDeviceValue;
@@ -55,6 +63,9 @@ class FakeLocalRuntime implements LocalModelRuntime {
 
   @override
   bool get fellBackFromNpu => fellBackFromNpuValue;
+
+  void Function(RecognitionProgress)? progressToEmit;
+  final List<RecognitionProgress> emittedProgress = [];
 
   @override
   Future<void> load({
@@ -90,6 +101,7 @@ class FakeLocalRuntime implements LocalModelRuntime {
     required int maxTokens,
     required double temperature,
     required bool jsonMode,
+    void Function(RecognitionProgress)? onProgress,
   }) async {
     prompts.add(messages);
     maxTokensUsed.add(maxTokens);
@@ -97,6 +109,12 @@ class FakeLocalRuntime implements LocalModelRuntime {
     final failure = completeFailure;
     if (failure != null) throw failure;
     final handler = onComplete;
+    final toEmit = progressToEmit;
+    if (toEmit != null) {
+      onProgress?.call(
+        const RecognitionProgress(stage: RecognitionStage.generating),
+      );
+    }
     final result = handler == null ? '{}' : await handler(tier, messages);
     if (activeDeviceAfterComplete != null) {
       activeDeviceValue = activeDeviceAfterComplete;
@@ -108,6 +126,18 @@ class FakeLocalRuntime implements LocalModelRuntime {
       fellBackFromNpuValue = fellBackFromNpuAfterComplete!;
     }
     return result;
+  }
+
+  @override
+  Future<bool> updateLora({
+    String? loraPath,
+    double loraScale = LocalModelCatalog.loraDefaultScale,
+  }) async {
+    final failure = loraUpdateFailure;
+    if (failure != null) throw failure;
+    if (!hotLoraSupported || !loaded) return false;
+    loraUpdates.add((loraPath: loraPath, loraScale: loraScale));
+    return true;
   }
 
   @override

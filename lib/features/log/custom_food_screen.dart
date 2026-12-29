@@ -11,6 +11,7 @@ import '../../core/repositories/food_repository.dart';
 import '../../core/services/ai_service.dart';
 import '../../core/services/barcode_food_service.dart';
 import '../../core/services/food_library_service.dart';
+import '../../core/services/online_food_search_service.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/food_source.dart';
 import '../../core/utils/number_format.dart';
@@ -18,6 +19,7 @@ import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_detail_scaffold.dart';
 import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
+import 'widgets/library_match_panel.dart';
 import '../../core/widgets/number_input_formatter.dart';
 
 const _customCategories = [
@@ -99,6 +101,11 @@ class _UnitDraft {
     label.dispose();
     grams.dispose();
   }
+}
+
+class _OnlineFillPick {
+  const _OnlineFillPick(this.candidate);
+  final OnlineFoodCandidate candidate;
 }
 
 class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
@@ -269,6 +276,38 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
       setState(() => _estimating = false);
       if (!silent) showAppSnack(context, '估算失败：$e', error: true);
     }
+  }
+
+  Future<void> _onlineFill() async {
+    final initial = _name.text.trim();
+    final result = await showAppSheet<_OnlineFillPick>(
+      context,
+      OnlineFoodSearchSheet(
+        initialQuery: initial,
+        onPickCandidate: (candidate, {required saveToLibrary}) {
+          Navigator.pop(context, _OnlineFillPick(candidate));
+        },
+      ),
+    );
+    if (result == null || !mounted) return;
+    final c = result.candidate;
+    setState(() {
+      _name.text = c.name.trim().isEmpty ? c.displayName : c.name.trim();
+      _calories.text = formatEditableNumber(c.caloriesPer100g);
+      _protein.text = formatEditableNumber(c.proteinPer100g);
+      _fat.text = formatEditableNumber(c.fatPer100g);
+      _carbs.text = formatEditableNumber(c.carbsPer100g);
+      _sodium.text = formatEditableNumber(c.sodiumPer100g);
+      _category = _customCategories.contains(c.category)
+          ? c.category
+          : _category;
+      final portion = c.defaultPortionGrams > 0 ? c.defaultPortionGrams : 100.0;
+      _portionGrams.text = formatEditableNumber(portion);
+      _portionLabel.text = portion == 100
+          ? '100 g'
+          : (c.portionLabel.isNotEmpty ? c.portionLabel : '1 份');
+    });
+    showAppSnack(context, '已从${c.sourceLabel}填入营养（每100g），可继续调整后保存');
   }
 
   /// Recognizes a food photo and fills the whole form without recording a
@@ -595,10 +634,29 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
             children: [
               _labeledField(
                 label: '名称',
-                child: TextField(
-                  controller: _name,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(hintText: '例如：妈妈做的番茄炒蛋'),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _name,
+                        textInputAction: TextInputAction.next,
+                        decoration: const InputDecoration(
+                          hintText: '例如：妈妈做的番茄炒蛋',
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: t.space.sm),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: PillButton(
+                        label: '联网搜索',
+                        icon: Icons.public_rounded,
+                        style: PillButtonStyle.secondary,
+                        onPressed: _onlineFill,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               SizedBox(height: t.space.md),

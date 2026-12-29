@@ -15,6 +15,21 @@ import '../db/app_database.dart';
 /// Size / portion specs (`小` vs `大`, `双层` vs `三层`, `中杯` vs `大杯`) are
 /// treated as hard constraints: a query naming one spec never silently binds
 /// to a conflicting spec, and ambiguous near-ties return null.
+/// One scored library candidate returned by [FoodNameMatcher.matchTopK].
+class FoodMatchCandidate {
+  const FoodMatchCandidate({
+    required this.food,
+    required this.score,
+    required this.kind,
+  });
+
+  final Food food;
+  final double score;
+
+  /// `exact` | `combo` | `loose` | `score` | `decomposed`.
+  final String kind;
+}
+
 class FoodNameMatcher {
   const FoodNameMatcher._();
 
@@ -389,8 +404,11 @@ class FoodNameMatcher {
     String? brandHint,
     required String candidateName,
     required String candidateSource,
+    bool allowCustom = false,
   }) {
-    if (!AppDatabase.isBundledFoodSource(candidateSource)) return null;
+    if (!allowCustom && !AppDatabase.isBundledFoodSource(candidateSource)) {
+      return null;
+    }
     final splitQuery = _splitBrackets(query);
     final splitCandidate = _splitBrackets(candidateName);
 
@@ -570,4 +588,214 @@ class FoodNameMatcher {
     if (tokens.isEmpty) tokens.add(normalized);
     return db.findBundledFoodCandidates(tokens.toList(), limit: 600);
   }
+
+  /// Ordered Top-K local library candidates for [query].
+  ///
+  /// Pool includes bundled rows and user custom foods (`isCustom` / `custom`),
+  /// never legacy `ai` rows; brand and size/spec conflicts remain hard
+  /// exclusions. When direct candidates do not fill [limit], combo / rice-bowl
+  /// names are decomposed (e.g. `鸡排盖饭` → `鸡排`) and appended as
+  /// `decomposed` suggestions (never auto-bound).
+  static Future<List<FoodMatchCandidate>> matchTopK(
+    AppDatabase db,
+    String query, {
+    String? brandHint,
+    int limit = 5,
+    bool includeCustom = true,
+  }) async {
+    final trimmed = query.trim();
+    if (trimmed.length < 2 || limit <= 0) return const [];
+    final out = <FoodMatchCandidate>[];
+    final seenIds = <String>{};
+
+    void add(Food food, double score, String kind, {String? checkQuery}) {
+      if (out.length >= limit) return;
+      if (seenIds.contains(food.id)) return;
+      if (!includeCustom && !AppDatabase.isBundledFoodSource(food.source)) {
+        return;
+      }
+      if (!AppDatabase.isBundledFoodSource(food.source) &&
+          food.source != 'custom' &&
+          !food.isCustom) {
+        return;
+      }
+      final s = scoreCandidate(
+        query: checkQuery ?? trimmed,
+        brandHint: brandHint,
+        candidateName: food.name,
+        candidateSource: food.source,
+        allowCustom: true,
+      );
+      if (s == null) return;
+      seenIds.add(food.id);
+      out.add(FoodMatchCandidate(food: food, score: score, kind: kind));
+    }
+
+    final exact = await db.findFoodByName(trimmed);
+    if (exact != null) add(exact, 120, 'exact');
+
+    final combo = MealComboLibrary.byName(trimmed);
+    if (combo != null && out.length < limit) {
+      final comboFood = await db.findFoodByName(combo.name);
+      if (comboFood != null) {
+        // Only exact combo names are high-confidence; partial containment
+        // (`秘制鸡丝凉面特调` -> `鸡丝凉面`) stays a suggestion to confirm.
+        final isExactCombo = MealComboLibrary.exact(trimmed) != null;
+        add(comboFood, 115, isExactCombo ? 'combo' : 'combo_loose');
+      }
+    }
+
+    if (out.isEmpty || out.first.kind != 'exact') {
+      final loose = await db.findFoodByNameLoose(trimmed);
+      if (loose != null && !seenIds.contains(loose.id)) {
+        final hintBrand = brandHint == null ? null : _extractBrand(brandHint);
+        final queryBrand = _extractBrand(trimmed) ?? hintBrand;
+        final looseBrand = _extractBrand(loose.name);
+        if (queryBrand == null ||
+            looseBrand == null ||
+            looseBrand == queryBrand) {
+          add(loose, 106, 'loose');
+        }
+      }
+    }
+
+    final pool = await _candidatePoolFor(db, trimmed, includeCustom);
+    final scored = <FoodMatchCandidate>[];
+    for (final food in pool) {
+      if (seenIds.contains(food.id)) continue;
+      final s = scoreCandidate(
+        query: trimmed,
+        brandHint: brandHint,
+        candidateName: food.name,
+        candidateSource: food.source,
+        allowCustom: true,
+      );
+      if (s != null) {
+        scored.add(FoodMatchCandidate(food: food, score: s, kind: 'score'));
+      }
+    }
+    scored.sort((a, b) {
+      final cmp = b.score.compareTo(a.score);
+      if (cmp != 0) return cmp;
+      final customCmp = (b.food.isCustom ? 1 : 0).compareTo(
+        a.food.isCustom ? 1 : 0,
+      );
+      if (customCmp != 0) return customCmp;
+      return a.food.name.length.compareTo(b.food.name.length);
+    });
+    for (final candidate in scored) {
+      add(candidate.food, candidate.score, candidate.kind);
+    }
+
+    out.sort((a, b) => b.score.compareTo(a.score));
+
+    if (out.length < limit) {
+      final parts = _decomposeParts(trimmed);
+      for (final part in parts) {
+        final sub = await matchTopK(
+          db,
+          part,
+          brandHint: brandHint,
+          limit: limit,
+          includeCustom: includeCustom,
+        );
+        for (final hit in sub) {
+          if (out.length >= limit) break;
+          if (hit.kind == 'decomposed') continue;
+          add(
+            hit.food,
+            hit.score.clamp(40.0, 75.0).toDouble(),
+            'decomposed',
+            checkQuery: part,
+          );
+        }
+      }
+    }
+
+    return out.take(limit).toList();
+  }
+
+  static Future<List<Food>> _candidatePoolFor(
+    AppDatabase db,
+    String query,
+    bool includeCustom,
+  ) async {
+    final normalized = _compact(_stripBrand(query));
+    final tokens = <String>{};
+    for (var len = 4; len >= 2; len--) {
+      for (var i = 0; i <= normalized.length - len; i++) {
+        final token = normalized.substring(i, i + len);
+        if (_stripGeneric(token).isNotEmpty || len >= 3) tokens.add(token);
+      }
+    }
+    if (tokens.isEmpty) tokens.add(normalized);
+    if (!includeCustom) {
+      return db.findBundledFoodCandidates(tokens.toList(), limit: 600);
+    }
+    return db.findMatchCandidates(tokens.toList(), limit: 600);
+  }
+
+  static const _comboSuffixes = ['盖浇饭', '盖饭', '浇汁饭', '拌饭', '套餐', '米饭'];
+
+  static List<String> _decomposeParts(String query) {
+    final base = _stripBrand(_splitBrackets(query).base).trim();
+    final parts = <String>[];
+    for (final suffix in _comboSuffixes) {
+      if (base.endsWith(suffix) && base.length - suffix.length >= 2) {
+        parts.add(base.substring(0, base.length - suffix.length));
+      }
+    }
+    for (final raw in base.split(RegExp(r'[+＋、和与配]'))) {
+      final piece = raw.trim();
+      if (piece.length >= 2 && piece != base) parts.add(piece);
+    }
+    final seen = <String>{};
+    return [
+      for (final p in parts)
+        if (seen.add(p)) p,
+    ];
+  }
+
+  /// Whether [candidates] contain a single high-confidence winner that is
+  /// safe to auto-bind (exact / combo / loose without conflict, or — when
+  /// [query] is omitted — a strong score with a clear lead / agreeing ties).
+  /// When [query] is given, `score` guesses never auto-bind so mid/low
+  /// confidence variants must be confirmed by the user. `decomposed` hits
+  /// never count.
+  static bool isHighConfidenceMatch(
+    List<FoodMatchCandidate> candidates, {
+    String? query,
+  }) {
+    if (candidates.isEmpty) return false;
+    final first = candidates.first;
+    if (first.kind == 'decomposed') return false;
+    if (first.kind == 'exact' ||
+        first.kind == 'combo' ||
+        first.kind == 'loose') {
+      return true;
+    }
+    if (query != null) return false;
+    if (first.score < 80) return false;
+    final rivals = candidates
+        .where((c) => c.kind != 'decomposed' && first.score - c.score < 12)
+        .toList();
+    final topMods = _allModifiers(first.food.name);
+    final topSpecs = _allSpecs(first.food.name);
+    for (final rival in rivals) {
+      if (identical(rival, first) || rival.food.id == first.food.id) continue;
+      if (first.score - rival.score >= 12) continue;
+      if (!_sameSet(topMods, _allModifiers(rival.food.name)) ||
+          !_sameSet(topSpecs, _allSpecs(rival.food.name))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static Food? highConfidenceFood(
+    List<FoodMatchCandidate> candidates, {
+    String? query,
+  }) => isHighConfidenceMatch(candidates, query: query)
+      ? candidates.first.food
+      : null;
 }
