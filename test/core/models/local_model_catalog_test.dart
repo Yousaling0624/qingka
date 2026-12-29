@@ -84,6 +84,7 @@ void main() {
       final preset = LocalModelCatalog.textLora;
 
       expect(LocalModelCatalog.loraPresets, [
+        LocalModelCatalog.dbAlignedLora,
         LocalModelCatalog.visionTextLora,
         preset,
       ]);
@@ -142,6 +143,37 @@ void main() {
         'https://hf-mirror.com/yousa0624/qingka-food-qwen35-2b-lora-gguf/'
         'resolve/ca9d7f887c9007261624473cc5a3523b730c81d4/'
         'QingKa-Food-Vision-Text-LoRA-F16.gguf',
+      );
+    });
+
+    test('DB-aligned LoRA preset is recommended first and pinned to HF', () {
+      final preset = LocalModelCatalog.dbAlignedLora;
+
+      expect(LocalModelCatalog.loraPresets.first, same(preset));
+      expect(LocalModelCatalog.loraPresetById(preset.id), same(preset));
+      expect(preset.id, 'qingka-db-aligned-lora-2b');
+      expect(preset.displayName, '轻卡食物库对齐视觉+文本 LoRA');
+      expect(preset.file.fileName, 'QingKa-Food-DB-Aligned-LoRA-F16.gguf');
+      expect(preset.sizeBytes, 33664224);
+      expect(
+        preset.sizeBytes,
+        lessThanOrEqualTo(LocalModelCatalog.loraMaxBytes),
+      );
+      expect(
+        preset.file.sha256,
+        '5a60fc0097c7a9a251a9ce0cc76ad9114ecf1a0d9ce4118b36f4bace04281aa2',
+      );
+      expect(
+        preset.file.url,
+        'https://huggingface.co/yousa0624/qingka-food-qwen35-2b-lora-gguf/'
+        'resolve/65b81bd35458c804f005cc7406404ee43439fd35/'
+        'QingKa-Food-DB-Aligned-LoRA-F16.gguf',
+      );
+      expect(
+        preset.file.mirrorUrl,
+        'https://hf-mirror.com/yousa0624/qingka-food-qwen35-2b-lora-gguf/'
+        'resolve/65b81bd35458c804f005cc7406404ee43439fd35/'
+        'QingKa-Food-DB-Aligned-LoRA-F16.gguf',
       );
     });
 

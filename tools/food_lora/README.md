@@ -435,6 +435,14 @@ python tools/food_lora/export_vision_text_lora.py \
 - 产物已上传到 `yousa0624/qingka-food-qwen35-2b-lora-gguf`（与文本 LoRA 同一仓库），固定 revision `ca9d7f887c9007261624473cc5a3523b730c81d4`；App 的 `LocalModelCatalog.visionTextLora` 已改为固定 revision 的 HF / hf-mirror 地址，并继续校验大小与 SHA-256。此前临时托管的 GitHub 公开预发布 `https://github.com/Yousaling0624/qingka/releases/tag/lora-vision-2b-v1` 仍保留作备份。
 - App 侧在「本地模型 → 模型微调（可选）」中显示为「轻卡中餐视觉增强 LoRA」预设，与「轻卡中餐文本 LoRA」并列；只叠加到「2B 主力档」，不会应用到「视觉微调 2B」（已合并视觉 LoRA）或 LiteRT-LM 档位。
 
+### 食物库对齐视觉+文本 LoRA（DB-Aligned，2026-12-29）
+
+- 训练：基于本地食物库菜名对齐后的视觉+文本混合数据（train 3,060 条：视觉 1,913 / 文本 1,147；val 294 条：视觉 166 / 文本 128），`lora_r=16`、`lora_alpha=16`、`lr=2e-4`、2 epoch、766 steps，`language_only_lora=True`（`finetune_vision_layers=False`）。
+- 权重：`lora_adapter/adapter_model.safetensors` 共 372 个 tensor（186 个语言层模块 × A/B），视觉层 tensor 为 0。使用 `export_vision_text_lora.py` 导出 F16 GGUF LoRA：`QingKa-Food-DB-Aligned-LoRA-F16.gguf`，372 个 GGUF tensor（全部 F16）、8 个 KV（`general.architecture=qwen35`、`adapter.lora.alpha=16.0`），**33,664,224 字节**，SHA-256 `5a60fc0097c7a9a251a9ce0cc76ad9114ecf1a0d9ce4118b36f4bace04281aa2`。
+- 发布：公开托管于 `yousa0624/qingka-food-qwen35-2b-lora-gguf`（`private=False`），固定 revision `65b81bd35458c804f005cc7406404ee43439fd35`（同仓附 `eval_report_db_aligned.json`）；备份仓 `yousa0624/qingka-food-db-aligned-lora` 亦公开存有该 GGUF 与 `eval_report.json`。HF 与 hf-mirror 公开直链匿名 `HEAD` 均为 200 且 `Content-Length=33664224`。
+- App 接入：`LocalModelCatalog.dbAlignedLora`（`id = qingka-db-aligned-lora-2b`）作为独立新预设置于 `loraPresets` 首位（推荐），保留旧 `visionTextLora`（`qingka-vision-text-2b`）与 `textLora`（`qingka-text-2b`）不变，老用户已下载的 LoRA 本地缓存与 `presetId` 不受影响；新下载同样只写入单一外置 LoRA 槽并叠加到「2B 主力档」。
+
+
 ### 端侧 NPU 与视觉档位（2026-12-28）
 
 - **一键适配 NPU**：App 通过 `PlatformBridge` 读取手机 SoC（`Build.SOC_MANUFACTURER` / `SOC_MODEL` / `ro.board.platform` 等），在「本地模型 → 高级设置 → NPU 加速」显示芯片型号；高通骁龙、联发科天玑、Google Tensor 显示「一键适配 NPU」，点击后自动下载官方 LiteRT NPU 运行库（2.4.1，Google Maven `dl.google.com/dl/android/maven2` / 阿里云 Google 镜像，高通另加 Maven Central 的 `com.qualcomm.qti:qnn-runtime:2.52.0`，只解压当前 Hexagon 代际的 Stub/Skel），校验 SHA-256、大小与 AArch64 ELF 后写入应用私有 `local_models/npu/`，自动切换到「NPU 优先」。三星等没有公开 LiteRT NPU 运行库的机型只显示「当前手机自动使用 GPU 加速，无需额外配置」，不再要求用户手动找 `.so`。
