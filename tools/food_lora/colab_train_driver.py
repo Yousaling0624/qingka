@@ -70,6 +70,8 @@ HEARTBEAT_INTERVAL_SEC = 120.0
 MAX_RECONNECTS = 6
 PART_SIZE_BYTES = 2 * 1024 * 1024
 CHUNKED_UPLOAD_THRESHOLD_BYTES = 2 * 1024 * 1024
+HF_IMAGES_ZIP_PATH = "dataset/vision_images.zip"
+REMOTE_IMAGES_ZIP_CACHE = "/content/.hf_images_cache"
 UPLOAD_MAX_ATTEMPTS = 4
 UPLOAD_CONNECT_TIMEOUT_SEC = 20.0
 UPLOAD_READ_TIMEOUT_SEC = 300.0
@@ -279,6 +281,7 @@ class PartUploader:
         self.session = session_state
         self.log = log
         self.sleep = sleep
+        self._ensured_dirs: set[str] = set()
 
     def _request_once(self, method: str, remote_path: str, **kwargs):
         quoted = quote(remote_path.strip("/"), safe="/")
@@ -341,7 +344,44 @@ class PartUploader:
             return None
         return data.get("size")
 
+    def ensure_remote_dir(self, remote_dir: str) -> None:
+        """Create ``remote_dir`` (and missing ancestors) via Contents API.
+
+        Jupyter Contents PUT/POST does NOT create parent directories and returns
+        HTTP 500 ``[Errno 2] No such file or directory`` when they are missing.
+        ``POST`` with ``type=directory`` also ignores ``name`` and creates
+        ``Untitled Folder``, so create each segment explicitly with ``PUT``.
+        """
+        norm = "/" + remote_dir.strip("/")
+        if not norm or norm == "/":
+            return
+        if norm in self._ensured_dirs:
+            return
+        parts = norm.strip("/").split("/")
+        cur = ""
+        for seg in parts:
+            cur = f"{cur}/{seg}"
+            if cur in self._ensured_dirs:
+                continue
+            data, code = self._request("GET", cur, params={"content": "0"})
+            if isinstance(data, dict) and data.get("type") == "directory":
+                self._ensured_dirs.add(cur)
+                continue
+            if isinstance(data, dict) and data.get("type") not in (None, "directory"):
+                raise ColabError(f"expected directory at {cur}, got {data.get('type')}")
+            _, put_code = self._request(
+                "PUT",
+                cur,
+                json={"name": seg, "path": cur, "type": "directory"},
+            )
+            if put_code not in (200, 201):
+                raise ColabError(f"create directory {cur} failed HTTP {put_code}")
+            self._ensured_dirs.add(cur)
+
     def put_bytes(self, remote_path: str, raw: bytes) -> None:
+        parent = remote_path.strip("/").rsplit("/", 1)[0] if "/" in remote_path.strip("/") else ""
+        if parent:
+            self.ensure_remote_dir(parent)
         payload = {
             "name": remote_path.split("/")[-1],
             "path": remote_path,
@@ -823,6 +863,141 @@ print(t[-300:])
             )
             self.log("[vm] dependency installation complete")
 
+    def ensure_images_zip_on_hf(self) -> tuple[int, bool]:
+        """Ensure ``dataset/vision_images.zip`` exists in the public HF repo.
+
+        Returns ``(size_bytes, uploaded_now)``. Idempotent: skips ``upload_file``
+        when the remote LFS file already has the exact same byte size.
+        """
+        zip_path = Path(self.cfg.images_zip)
+        if not zip_path.is_file():
+            raise ColabError(
+                f"vision_images.zip not found at {zip_path}; pass --images-zip PATH"
+            )
+        local_size = zip_path.stat().st_size
+        if not self.cfg.hf_ckpt_repo:
+            return local_size, False
+        factory = self.deps.hf_api_factory or default_hf_api_factory
+        api = self._hf_api or factory(self.cfg.hf_token)
+        self._hf_api = api
+        make_public_repo(api, self.cfg.hf_ckpt_repo, self.cfg.hf_token)
+
+        remote_size = None
+        if hasattr(api, "get_paths_info"):
+            try:
+                entries = api.get_paths_info(
+                    repo_id=self.cfg.hf_ckpt_repo,
+                    paths=[HF_IMAGES_ZIP_PATH],
+                    repo_type="model",
+                    token=self.cfg.hf_token or None,
+                )
+                for e in entries or []:
+                    if getattr(e, "size", None) is not None:
+                        remote_size = int(e.size)
+            except Exception as exc:
+                self.log(
+                    f"[images] HF get_paths_info failed ({type(exc).__name__}); falling back to repo listing"
+                )
+        if remote_size is None:
+            try:
+                files = api.list_repo_files(
+                    repo_id=self.cfg.hf_ckpt_repo,
+                    repo_type="model",
+                    token=self.cfg.hf_token or None,
+                )
+            except Exception as exc:
+                self.log(
+                    f"[images] HF list_repo_files failed ({type(exc).__name__}); uploading {HF_IMAGES_ZIP_PATH}"
+                )
+                files = []
+            if HF_IMAGES_ZIP_PATH not in (files or []):
+                remote_size = None
+            elif remote_size is None:
+                # File listed without size metadata: check LFS metadata via HEAD.
+                try:
+                    from huggingface_hub import get_hf_file_metadata, hf_hub_url
+
+                    meta = get_hf_file_metadata(
+                        hf_hub_url(
+                            self.cfg.hf_ckpt_repo,
+                            HF_IMAGES_ZIP_PATH,
+                            repo_type="model",
+                        ),
+                        token=self.cfg.hf_token or None,
+                    )
+                    remote_size = int(meta.size) if meta.size is not None else None
+                except Exception as exc:
+                    self.log(
+                        f"[images] HF metadata lookup failed ({type(exc).__name__}); will re-upload"
+                    )
+
+        if remote_size == local_size:
+            self.log(
+                f"[images] HF already has {HF_IMAGES_ZIP_PATH} "
+                f"({local_size} bytes, exact size match), skipping upload"
+            )
+            return local_size, False
+
+        self.log(
+            f"[images] uploading {HF_IMAGES_ZIP_PATH} ({local_size / (1024 * 1024):.1f} MB) "
+            f"to public HF repo {self.cfg.hf_ckpt_repo} via native LFS resumable upload..."
+        )
+        api.upload_file(
+            path_or_fileobj=str(zip_path),
+            path_in_repo=HF_IMAGES_ZIP_PATH,
+            repo_id=self.cfg.hf_ckpt_repo,
+            repo_type="model",
+            token=self.cfg.hf_token or None,
+            commit_message="Update dataset/vision_images.zip for Colab fast pull",
+        )
+        self.log(f"[images] HF upload complete: {HF_IMAGES_ZIP_PATH}")
+        return local_size, True
+
+    def ensure_images_via_hf(self, zip_size: int) -> None:
+        """Pull ``dataset/vision_images.zip`` on the Colab VM via ``hf_hub_download`` and extract."""
+        hf_token = self.cfg.hf_token
+        code = f"""
+import pathlib, zipfile
+from huggingface_hub import hf_hub_download
+
+dest = pathlib.Path({REMOTE_IMAGES_DIR!r})
+dest.mkdir(parents=True, exist_ok=True)
+target = pathlib.Path('/content/vision_images.zip')
+expected_size = {int(zip_size)}
+need_fetch = True
+if target.exists() and target.stat().st_size == expected_size:
+    need_fetch = False
+if need_fetch:
+    local_zip = hf_hub_download(
+        repo_id={self.cfg.hf_ckpt_repo!r},
+        filename={HF_IMAGES_ZIP_PATH!r},
+        repo_type='model',
+        local_dir={REMOTE_IMAGES_ZIP_CACHE!r},
+        token={hf_token!r} or None,
+    )
+    src = pathlib.Path(local_zip)
+    assert src.is_file() and src.stat().st_size == expected_size, (str(src), src.stat().st_size if src.exists() else -1)
+    target.unlink(missing_ok=True)
+    try:
+        src.replace(target)
+    except OSError:
+        import shutil
+        shutil.copyfile(src, target)
+if len(list(dest.rglob('*.jpg'))) < 2000:
+    with zipfile.ZipFile(target) as zf:
+        zf.extractall(dest)
+print('IMAGES_HF_OK', target.stat().st_size, len(list(dest.rglob('*.jpg'))))
+"""
+        out = self._exec_code(code, timeout=900, check=False)
+        if "IMAGES_HF_OK" in out:
+            self.log("[images] pulled from HF repo and extracted on VM: " + " ".join(out.splitlines()[-2:]))
+            return
+        if is_session_lost(out):
+            raise SessionLostError(sanitize_text(out[-300:], [self.cfg.hf_token]))
+        # Never log raw remote output if it might echo the token.
+        clean_out = sanitize_text(out[-400:], [self.cfg.hf_token])
+        raise ColabError(f"failed to download/extract {HF_IMAGES_ZIP_PATH} on VM via HF: {clean_out}")
+
     def ensure_data(self) -> None:
         # 1) Data jsonl/json + manifest only (exclude _scratch/_remote/subdirs/logs; gzip compressed).
         sizes = {}
@@ -895,48 +1070,10 @@ print('IMAGES_OK' if len(jpgs) >= 2000 else 'IMAGES_MISSING')
             self.log("[images] >=2000 jpgs already extracted on VM, skipping image upload")
             return
 
-        zip_path = Path(self.cfg.images_zip)
-        if not zip_path.is_file():
-            raise ColabError(
-                f"vision_images.zip not found at {zip_path}; pass --images-zip PATH"
-            )
-        uploader = self._get_uploader()
-        uploader.upload_file(zip_path, "/content/vision_images.zip")
-        self.log("[images] parts uploaded, assembling and extracting on VM...")
-        assemble_code = f"""
-import pathlib, json, zipfile, hashlib
-meta_p = pathlib.Path('/content/vision_images.zip.parts.json')
-parts_meta = json.loads(meta_p.read_text())
-target = pathlib.Path({"/content/vision_images.zip"!r})
-need_write = True
-if target.exists() and target.stat().st_size == parts_meta['size']:
-    need_write = hashlib.sha256(target.read_bytes()).hexdigest() != parts_meta['sha256']
-if need_write:
-    tmp = target.with_name(target.name + '.assembling')
-    with tmp.open('wb') as out:
-        for rp in parts_meta['parts']:
-            out.write(pathlib.Path(rp).read_bytes())
-    th = hashlib.sha256(tmp.read_bytes()).hexdigest()
-    assert th == parts_meta['sha256'], (th, parts_meta['sha256'])
-    tmp.replace(target)
-dest = pathlib.Path({REMOTE_IMAGES_DIR!r})
-dest.mkdir(parents=True, exist_ok=True)
-if len(list(dest.rglob('*.jpg'))) < 2000:
-    with zipfile.ZipFile(target) as zf:
-        zf.extractall(dest)
-print('IMAGES_EXTRACTED', len(list(dest.rglob('*.jpg'))))
-"""
-        for attempt in range(3):
-            out = self._exec_code(assemble_code, timeout=900, check=False)
-            if "IMAGES_EXTRACTED" in out:
-                self.log("[images] extracted: " + " ".join(out.splitlines()[-2:]))
-                break
-            if is_session_lost(out):
-                raise SessionLostError(sanitize_text(out[-300:], [self.cfg.hf_token]))
-            self.log(f"[images] assemble/extract attempt {attempt + 1} failed, retrying...")
-            self.deps.sleep(5 * (attempt + 1))
-        else:
-            raise ColabError("failed to assemble/extract vision_images.zip on VM after 3 attempts")
+        # Route via public HF repo so fresh/reconnected Colab VMs pull in seconds
+        # instead of pushing 212 MB through the Jupyter Contents API from local.
+        zip_size, uploaded_now = self.ensure_images_zip_on_hf()
+        self.ensure_images_via_hf(zip_size)
 
     # ---- remote token + launch ----
     def write_remote_token_file(self) -> None:
