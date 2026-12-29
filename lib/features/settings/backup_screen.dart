@@ -9,6 +9,7 @@ import '../../core/models/models.dart';
 import '../../core/providers.dart';
 import '../../core/repositories/settings_repository.dart';
 import '../../core/services/backup_codec.dart';
+import '../../core/services/training_export_service.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/dates.dart';
 import '../../core/widgets/app_detail_scaffold.dart';
@@ -24,6 +25,35 @@ class BackupScreen extends ConsumerStatefulWidget {
 class _BackupScreenState extends ConsumerState<BackupScreen> {
   bool _exporting = false;
   bool _importing = false;
+  bool _exportingTraining = false;
+
+  Future<void> _exportTraining() async {
+    if (_exportingTraining) return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _exportingTraining = true);
+    try {
+      final result = await ref
+          .read(trainingExportServiceProvider)
+          .shareDatasetZip();
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            '微调数据包已生成：导出 ${result.recordCount} 条记录、'
+            '${result.photoCount} 张照片，请在分享面板里保存',
+          ),
+        ),
+      );
+    } on TrainingExportException catch (e) {
+      if (!mounted) return;
+      showAppSnack(context, e.message, error: true);
+    } catch (e) {
+      if (!mounted) return;
+      showAppSnack(context, '导出微调数据集失败：$e', error: true);
+    } finally {
+      if (mounted) setState(() => _exportingTraining = false);
+    }
+  }
 
   Future<void> _export() async {
     if (_exporting) return;
@@ -229,6 +259,19 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               subtitle: '会覆盖现有数据',
               trailing: _importing ? _spinner(t) : null,
               onTap: _importing ? null : _import,
+            ),
+          ],
+        ),
+        SizedBox(height: t.space.lg),
+        SettingsGroup(
+          children: [
+            SettingsTile(
+              icon: Icons.dataset_outlined,
+              iconColor: t.accentStrong,
+              title: '导出微调数据集（含照片 ZIP）',
+              subtitle: '打包含照片的饮食记录、标准营养与图片，可用于本地模型 LoRA 训练',
+              trailing: _exportingTraining ? _spinner(t) : null,
+              onTap: _exportingTraining ? null : _exportTraining,
             ),
           ],
         ),

@@ -93,4 +93,7 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    // google_mlkit_text_recognition declares text-recognition-chinese as compileOnly;
+    // bundle the Chinese script model so offline Chinese OCR works without Play Services.
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
 }

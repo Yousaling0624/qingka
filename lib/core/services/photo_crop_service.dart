@@ -19,7 +19,91 @@ class PhotoCropService {
 
   static const _maxOutputSide = 512;
 
+  /// Longest edge for persisted full-meal originals (matches picker output).
+  static const _maxMealSide = 1024;
+
   final DateTime Function() _clock;
+
+  /// Persists a full photo into `<appSupport>/meal_photos/` so history entries
+  /// and training exports do not lose originals when the OS clears the
+  /// `image_picker` temporary cache.
+  ///
+  /// Returns the persisted path, or `null` when [sourcePath] is null, missing
+  /// or copying fails (the caller then keeps its previous fallback behavior).
+  Future<String?> persistOriginalPhoto(String? sourcePath) async {
+    if (sourcePath == null || sourcePath.trim().isEmpty) return null;
+    final source = File(sourcePath);
+    if (!await source.exists()) return null;
+
+    Directory dir;
+    try {
+      final support = await getApplicationSupportDirectory();
+      dir = Directory('${support.path}/meal_photos');
+      await dir.create(recursive: true);
+    } catch (e) {
+      debugPrint('meal photo directory unavailable: $e');
+      return null;
+    }
+
+    // Already inside meal_photos (e.g. retry or re-save): reuse in place.
+    if (source.parent.path == dir.path) return source.path;
+
+    final id =
+        '${_clock().microsecondsSinceEpoch}_${const Uuid().v4().substring(0, 8)}';
+    final target = File('${dir.path}/meal_$id.jpg');
+    try {
+      final bytes = await source.readAsBytes();
+      if (bytes.isEmpty) return null;
+      final codec = await ui.instantiateImageCodec(bytes);
+      final frame = await codec.getNextFrame();
+      final image = frame.image;
+      codec.dispose();
+      try {
+        final longest = math.max(image.width, image.height);
+        // Picker photos are already ≤1024 JPEG; avoid re-encoding when small.
+        if (longest <= _maxMealSide && _looksLikeJpeg(bytes)) {
+          await target.writeAsBytes(bytes, flush: true);
+          return target.path;
+        }
+        final scale = math.min(1.0, _maxMealSide / longest);
+        final outW = math.max(1, (image.width * scale).round());
+        final outH = math.max(1, (image.height * scale).round());
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder);
+        canvas.drawImageRect(
+          image,
+          ui.Rect.fromLTWH(
+            0,
+            0,
+            image.width.toDouble(),
+            image.height.toDouble(),
+          ),
+          ui.Rect.fromLTWH(0, 0, outW.toDouble(), outH.toDouble()),
+          ui.Paint()..filterQuality = ui.FilterQuality.medium,
+        );
+        final picture = recorder.endRecording();
+        final scaled = await picture.toImage(outW, outH);
+        picture.dispose();
+        try {
+          final data = await scaled.toByteData(format: ui.ImageByteFormat.png);
+          if (data == null) return null;
+          final pngFile = File('${dir.path}/meal_$id.png');
+          await pngFile.writeAsBytes(data.buffer.asUint8List(), flush: true);
+          return pngFile.path;
+        } finally {
+          scaled.dispose();
+        }
+      } finally {
+        image.dispose();
+      }
+    } catch (e) {
+      debugPrint('persist meal photo failed: $e');
+      return null;
+    }
+  }
+
+  static bool _looksLikeJpeg(List<int> bytes) =>
+      bytes.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xD8;
 
   Future<List<AiFoodItem>> attachCrops({
     required String sourcePath,

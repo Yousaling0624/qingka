@@ -29,6 +29,7 @@ import 'services/notification_health_service.dart';
 import 'services/photo_crop_service.dart';
 import 'services/recommendation_engine.dart';
 import 'services/reminder_service.dart';
+import 'services/training_export_service.dart';
 import 'services/trend_advice_service.dart';
 import 'services/weight_log_service.dart';
 import 'services/weight_plan_service.dart';
@@ -858,6 +859,13 @@ final logStreakProvider = Provider<LogStreak>((ref) {
 
 final backupServiceProvider = Provider<BackupService>((ref) {
   return BackupService(
+    ref.watch(databaseProvider),
+    clock: ref.watch(clockProvider),
+  );
+});
+
+final trainingExportServiceProvider = Provider<TrainingExportService>((ref) {
+  return TrainingExportService(
     ref.watch(databaseProvider),
     clock: ref.watch(clockProvider),
   );

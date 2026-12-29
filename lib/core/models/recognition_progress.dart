@@ -1,6 +1,7 @@
 /// Stages surfaced while recognizing a meal from photo or text description.
 enum RecognitionStage {
   preparingImage,
+  scanningText,
   loadingModel,
   loadingLora,
   encodingVision,
@@ -15,6 +16,7 @@ enum RecognitionStage {
 extension RecognitionStageLabel on RecognitionStage {
   String get label => switch (this) {
     RecognitionStage.preparingImage => '预处理图片',
+    RecognitionStage.scanningText => '识别包装文字',
     RecognitionStage.loadingModel => '加载本地模型',
     RecognitionStage.loadingLora => '挂载 LoRA 适配器',
     RecognitionStage.encodingVision => '视觉编码分析',
@@ -28,6 +30,7 @@ extension RecognitionStageLabel on RecognitionStage {
 
   String get defaultMessage => switch (this) {
     RecognitionStage.preparingImage => '正在读取并压缩照片',
+    RecognitionStage.scanningText => '正在离线扫描包装与标签文字',
     RecognitionStage.loadingModel => '正在把本地模型载入内存（首次较慢）',
     RecognitionStage.loadingLora => '正在挂载中餐 LoRA 适配器',
     RecognitionStage.encodingVision => '正在分析画面中的菜品与份量',
@@ -85,6 +88,8 @@ class RecognitionStepPlan {
   const RecognitionStepPlan._();
 
   static const List<RecognitionStage> photoLocal = [
+    RecognitionStage.preparingImage,
+    RecognitionStage.scanningText,
     RecognitionStage.loadingModel,
     RecognitionStage.encodingVision,
     RecognitionStage.generating,
@@ -93,6 +98,7 @@ class RecognitionStepPlan {
 
   static const List<RecognitionStage> photoCloud = [
     RecognitionStage.preparingImage,
+    RecognitionStage.scanningText,
     RecognitionStage.generating,
     RecognitionStage.matchingLibrary,
   ];
@@ -132,6 +138,11 @@ class RecognitionStepPlan {
     switch (stage) {
       case RecognitionStage.preparingImage:
         return 0;
+      case RecognitionStage.scanningText:
+        final idx = plan.indexOf(RecognitionStage.scanningText);
+        if (idx >= 0) return idx;
+        final prep = plan.indexOf(RecognitionStage.preparingImage);
+        return prep >= 0 ? (prep + 1).clamp(0, plan.length - 1) : 0;
       case RecognitionStage.loadingLora:
         return plan
             .indexOf(RecognitionStage.loadingModel)

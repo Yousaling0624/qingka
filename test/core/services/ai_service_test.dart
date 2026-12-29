@@ -10,6 +10,7 @@ import 'package:qingka/core/db/app_database.dart';
 import 'package:qingka/core/models/food_units.dart';
 import 'package:qingka/core/models/local_model.dart';
 import 'package:qingka/core/models/models.dart';
+import 'package:qingka/core/services/ai_prompts.dart';
 import 'package:qingka/core/services/ai_service.dart';
 import 'package:qingka/core/services/local_model_runtime.dart';
 import 'package:qingka/core/services/local_model_service.dart';
@@ -771,7 +772,9 @@ void main() {
     test('analyzeImage uses the local vision model and marks result', () async {
       final built = await setup(
         response: (tier, messages) {
-          expect(messages.first.text, contains('营养估算助手'));
+          expect(messages.first.text, AiPrompts.localPhotoSystem);
+          expect(messages.first.text, isNot(contains('营养估算助手')));
+          expect(messages.last.text, contains('备选名'));
           expect(messages.last.imagePath, imagePath);
           return '{"dishes":[{"name":"宫保鸡丁","category":"菜品","grams":220,"calories":440,"protein_g":33,"fat_g":26.4,"carbs_g":17.6,"sodium_mg":1540,"confidence":0.72}],"note":"ok","image_quality":"good"}';
         },

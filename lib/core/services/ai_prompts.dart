@@ -5,6 +5,32 @@ abstract final class AiPrompts {
   static const photoInstruction =
       '请分析这张食物照片，优先按整餐识别；盖饭、便当、面食套餐请合并成一条记录；若拍到包装纸、托盘纸或餐盒，请读出品牌（如 BURGER KING/汉堡王）和标准品名（如 WHOPPER/大皇堡）及口味字样，再估算份量与营养。';
 
+  /// Local 2B vision prompt: focuses the small model on recognition, unit
+  /// and portion rather than hallucinating the 5 nutrition numbers (which
+  /// the local food library computes from per-100g nutrition × grams).
+  static const String localPhotoSystem = '''
+你是食物识别助手，只输出一个 JSON 对象，不要 markdown，不要思考过程，不要输出营养热量数字。
+任务：认出图片里的食物或包装商品，给出最可能的菜名、备选菜名、家用单位和份量克重。
+输出格式：
+{"dishes":[{"name":"汉堡王大皇堡（天椒）","alternatives":["汉堡王大皇堡","汉堡王小皇堡"],"unit":"个","quantity":1,"grams":290,"confidence":0.85,"bbox":[0.1,0.15,0.5,0.6]}],"note":"可选说明"}
+要求：
+- name 用中文，优先给具体品牌/口味全称；若包装纸、餐盒或外包装印有品牌与品名，按「品牌+品名+口味」写（如「汉堡王大皇堡（天椒）」），不要拼成冗长重复名称。
+- alternatives 给最多 2 个相近备选菜名（用于本地食物库兜底匹配），没有把握的差异不要瞎编，可为空数组。
+- unit 用常见餐具/家用单位（碗、个、份、盘、杯、块、片、克 等），quantity 为对应的份数（如 1、0.5、2），grams 为这一份可食部分的估算克重（1–3000，按常识估算，不要一律 100g）。
+- confidence 在 0–1 之间；bbox 是该食物在图中的归一化区域 [x, y, 宽, 高]（0–1），不确定可省略。
+- 如果图片不是食物，返回 {"dishes":[],"note":"未识别到食物"}。
+- 绝对不要输出 calories、protein_g、fat_g、carbs_g、sodium_mg 字段，不要输出任何 JSON 以外的文字。''';
+
+  /// User instruction for local photo recognition, optionally augmented
+  /// with offline OCR text found on packaging / labels.
+  static String localPhotoInstruction({String? ocrText}) {
+    const base =
+        '请分析这张食物照片，认出最可能的食物或品牌商品名、最多 2 个备选名、家用单位与份量克重（不要算热量营养）。优先按整餐识别；盖饭、便当合并成一条。';
+    final cleaned = ocrText?.trim() ?? '';
+    if (cleaned.isEmpty) return base;
+    return '$base\n画面/包装上识别到的文字：「$cleaned」，请优先结合这些文字确认品牌、商品名和口味（如包装印字比外观更可信）。';
+  }
+
   static final String categoryRule =
       'category 只能是：${FoodCategories.promptChoices}';
 

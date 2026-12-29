@@ -14,6 +14,7 @@ import '../models/models.dart';
 import 'ai_mock_results.dart';
 import 'ai_prompts.dart';
 import 'online_food_search_service.dart';
+import 'photo_ocr_service.dart';
 import 'ai_request_compat.dart';
 import 'ai_response_parser.dart';
 import 'local_model_runtime.dart';
@@ -57,20 +58,26 @@ String normalizeAiBaseUrl(String raw) {
 }
 
 class AiService {
-  AiService({Dio? dio, FlutterSecureStorage? storage, this._localModel})
-    : _dio =
-          dio ??
-          Dio(
-            BaseOptions(
-              connectTimeout: const Duration(seconds: 20),
-              receiveTimeout: const Duration(seconds: 60),
-            ),
-          ),
-      _storage = storage ?? const FlutterSecureStorage();
+  AiService({
+    Dio? dio,
+    FlutterSecureStorage? storage,
+    this._localModel,
+    PhotoOcrService? photoOcrService,
+  }) : _dio =
+           dio ??
+           Dio(
+             BaseOptions(
+               connectTimeout: const Duration(seconds: 20),
+               receiveTimeout: const Duration(seconds: 60),
+             ),
+           ),
+       _storage = storage ?? const FlutterSecureStorage(),
+       _photoOcr = photoOcrService ?? PhotoOcrService();
 
   final Dio _dio;
   final FlutterSecureStorage _storage;
   final LocalModelService? _localModel;
+  final PhotoOcrService _photoOcr;
   static const _keyStorageKey = 'ai.apiKey';
   static const _modelsTimeout = Duration(seconds: 15);
 
@@ -440,6 +447,22 @@ class AiService {
       throw AiException('图片文件不存在');
     }
 
+    // Offline OCR runs after image preparation and never blocks recognition
+    // on failure or timeout. It enriches the local prompt and downstream
+    // multi-path library matching.
+    onProgress?.call(
+      const RecognitionProgress(
+        stage: RecognitionStage.scanningText,
+        message: '正在离线识别包装文字',
+      ),
+    );
+    String ocrText = '';
+    try {
+      ocrText = await _photoOcr.extractText(path);
+    } catch (_) {
+      ocrText = '';
+    }
+
     Future<AiFoodResult> localOp(
       LocalModelTier tier, {
       required bool fallback,
@@ -454,8 +477,13 @@ class AiService {
       final content = await _localComplete(
         tier: tier,
         messages: [
-          LocalPromptMessage.system(AiPrompts.system),
-          LocalPromptMessage.user(AiPrompts.photoInstruction, imagePath: path),
+          const LocalPromptMessage.system(AiPrompts.localPhotoSystem),
+          LocalPromptMessage.user(
+            AiPrompts.localPhotoInstruction(
+              ocrText: ocrText.isEmpty ? null : ocrText,
+            ),
+            imagePath: path,
+          ),
         ],
         maxTokens: 700,
         temperature: 0.1,
@@ -472,6 +500,7 @@ class AiService {
         items: parsed.items,
         note: parsed.note,
         imageQuality: parsed.imageQuality,
+        ocrText: ocrText.isEmpty ? null : ocrText,
         local: true,
         fallbackFromCloud: fallback,
       );
@@ -506,7 +535,13 @@ class AiService {
           },
         ],
       );
-      return _parseContent(content);
+      final parsed = _parseContent(content);
+      return AiFoodResult(
+        items: parsed.items,
+        note: parsed.note,
+        imageQuality: parsed.imageQuality,
+        ocrText: ocrText.isEmpty ? null : ocrText,
+      );
     }
 
     return _runRecognition(
@@ -1434,6 +1469,22 @@ class AiService {
       final category = FoodCategories.normalizeOrNull(
         raw['category']?.toString(),
       );
+      final unitText = raw['unit']?.toString().trim() ?? '';
+      final unit = unitText.isEmpty ? null : unitText;
+      final rawQty = _num(raw['quantity'], 0).toDouble();
+      final quantity = unit != null && rawQty.isFinite && rawQty > 0
+          ? rawQty.clamp(0.01, 100.0).toDouble()
+          : null;
+      final rawAlternatives = raw['alternatives'];
+      final alternatives = <String>[];
+      if (rawAlternatives is List) {
+        for (final e in rawAlternatives) {
+          final alt = e.toString().trim();
+          if (alt.isNotEmpty && alt != name && !alternatives.contains(alt)) {
+            alternatives.add(alt);
+          }
+        }
+      }
       items.add(
         AiFoodItem(
           name: name,
@@ -1460,6 +1511,9 @@ class AiService {
               ? (raw['assumptions'] as List).map((e) => e.toString()).toList()
               : const [],
           category: category,
+          quantity: quantity,
+          unit: unit,
+          alternatives: alternatives.take(3).toList(),
           bbox: parseBbox(raw['bbox']),
           units: parseUnits(raw['units']),
           portionLabel: raw['portion_label']?.toString().trim().isEmpty ?? true

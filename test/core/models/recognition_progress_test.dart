@@ -5,13 +5,38 @@ void main() {
   test(
     'RecognitionStage covers all required stages with labels and messages',
     () {
-      expect(RecognitionStage.values, hasLength(10));
+      expect(RecognitionStage.values, hasLength(11));
       for (final stage in RecognitionStage.values) {
         expect(stage.label, isNotEmpty);
         expect(stage.defaultMessage, isNotEmpty);
       }
     },
   );
+
+  test('scanningText follows preparingImage in photo step plans', () {
+    const p = RecognitionProgress(stage: RecognitionStage.scanningText);
+    expect(RecognitionStage.scanningText.label, '识别包装文字');
+    expect(p.effectiveMessage, '正在离线扫描包装与标签文字');
+
+    final localPlan = RecognitionStepPlan.planFor(isPhoto: true, isLocal: true);
+    final cloudPlan = RecognitionStepPlan.planFor(
+      isPhoto: true,
+      isLocal: false,
+    );
+    for (final plan in [localPlan, cloudPlan]) {
+      final scanIdx = plan.indexOf(RecognitionStage.scanningText);
+      final prepIdx = plan.indexOf(RecognitionStage.preparingImage);
+      expect(scanIdx, prepIdx + 1);
+      expect(RecognitionStepPlan.activeIndex(p, plan), scanIdx);
+    }
+    // Text-only plans do not contain scanningText: it maps after step 0
+    // without crashing (and is skipped in normal text flow).
+    final textPlan = RecognitionStepPlan.planFor(isPhoto: false, isLocal: true);
+    expect(
+      RecognitionStepPlan.activeIndex(p, textPlan),
+      inInclusiveRange(0, textPlan.length - 1),
+    );
+  });
 
   test('fraction and copyWith behave predictably', () {
     const p = RecognitionProgress(
@@ -37,28 +62,29 @@ void main() {
 
   test('RecognitionStepPlan maps stages onto checklist indices', () {
     final plan = RecognitionStepPlan.planFor(isPhoto: true, isLocal: true);
-    expect(plan.first, RecognitionStage.loadingModel);
+    expect(plan.first, RecognitionStage.preparingImage);
+    expect(plan[1], RecognitionStage.scanningText);
     expect(plan.last, RecognitionStage.matchingLibrary);
     expect(
       RecognitionStepPlan.activeIndex(
         const RecognitionProgress(stage: RecognitionStage.loadingModel),
         plan,
       ),
-      0,
+      2,
     );
     expect(
       RecognitionStepPlan.activeIndex(
         const RecognitionProgress(stage: RecognitionStage.encodingVision),
         plan,
       ),
-      1,
+      3,
     );
     expect(
       RecognitionStepPlan.activeIndex(
         const RecognitionProgress(stage: RecognitionStage.generating),
         plan,
       ),
-      2,
+      4,
     );
     expect(
       RecognitionStepPlan.activeIndex(

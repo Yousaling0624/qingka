@@ -388,6 +388,7 @@ class AiFoodItem {
     this.components = const [],
     this.quantity,
     this.unit,
+    this.alternatives = const [],
     this.fromLibrary = false,
     this.foodId,
     this.logOnly = false,
@@ -431,6 +432,10 @@ class AiFoodItem {
 
   /// Household unit label the user described (e.g. "碗"); null for grams.
   final String? unit;
+
+  /// Alternative candidate dish names proposed by the model (Top-2 backup
+  /// labels for multi-path library matching); empty when not provided.
+  final List<String> alternatives;
 
   /// True when nutrition was taken from the local food library rather than
   /// estimated by the model.
@@ -480,6 +485,7 @@ class AiFoodItem {
     List<AiFoodItem>? components,
     double? quantity,
     String? unit,
+    List<String>? alternatives,
     bool? fromLibrary,
     String? foodId,
     bool clearFoodId = false,
@@ -508,6 +514,7 @@ class AiFoodItem {
     components: components ?? this.components,
     quantity: quantity ?? this.quantity,
     unit: unit ?? this.unit,
+    alternatives: alternatives ?? this.alternatives,
     fromLibrary: fromLibrary ?? this.fromLibrary,
     foodId: clearFoodId ? null : (foodId ?? this.foodId),
     logOnly: logOnly ?? this.logOnly,
@@ -542,6 +549,7 @@ class AiFoodItem {
       ],
       quantity: quantity == null ? null : quantity! * ratio,
       unit: unit,
+      alternatives: alternatives,
       fromLibrary: fromLibrary,
       foodId: foodId,
       logOnly: logOnly,
@@ -549,6 +557,117 @@ class AiFoodItem {
       portionLabel: portionLabel,
       local: local,
       fallbackFromCloud: fallbackFromCloud,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'grams': grams,
+    'calories': calories,
+    'protein_g': proteinG,
+    'fat_g': fatG,
+    'carbs_g': carbsG,
+    'sodium_mg': sodiumMg,
+    'confidence': confidence,
+    if (gramsMin != null) 'grams_min': gramsMin,
+    if (gramsMax != null) 'grams_max': gramsMax,
+    if (caloriesMin != null) 'calories_min': caloriesMin,
+    if (caloriesMax != null) 'calories_max': caloriesMax,
+    'assumptions': assumptions,
+    if (category != null) 'category': category,
+    if (bbox != null) 'bbox': bbox,
+    if (photoPath != null) 'photo_path': photoPath,
+    if (components.isNotEmpty)
+      'components': [for (final c in components) c.toJson()],
+    if (quantity != null) 'quantity': quantity,
+    if (unit != null) 'unit': unit,
+    if (alternatives.isNotEmpty) 'alternatives': alternatives,
+    'from_library': fromLibrary,
+    if (foodId != null) 'food_id': foodId,
+    'log_only': logOnly,
+    if (units.isNotEmpty) 'units': [for (final u in units) u.toJson()],
+    if (portionLabel != null) 'portion_label': portionLabel,
+    'local': local,
+    'fallback_from_cloud': fallbackFromCloud,
+  };
+
+  /// Parses a serialized item. Legacy payloads missing optional fields (such
+  /// as `alternatives`) fall back to defaults. Numeric nutrition keys accept
+  /// either snake_case JSON or camelCase storage conventions.
+  static AiFoodItem fromJson(Map<String, dynamic> json) {
+    double readNum(List<String> keys, double fallback) {
+      for (final k in keys) {
+        final v = json[k];
+        if (v is num) return v.toDouble();
+        if (v is String) {
+          final p = double.tryParse(v);
+          if (p != null) return p;
+        }
+      }
+      return fallback;
+    }
+
+    List<String> readStrings(dynamic raw) {
+      if (raw is! List) return const [];
+      return [
+        for (final e in raw)
+          if (e.toString().trim().isNotEmpty) e.toString().trim(),
+      ];
+    }
+
+    double? readOptional(List<String> keys) {
+      for (final k in keys) {
+        final v = json[k];
+        if (v is num) return v.toDouble();
+        if (v is String) {
+          final p = double.tryParse(v);
+          if (p != null) return p;
+        }
+      }
+      return null;
+    }
+
+    return AiFoodItem(
+      name: (json['name'] ?? '').toString(),
+      grams: readNum(const ['grams'], 100),
+      calories: readNum(const ['calories'], 0),
+      proteinG: readNum(const ['protein_g', 'proteinG'], 0),
+      fatG: readNum(const ['fat_g', 'fatG'], 0),
+      carbsG: readNum(const ['carbs_g', 'carbsG'], 0),
+      sodiumMg: readNum(const ['sodium_mg', 'sodiumMg'], 0),
+      confidence: readNum(const ['confidence'], 0.6),
+      gramsMin: readOptional(const ['grams_min', 'gramsMin']),
+      gramsMax: readOptional(const ['grams_max', 'gramsMax']),
+      caloriesMin: readOptional(const ['calories_min', 'caloriesMin']),
+      caloriesMax: readOptional(const ['calories_max', 'caloriesMax']),
+      assumptions: readStrings(json['assumptions']),
+      category: json['category']?.toString(),
+      bbox: json['bbox'] is List
+          ? [for (final e in json['bbox'] as List) (e as num).toDouble()]
+          : null,
+      photoPath: (json['photo_path'] ?? json['photoPath'])?.toString(),
+      components: json['components'] is List
+          ? [
+              for (final e in json['components'] as List)
+                if (e is Map) AiFoodItem.fromJson(Map<String, dynamic>.from(e)),
+            ]
+          : const [],
+      quantity: readOptional(const ['quantity']),
+      unit: json['unit']?.toString(),
+      alternatives: readStrings(json['alternatives']),
+      fromLibrary: json['from_library'] == true || json['fromLibrary'] == true,
+      foodId: (json['food_id'] ?? json['foodId'])?.toString(),
+      logOnly: json['log_only'] == true || json['logOnly'] == true,
+      units: json['units'] is List
+          ? [for (final e in json['units'] as List) FoodUnit.tryParse(e)]
+                .nonNulls
+                .toList()
+          : const [],
+      portionLabel: (json['portion_label'] ?? json['portionLabel'])?.toString(),
+      local: json['local'] == true,
+      fallbackFromCloud:
+          json['fallback_from_cloud'] == true ||
+          json['fallbackFromCloud'] == true,
     );
   }
 }
@@ -631,6 +750,7 @@ class AiFoodResult {
     required this.items,
     this.note,
     this.imageQuality,
+    this.ocrText,
     this.mock = false,
     this.local = false,
     this.fallbackFromCloud = false,
@@ -639,6 +759,9 @@ class AiFoodResult {
   final List<AiFoodItem> items;
   final String? note;
   final String? imageQuality;
+
+  /// Cleaned offline OCR text scanned from packaging / labels, if any.
+  final String? ocrText;
   final bool mock;
 
   /// Whether the result came from the on-device model.

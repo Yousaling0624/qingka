@@ -9,6 +9,7 @@ import '../utils/number_format.dart';
 import 'ai_service.dart';
 import 'food_name_matcher.dart';
 import 'meal_combo_service.dart';
+import 'photo_ocr_service.dart';
 
 /// One dish resolved from the local library or estimated by the model.
 class DishLookupResult {
@@ -85,10 +86,12 @@ class StrictItemMatch {
 }
 
 class FoodLibraryService {
-  FoodLibraryService(this.db, this.ai);
+  FoodLibraryService(this.db, this.ai, {PhotoOcrService? ocrService})
+    : _ocr = ocrService ?? PhotoOcrService();
 
   final AppDatabase db;
   final AiService ai;
+  final PhotoOcrService _ocr;
 
   static const _uuid = Uuid();
 
@@ -117,26 +120,15 @@ class FoodLibraryService {
     final food = await findLocalMatch(item.name, brandHint: brandHint);
     if (food == null) return null;
 
-    var grams = item.grams;
-    final unitLabel = item.unit?.trim() ?? '';
-    final quantity = item.quantity;
-    final hasUnit = unitLabel.isNotEmpty && quantity != null && quantity > 0;
-    if (hasUnit) {
-      final units = resolveFoodUnits(
-        unitsJson: food.unitsJson,
-        portionLabel: food.portionLabel,
-        portionGrams: food.defaultPortionGrams,
-      );
-      final unit = matchFoodUnit(units, unitLabel);
-      if (unit != null) grams = quantity * unit.grams;
-    }
-    grams = grams.clamp(1.0, 3000.0).toDouble();
+    final portion = _resolvePortion(food, item);
+    final grams = portion.grams;
     final base = itemFromFood(food, grams);
     return base.copyWith(
       confidence: item.confidence,
       foodId: food.id,
-      quantity: hasUnit ? quantity : null,
-      unit: hasUnit ? unitLabel : null,
+      quantity: portion.quantity,
+      unit: portion.unit,
+      alternatives: item.alternatives,
       bbox: item.bbox,
       photoPath: item.photoPath,
       gramsMin: item.gramsMin == null
@@ -150,28 +142,56 @@ class FoodLibraryService {
     );
   }
 
-  /// Applies [matchRecognizedItem] to every item in a photo result.
+  /// Applies [matchRecognizedItem] to every item in a photo result, with
+  /// fallback recall through OCR brand/product candidates and model-provided
+  /// [AiFoodItem.alternatives].
   Future<List<AiFoodItem>> resolveRecognizedItems(
     List<AiFoodItem> items, {
     String? brandHint,
+    String? ocrText,
   }) async {
+    final ocrCandidates = (ocrText != null && ocrText.trim().isNotEmpty)
+        ? await _ocr.extractOcrFoodCandidates(db, ocrText)
+        : const <OcrFoodCandidate>[];
     final resolved = <AiFoodItem>[];
     for (final item in items) {
-      final local = await matchRecognizedItem(item, brandHint: brandHint);
+      var local = await matchRecognizedItem(item, brandHint: brandHint);
+      if (local == null && ocrCandidates.isNotEmpty && item.grams > 0) {
+        local = bindFood(ocrCandidates.first.food, item);
+      }
+      if (local == null) {
+        for (final alt in item.alternatives) {
+          if (alt.trim().isEmpty || alt.trim() == item.name) continue;
+          local = await matchRecognizedItem(
+            item.copyWith(name: alt.trim()),
+            brandHint: brandHint,
+          );
+          if (local != null) break;
+        }
+      }
       resolved.add(local ?? item);
     }
     return resolved;
   }
 
-  /// Strict local-library matching: only high-confidence unique hits bind
-  /// to a library `foodId` / nutrition. Other items are returned untouched
-  /// (not `fromLibrary`, not `logOnly`) together with their Top-K candidates
-  /// so the UI can ask the user to confirm, pick or search online.
+  /// Strict local-library matching fusing three clue sources per item:
+  /// 1. primary name `item.name`;
+  /// 2. model-suggested `item.alternatives`;
+  /// 3. offline OCR packaging candidates (e.g. `汉堡王大皇堡（天椒）`).
+  ///
+  /// OCR packaging hits are promoted when the model missed or only produced
+  /// a generic name (e.g. "汉堡"); high-confidence `alternatives` also bind
+  /// when the primary name misses. Other items stay unconfirmed with merged,
+  /// deduplicated Top-K candidates from all three sources.
   Future<List<StrictItemMatch>> resolveStrictItems(
     List<AiFoodItem> items, {
     String? brandHint,
+    String? ocrText,
     int candidateLimit = 5,
   }) async {
+    final ocrCandidates = (ocrText != null && ocrText.trim().isNotEmpty)
+        ? await _ocr.extractOcrFoodCandidates(db, ocrText)
+        : const <OcrFoodCandidate>[];
     final result = <StrictItemMatch>[];
     for (final item in items) {
       final candidates = await FoodNameMatcher.matchTopK(
@@ -180,19 +200,70 @@ class FoodLibraryService {
         brandHint: brandHint,
         limit: candidateLimit,
       );
-      final top = FoodNameMatcher.highConfidenceFood(
+      final nameTop = FoodNameMatcher.highConfidenceFood(
         candidates,
         query: item.name,
       );
-      if (top != null && item.grams > 0) {
+
+      final altCandidates = <FoodMatchCandidate>[];
+      final seenAltIds = <String>{};
+      for (final alt in item.alternatives) {
+        final query = alt.trim();
+        if (query.length < 2 || query == item.name) continue;
+        final list = await FoodNameMatcher.matchTopK(
+          db,
+          query,
+          brandHint: brandHint,
+          limit: 3,
+        );
+        for (final c in list) {
+          if (c.kind == 'decomposed') continue;
+          if (seenAltIds.add(c.food.id)) altCandidates.add(c);
+        }
+      }
+
+      final ocrBest = _strongestOcrCandidate(ocrCandidates, ocrText ?? '');
+      final effectiveHint = brandHint ?? ocrText;
+
+      Food? chosen;
+      if (ocrBest != null &&
+          _ocrShouldLead(item.name, nameTop, ocrBest.food, effectiveHint)) {
+        chosen = ocrBest.food;
+      } else if (nameTop != null) {
+        chosen = nameTop;
+      } else if (ocrBest != null) {
+        chosen = ocrBest.food;
+      }
+
+      if (chosen != null && item.grams > 0) {
         result.add(
-          StrictItemMatch(item: bindFood(top, item), candidates: const []),
+          StrictItemMatch(item: bindFood(chosen, item), candidates: const []),
         );
       } else {
+        // Unmatched: merge candidates in priority order — OCR packaging hits
+        // first (strongest brand/product evidence), then main-name Top-K,
+        // then alternatives Top-K.
+        final merged = <FoodMatchCandidate>[];
+        final seenIds = <String>{};
+        void push(FoodMatchCandidate c) {
+          if (c.kind == 'decomposed') return;
+          if (merged.length >= candidateLimit * 2) return;
+          if (seenIds.add(c.food.id)) merged.add(c);
+        }
+
+        for (final c in ocrCandidates) {
+          push(FoodMatchCandidate(food: c.food, score: c.score, kind: 'exact'));
+        }
+        for (final c in candidates) {
+          push(c);
+        }
+        for (final c in altCandidates) {
+          push(c);
+        }
         result.add(
           StrictItemMatch(
             item: item.copyWith(fromLibrary: false, logOnly: false),
-            candidates: candidates,
+            candidates: merged,
           ),
         );
       }
@@ -200,30 +271,95 @@ class FoodLibraryService {
     return result;
   }
 
+  /// OCR candidate whose match is specific enough to override or fill in for
+  /// the VLM's primary label.
+  static OcrFoodCandidate? _strongestOcrCandidate(
+    List<OcrFoodCandidate> candidates,
+    String ocrText,
+  ) {
+    for (final c in candidates) {
+      // Strong OCR hits carry brand + product match (or high-scoring exact).
+      if (c.score >= 120) return c;
+    }
+    return null;
+  }
+
+  static bool _ocrShouldLead(
+    String itemName,
+    Food? nameTop,
+    Food ocrFood,
+    String? ocrText,
+  ) {
+    if (nameTop != null && nameTop.id == ocrFood.id) return true;
+    // Never override an explicit conflicting brand recognized by the model.
+    final modelBrand = _brandOf(itemName);
+    final ocrFoodBrand = _brandOf(ocrFood.name);
+    if (modelBrand != null &&
+        ocrFoodBrand != null &&
+        modelBrand != ocrFoodBrand) {
+      return false;
+    }
+    if (nameTop == null) return true;
+    // Model only gave a generic label ("汉堡", "米饭", "套餐") or dropped the
+    // brand/flavour that packaging OCR explicitly printed.
+    if (_isGenericLabel(itemName)) return true;
+    final ocrFlavorSpecific = RegExp(r'天椒|辣|芝士|双层|三层|小皇堡|大皇堡')
+        .hasMatch(ocrFood.name);
+    final modelHasFlavor = RegExp(r'天椒|辣|芝士|双层|三层').hasMatch(itemName);
+    if (ocrFlavorSpecific && !modelHasFlavor && modelBrand == null) return true;
+    return false;
+  }
+
+  static String? _brandOf(String text) {
+    final compact = text.toLowerCase().replaceAll(RegExp(r'\s+'), '');
+    for (final entry in FoodNameMatcher.brandAliases.entries) {
+      for (final alias in entry.value) {
+        if (alias.isNotEmpty && compact.contains(alias.toLowerCase())) {
+          return entry.key;
+        }
+      }
+    }
+    return null;
+  }
+
+  static bool _isGenericLabel(String name) {
+    final trimmed = name.trim().toLowerCase();
+    const generic = {
+      '汉堡',
+      '汉堡包',
+      'burger',
+      '鸡肉汉堡',
+      '牛肉汉堡',
+      '饭',
+      '米饭',
+      '套餐',
+      '快餐',
+      '食物',
+      '餐',
+      '面',
+      '面条',
+      '小吃',
+      '饮品',
+      '饮料',
+      '咖啡',
+      '奶茶',
+    };
+    return generic.contains(trimmed);
+  }
+
   /// Binds an explicit library row [food] onto [template] (keeping template's
   /// grams or household portion, scaled by the library nutrition).
   static AiFoodItem bindFood(Food food, AiFoodItem template) {
-    var grams = template.grams > 0 ? template.grams : food.defaultPortionGrams;
-    final unitLabel = template.unit?.trim() ?? '';
-    final quantity = template.quantity;
-    final hasUnit = unitLabel.isNotEmpty && quantity != null && quantity > 0;
-    if (hasUnit) {
-      final units = resolveFoodUnits(
-        unitsJson: food.unitsJson,
-        portionLabel: food.portionLabel,
-        portionGrams: food.defaultPortionGrams,
-      );
-      final unit = matchFoodUnit(units, unitLabel);
-      if (unit != null) grams = quantity * unit.grams;
-    }
-    grams = grams.clamp(1.0, 3000.0).toDouble();
+    final portion = _resolvePortion(food, template);
+    final grams = portion.grams;
     final base = itemFromFood(food, grams);
     return base.copyWith(
       confidence: template.confidence,
       foodId: food.id,
       logOnly: false,
-      quantity: hasUnit ? quantity : null,
-      unit: hasUnit ? unitLabel : null,
+      quantity: portion.quantity,
+      unit: portion.unit,
+      alternatives: template.alternatives,
       bbox: template.bbox,
       photoPath: template.photoPath,
       gramsMin: template.gramsMin == null || template.grams <= 0
@@ -234,6 +370,42 @@ class FoodLibraryService {
           : template.gramsMax! * (grams / template.grams),
       local: template.local,
       fallbackFromCloud: template.fallbackFromCloud,
+    );
+  }
+
+  /// Resolves total grams and household `unit`/`quantity` for [template]
+  /// against the food library's standard unit weights.
+  ///
+  /// When the model supplies a plausible `unit` + `quantity` matching one of
+  /// the food's household units (e.g. `1 个` where `1 个 = 290g`), the library
+  /// standard unit weight wins over the model's gram guess and `unit` /
+  /// `quantity` are kept for user editing. Otherwise template grams (or the
+  /// food's default portion when grams are missing) are used.
+  static ({double grams, double? quantity, String? unit}) _resolvePortion(
+    Food food,
+    AiFoodItem template,
+  ) {
+    final rawGrams = template.grams > 0
+        ? template.grams
+        : food.defaultPortionGrams;
+    final unitLabel = template.unit?.trim() ?? '';
+    final quantity = template.quantity;
+    if (unitLabel.isNotEmpty && quantity != null && quantity > 0) {
+      final units = resolveFoodUnits(
+        unitsJson: food.unitsJson,
+        portionLabel: food.portionLabel,
+        portionGrams: food.defaultPortionGrams,
+      );
+      final unit = matchFoodUnit(units, unitLabel);
+      if (unit != null && unit.grams > 0) {
+        final total = (quantity * unit.grams).clamp(1.0, 3000.0).toDouble();
+        return (grams: total, quantity: quantity, unit: unit.label);
+      }
+    }
+    return (
+      grams: rawGrams.clamp(1.0, 3000.0).toDouble(),
+      quantity: null,
+      unit: null,
     );
   }
 
