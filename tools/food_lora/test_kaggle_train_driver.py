@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Unit tests for kaggle_train_driver.py and kaggle_kernel_template.py (stdlib only)."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+import kaggle_kernel_template as kt
+import kaggle_train_driver as drv
+
+
+class RewriteImagePathTest(unittest.TestCase):
+    def test_msys_polluted_path(self):
+        got = kt.rewrite_image_path("C:/Program Files/Git/content/vision_images/000/000246.jpg", "/kaggle/working/vision_images")
+        self.assertEqual(got, "/kaggle/working/vision_images/000/000246.jpg")
+
+    def test_colab_and_user_paths_and_backslashes(self):
+        self.assertEqual(
+            kt.rewrite_image_path("/content/vision_images/user_photos/u00_a.png", "/kaggle/working/vision_images/"),
+            "/kaggle/working/vision_images/user_photos/u00_a.png",
+        )
+        self.assertEqual(
+            kt.rewrite_image_path("C:\\foo\\vision_images\\012\\x.jpg", "/kaggle/working/vision_images"),
+            "/kaggle/working/vision_images/012/x.jpg",
+        )
+
+    def test_relative_path(self):
+        self.assertEqual(
+            kt.rewrite_image_path("./000/000250.jpg", "/kaggle/working/vision_images"),
+            "/kaggle/working/vision_images/000/000250.jpg",
+        )
+
+    def test_rewrite_jsonl_and_collect_refs(self):
+        row = {
+            "id": "a",
+            "messages": [
+                {"role": "system", "content": "提示词提到 vision_images/ 但这不是图片"},
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "image", "image": "C:/Program Files/Git/content/vision_images/001/a.jpg"},
+                        {"type": "text", "text": "看图"},
+                    ],
+                },
+            ],
+        }
+        txt = kt.rewrite_dataset_jsonl(json.dumps(row, ensure_ascii=False) + "\n", "/kaggle/working/vision_images")
+        out = json.loads(txt.strip())
+        self.assertEqual(out["messages"][1]["content"][0]["image"], "/kaggle/working/vision_images/001/a.jpg")
+        # Non-image text mentioning vision_images/ is untouched.
+        self.assertEqual(out["messages"][0]["content"], "提示词提到 vision_images/ 但这不是图片")
+        self.assertEqual(kt.collect_image_refs(txt), ["/kaggle/working/vision_images/001/a.jpg"])
+
+
+class RedactionAndStatusTest(unittest.TestCase):
+    def test_redact_text(self):
+        tok = "hf_TESTTOKEN123456789"
+        s = f"Authorization: Bearer {tok} failed"
+        red = kt.redact_text(s, [tok, ""])
+        self.assertNotIn(tok, red)
+        self.assertIn("***REDACTED***", red)
+
+    def test_parse_kernel_status(self):
+        self.assertEqual(kt.parse_kernel_status("yousaling0624/qingka has status 'KernelStatus.RUNNING'"), "RUNNING")
+        self.assertEqual(kt.parse_kernel_status("... KernelStatus.QUEUED"), "QUEUED")
+        self.assertEqual(kt.parse_kernel_status("... KernelStatus.COMPLETE"), "COMPLETE")
+        self.assertEqual(kt.parse_kernel_status("... KernelStatus.ERROR"), "ERROR")
+        self.assertEqual(kt.parse_kernel_status("... KernelStatus.CANCEL_REQUESTED"), "CANCELED")
+        self.assertEqual(kt.parse_kernel_status("weird output"), "UNKNOWN")
+
+    def test_safe_extract_zip_rejects_zip_slip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            z = Path(tmp) / "bad.zip"
+            with zipfile.ZipFile(z, "w") as zf:
+                zf.writestr("../evil.txt", "x")
+            with self.assertRaises(RuntimeError):
+                kt.safe_extract_zip(z, Path(tmp) / "out")
+
+
+class MetadataAndNotebookTest(unittest.TestCase):
+    def test_metadata_gpu_internet_and_private(self):
+        meta = drv.build_kernel_metadata("alice", "qk-run", "alice/data-ds", "alice/secret-ds")
+        self.assertTrue(meta["enable_gpu"])
+        self.assertTrue(meta["enable_internet"])
+        self.assertTrue(meta["is_private"])
+        self.assertEqual(meta["kernel_type"], "notebook")
+        self.assertEqual(meta["dataset_sources"], ["alice/data-ds", "alice/secret-ds"])
+        self.assertEqual(meta["machine_shape"], "NvidiaTeslaT4")
+
+    def test_notebook_renders_compilable_python_without_secret_values(self):
+        secret = "hf_fake_unit_test_secret_123456"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = root / "data"
+            (data / "user_photos").mkdir(parents=True)
+            (data / "user_photos" / "u.jpg").write_bytes(b"\xff\xd8\xff\xd9")
+            (data / "train.jsonl").write_text(json.dumps({"id": "x", "messages": []}) + "\n", encoding="utf-8")
+            (data / "manifest.json").write_text('{"splits":{}}', encoding="utf-8")
+            with mock.patch.object(drv, "read_local_hf_token", return_value=secret):
+                paths = drv.prepare_local_bundle(
+                    data_dir=data,
+                    build_dir=root / "build",
+                    username="alice",
+                    kernel_slug="qk-full",
+                    data_dataset_slug="qk-data",
+                    secret_dataset_slug="qk-secret",
+                )
+            nb_path = paths["kernel_dir"] / "qingka_full_vision.ipynb"
+            nb = json.loads(nb_path.read_text(encoding="utf-8"))
+            code = "".join(nb["cells"][0]["source"])
+            compile(code, str(nb_path), "exec")
+            self.assertNotIn(secret, code)
+            self.assertIn("main()", code)
+
+            meta = json.loads((paths["kernel_dir"] / "kernel-metadata.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["dataset_sources"], ["alice/qk-data", "alice/qk-secret"])
+
+            # Training dataset zip has user photos, code and metadata, and NO hf_token.txt or secrets.
+            ds_dir = paths["dataset_dir"]
+            with zipfile.ZipFile(ds_dir / "user_photos.zip") as zf:
+                self.assertIn("user_photos/u.jpg", zf.namelist())
+            for p in ds_dir.rglob("*"):
+                self.assertNotEqual(p.name, "hf_token.txt")
+                self.assertNotIn(secret.encode(), p.read_bytes())
+
+            # Separate secret dataset dir holds hf_token.txt and is NOT in dataset_sources of dataset dir.
+            sec_meta = json.loads((paths["secret_dataset_dir"] / "dataset-metadata.json").read_text(encoding="utf-8"))
+            self.assertEqual(sec_meta["id"], "alice/qk-secret")
+            self.assertEqual((paths["secret_dataset_dir"] / "hf_token.txt").read_text(encoding="utf-8"), secret)
+
+
+if __name__ == "__main__":
+    unittest.main()

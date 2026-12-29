@@ -765,6 +765,40 @@ python tools/food_lora/merge_and_export_vision_gguf.py \
 
 上传并验证 LFS SHA-256 一致后，把脚本输出的 `dart_catalog.dartSnippet` 更新到 `lib/core/models/local_model.dart` 的 `LocalModelCatalog.vision`（若改动了模型契约或提示，同步检查 `AiService` 解析测试与 Golden/冒烟测试），然后按仓库门禁跑 `flutter test` 并提交。
 
+### 4. 在 Kaggle Notebook GPU 上跑全模态训练与 GGUF 导出（推荐，无需本机值守）
+
+`tools/food_lora/kaggle_train_driver.py` + `kaggle_kernel_template.py` 把路线 3 完整搬到 Kaggle Notebook（`.ipynb` 单 cell，自带 `enable_gpu: true`、`enable_internet: true`、`machine_shape: NvidiaTeslaT4`、`-t 43200` 12 小时超时）：
+
+- **隐私与数据**：
+  - 本地 `build/food_lora_full_vision/` 的 `train.jsonl` / `val*.jsonl` / `manifest.json` + 代码脚本 + `user_photos/`（打包为顶层 `user_photos.zip`）上传到 **Kaggle 私有数据集**（默认 `<user>/qingka-full-vision-data`），驱动会用 Kaggle API `/api/v1/datasets/view` 校验 `isPrivate == True` 才会 push kernel。36 张用户照片绝不会传到公开 HF 仓。
+  - 222 MB 公共图包不上传 Kaggle 数据集：kernel 启动时直接从公开 HF 仓 `yousa0624/qingka-food-vision-2b-lora-full` 的 `dataset/vision_images.zip` 下载解压到 `/kaggle/working/vision_images/`。
+  - jsonl 内嵌图片路径在 VM 端统一重写为 `/kaggle/working/vision_images/...`（自动兼容本机 Git Bash 的 `C:/Program Files/Git/content/...` 前缀污染），落盘前预检缺失图片数必须为 0。
+- **HF Token 传递**：默认通过**另一个独立的 Kaggle 私有 secret 数据集**（`<user>/qingka-route3-hf-token`，只含 `hf_token.txt`）挂载；若账号在 Kaggle Secrets 中配置了 `HF_TOKEN`，kernel 也会优先尝试 `UserSecretsClient().get_secret("HF_TOKEN")`。token 只写进 kernel 进程内存 `os.environ["HF_TOKEN"]`，不嵌入 notebook 源码、不写入 `/kaggle/working` 文件，日志输出统一脱敏。
+- **训练与产物公开开源**：
+  - `QK_FINETUNE_VISION=1`、`QK_EPOCHS=2`、batch `2×4`（T4 OOM 自动重载干净基座改 `1×8` 从头重跑）、`MAX_SEQ_LENGTH=2048`、`save_steps=50`、`QK_RESUME=1`。
+  - checkpoint（每 50 步，远端只保留最新 2 个）和最终 `lora_adapter/`、`eval_report.json`、`artifacts.zip` 全部上传到公开 HF 仓 `yousa0624/qingka-food-vision-2b-lora-full`（`private=False`）。因此即使 Kaggle 12 小时会话超时中断，也可直接重新 push kernel（`QK_RESUME=1`）从 HF 最新 checkpoint 续训。
+  - 训练成功后同一 kernel 自动编译固定 commit 的 llama.cpp `llama-quantize`、纯 CPU 合并 safetensors 并导出 `mmproj-F16.gguf` + `Q4_K_M`，上传到公开 GGUF 仓 `yousa0624/qingka-food-vision-2b-gguf`（`private=False`；覆盖仓库 HEAD 的同名文件，App 现有固定 revision `7ca819...` 不受影响）。导出阶段失败不会丢失已先传到 `final/` 的 LoRA adapter。
+
+本机前置条件：安装 `kaggle` 包（`pip install kaggle`），凭证支持 `~/.kaggle/kaggle.json`、`~/.kaggle/access_token`（`KGAT_` 令牌）或环境变量 `KAGGLE_API_TOKEN`；HF token 放 `HF_TOKEN` 环境变量或 `~/.cache/huggingface/token`。统一用 `[sys.executable, "-m", "kaggle", ...]` 调用，不依赖 `kaggle.exe` 在 PATH 中。
+
+```bash
+# 1) 一键打包私有数据集（+ secret 数据集）并 push kernel 启动（确认进入 QUEUED/RUNNING 后返回，不阻塞）
+PYTHONIOENCODING=utf-8 python tools/food_lora/kaggle_train_driver.py \
+  --data-dir build/food_lora_full_vision \
+  --epochs 2 --save-steps 50
+
+# 2) 只生成本地 gitignored 目录 build/kaggle_full_vision/（dataset/、secret_dataset/、kernel/）不上传
+python tools/food_lora/kaggle_train_driver.py --prepare-only
+
+# 3) 单次查看 kernel 状态 + 公开 HF 仓已同步的 checkpoint 步数
+python tools/food_lora/kaggle_train_driver.py --status
+
+# 4) 持续轮询直到 COMPLETE / ERROR / CANCELED，终态自动把 kaggle kernels output 拉到 build/kaggle_full_vision/output/
+PYTHONIOENCODING=utf-8 python tools/food_lora/kaggle_train_driver.py --status --wait --poll-interval 180
+```
+
+上传完成后 GGUF 的固定 commit revision、字节数和 SHA-256 会写入 `vision_gguf_route3/export_summary.json`（同时 kernel 日志与 HF GGUF 仓可直接核对），再把 `dart_catalog` 片段更新到 `LocalModelCatalog.vision` 并跑 Flutter 门禁。
+
 ---
 
 ## 10. 参考
