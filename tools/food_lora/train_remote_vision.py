@@ -27,21 +27,23 @@ DATA_DIR = Path(os.environ.get("QK_DATA_DIR", "/content/vision_data"))
 RUN_DIR = Path(os.environ.get("QK_RUN_DIR", "/content/qingka_vision_run"))
 CKPT_DIR = RUN_DIR / "checkpoints"
 
-MODEL_NAME = "unsloth/Qwen3.5-2B"
+MODEL_NAME = os.environ.get("QK_MODEL_NAME", "unsloth/Qwen3.5-2B")
 # Measured on the 1991-image ChineseFoodNet subset: after the collator's default width<=512
 # resize the longest row is 1634 tokens (median 990), so 2048 leaves headroom without padding waste.
-MAX_SEQ_LENGTH = 2048
-EPOCHS = 3
-PER_DEVICE_BATCH = 2
-GRAD_ACCUM = 4
-LEARNING_RATE = 2e-4
-LORA_R = 16
-LORA_ALPHA = 16
-SAVE_STEPS = 100
-EVAL_SAMPLES = 32
+MAX_SEQ_LENGTH = int(os.environ.get("QK_MAX_SEQ_LENGTH", "2048"))
+EPOCHS = float(os.environ.get("QK_EPOCHS", "3"))
+PER_DEVICE_BATCH = int(os.environ.get("QK_PER_DEVICE_BATCH", "2"))
+GRAD_ACCUM = int(os.environ.get("QK_GRAD_ACCUM", "4"))
+LEARNING_RATE = float(os.environ.get("QK_LEARNING_RATE", "2e-4"))
+LORA_R = int(os.environ.get("QK_LORA_R", "16"))
+LORA_ALPHA = int(os.environ.get("QK_LORA_ALPHA", "16"))
+SAVE_STEPS = int(os.environ.get("QK_SAVE_STEPS", "100"))
+LOGGING_STEPS = int(os.environ.get("QK_LOGGING_STEPS", "1"))
+EVAL_SAMPLES = int(os.environ.get("QK_EVAL_SAMPLES", "32"))
 # Assistant answers on the val split run up to 761 tokens; 896 avoids truncating the longest dish list.
 EVAL_MAX_NEW_TOKENS = 896
-RUN_BASE_EVAL = True
+RUN_BASE_EVAL = os.environ.get("QK_RUN_BASE_EVAL", "1") == "1"
+LOAD_IN_4BIT = os.environ.get("QK_LOAD_IN_4BIT", "0") == "1"
 SEED = 3407
 RESUME = os.environ.get("QK_RESUME", "0") == "1"
 RUN_NAME = f"qwen35_2b_food_vision_r{LORA_R}_e{EPOCHS}"
@@ -124,10 +126,10 @@ def main():
     CKPT_DIR.mkdir(exist_ok=True)
 
     qk("STEP imports")
+    import unsloth  # must come first so Unsloth patches transformers/trl
     import torch
     import transformers
     import trl
-    import unsloth
 
     qk(
         f"versions torch={torch.__version__} cuda={torch.cuda.is_available()} "
@@ -148,24 +150,42 @@ def main():
     qk("data " + json.dumps(manifest["splits"], ensure_ascii=False))
     train_file = DATA_DIR / "train.jsonl"
     val_file = DATA_DIR / "val.jsonl"
+    val_vision_file = DATA_DIR / "val_vision.jsonl"
+    val_text_file = DATA_DIR / "val_text.jsonl"
 
     train_rows = read_jsonl(train_file)
-    val_rows = read_jsonl(val_file)
+    val_vision_rows = read_jsonl(val_vision_file) if val_vision_file.is_file() else []
+    val_text_rows = read_jsonl(val_text_file) if val_text_file.is_file() else []
+    val_rows = (
+        val_vision_rows + val_text_rows
+        if (val_vision_rows or val_text_rows)
+        else read_jsonl(val_file)
+    )
     missing = [
         path
         for row in (*train_rows, *val_rows)
-        if not (path := image_path_from_sample(row)) or not Path(path).is_file()
+        if (path := image_path_from_sample(row)) is not None and not Path(path).is_file()
     ]
-    qk(f"images train_rows={len(train_rows)} val_rows={len(val_rows)} missing={len(missing)}")
+    n_train_img = sum(1 for row in train_rows if image_path_from_sample(row))
+    n_val_img = sum(1 for row in val_rows if image_path_from_sample(row))
+    qk(
+        f"images train_rows={len(train_rows)} (image={n_train_img} text={len(train_rows) - n_train_img}) "
+        f"val_rows={len(val_rows)} (image={n_val_img} text={len(val_rows) - n_val_img}) missing={len(missing)}"
+    )
     if missing:
         raise RuntimeError(f"{len(missing)} 张训练图片不存在，例如 {missing[:3]}")
 
     qk("STEP load model")
     t0 = time.time()
+    # T4 (sm75) has no native bf16: use fp16 with GradScaler (fp16=True in SFTConfig).
+    bf16_ok = bool(torch.cuda.is_bf16_supported())
+    compute_dtype = torch.bfloat16 if bf16_ok else torch.float16
+    use_fp16 = not bf16_ok
     model, tokenizer = FastVisionModel.from_pretrained(
         model_name=MODEL_NAME,
         max_seq_length=MAX_SEQ_LENGTH,
-        load_in_4bit=False,
+        load_in_4bit=LOAD_IN_4BIT,
+        dtype=None if LOAD_IN_4BIT else compute_dtype,
         use_gradient_checkpointing="unsloth",
     )
     qk(f"lora_scope={'language-only' if language_only else 'vision+language'}")
@@ -228,9 +248,17 @@ def main():
             img = img.resize((512, new_h), Image.LANCZOS)
         return img
 
-    # Pre-flight: the collator must decode the photo, see the image tokens, and keep the assistant JSON.
-    probe_rows = [train_ds[i] for i in range(min(2, len(train_ds)))]
-    probe_batch = collator(probe_rows)
+    # Pre-flight: pick one image row and one text row so both shapes go through the collator.
+    probe_idx = []
+    img_i = next((i for i in range(len(train_ds)) if image_path_from_sample(train_rows[i])), None)
+    txt_i = next((i for i in range(len(train_ds)) if not image_path_from_sample(train_rows[i])), None)
+    if img_i is not None:
+        probe_idx.append(img_i)
+    if txt_i is not None and txt_i not in probe_idx:
+        probe_idx.append(txt_i)
+    if not probe_idx:
+        probe_idx = list(range(min(2, len(train_ds))))
+    probe_batch = collator([train_ds[i] for i in probe_idx])
     labels = probe_batch["labels"]
     sup = labels != -100
     n_sup = int(sup.sum())
@@ -288,7 +316,7 @@ def main():
                 return
             self.last_step = state.global_step
             step = state.global_step
-            if step <= 10 or step % 25 == 0 or (self.total and step >= self.total):
+            if step <= 20 or step % 25 == 0 or (self.total and step >= self.total):
                 loss = logs.get("loss")
                 parts = [
                     f"step={step}/{self.total}",
@@ -330,7 +358,9 @@ def main():
                 num_train_epochs=EPOCHS,
                 warmup_steps=5,
                 learning_rate=LEARNING_RATE,
-                logging_steps=10,
+                logging_steps=LOGGING_STEPS,
+                fp16=use_fp16,
+                bf16=bf16_ok,
                 optim="adamw_8bit",
                 weight_decay=0.001,
                 lr_scheduler_type="linear",
@@ -416,16 +446,58 @@ def main():
         prompt = tokenizer.apply_chat_template(
             messages, add_generation_prompt=True, tokenize=False
         )
-        inputs = tokenizer(
-            images=[_image_from_sample(sample)],
-            text=[prompt],
-            add_special_tokens=False,
-            return_tensors="pt",
-        ).to(model_device)
+        path = image_path_from_sample(sample)
+        if path is not None:
+            inputs = tokenizer(
+                images=[_image_from_sample(sample)],
+                text=[prompt],
+                add_special_tokens=False,
+                return_tensors="pt",
+            )
+        else:
+            inputs = tokenizer(
+                text=[prompt],
+                add_special_tokens=False,
+                return_tensors="pt",
+            )
+        inputs = inputs.to(model_device)
         output = model.generate(
             **inputs, max_new_tokens=max_new_tokens, do_sample=False, use_cache=True
         )
         return _decode_ids(output[0][inputs["input_ids"].shape[1] :])
+
+    lib_matcher = None
+    seed_json = REPO_DIR / "assets" / "seed_foods.json"
+    if seed_json.is_file():
+        try:
+            from food_name_matcher import FoodLibraryMatcher
+
+            lib_matcher = FoodLibraryMatcher(
+                seed_json, REPO_DIR / "lib" / "core" / "data" / "meal_combos.dart"
+            )
+        except Exception as exc:
+            qk(f"lib_matcher unavailable: {exc}")
+
+    def _lib_hit_summary(samples, outputs):
+        if lib_matcher is None:
+            return None
+        total, hits = 0, 0
+        for sample, out in zip(samples, outputs):
+            pred = eu.decode_json_object(out) or {}
+            names = []
+            if sample["task"] == "vision":
+                names = [d.get("name") for d in (pred.get("dishes") or []) if isinstance(d, dict)]
+            elif "name" in pred:
+                names = [pred.get("name")]
+            else:
+                names = [it.get("name") for it in (pred.get("items") or []) if isinstance(it, dict)]
+            for name in names:
+                if not name:
+                    continue
+                total += 1
+                if lib_matcher.find_local_match(str(name)) is not None:
+                    hits += 1
+        return {"names": total, "local_match_rate": round(hits / total, 4) if total else None}
 
     def run_eval(samples, label):
         outputs = []
@@ -437,12 +509,20 @@ def main():
                     f"elapsed_min={(time.time() - t_start) / 60:.0f}"
                 )
         scores, summary = eu.score_outputs(samples, outputs)
+        summary["local_library_match"] = _lib_hit_summary(samples, outputs)
         return scores, summary, outputs
 
     FastVisionModel.for_inference(model)
-    # val.jsonl is ordered by class folder; taking the first N would evaluate only ~8 classes.
-    # Deterministic random sample across the full val split keeps dish classes representative.
-    eval_samples = random.Random(SEED).sample(val_rows, min(EVAL_SAMPLES, len(val_rows)))
+    # Stratified deterministic sample across vision and text val splits.
+    rng_eval = random.Random(SEED)
+    if val_vision_rows or val_text_rows:
+        per_group = max(4, EVAL_SAMPLES // 2)
+        eval_samples = rng_eval.sample(val_vision_rows, min(per_group, len(val_vision_rows))) + (
+            rng_eval.sample(val_text_rows, min(per_group, len(val_text_rows))) if val_text_rows else []
+        )
+        rng_eval.shuffle(eval_samples)
+    else:
+        eval_samples = rng_eval.sample(val_rows, min(EVAL_SAMPLES, len(val_rows)))
     eval_ids = [sample["id"] for sample in eval_samples]
     qk(f"eval samples={len(eval_samples)} distinct_classes={len({i.split('/')[0] for i in eval_ids})}")
     tuned_scores, tuned_summary, tuned_outputs = run_eval(eval_samples, "tuned")

@@ -180,6 +180,28 @@ def load_prompts(ai_service_path: Path) -> dict[str, str]:
     return {key: prompts[key] for key in REQUIRED_PROMPTS}
 
 
+def load_photo_instruction(ai_service_path: Path) -> str:
+    """Extract ``AiPrompts.photoInstruction`` (single-line Dart string).
+
+    ``ai_service.dart`` passes ``AiPrompts.photoInstruction`` as the user text
+    of the photo turn (both cloud and local paths), while the old
+    ``PHOTO_USER_TEXT`` constant in ``build_vision_dataset.py`` predates the
+    packaging/brand-reading rule. Fails loudly if not found.
+    """
+
+    pattern = re.compile(
+        r"static const photoInstruction =\s*'(?P<body>(?:[^'\\]|\\.)+)';"
+    )
+    for path in _prompt_sources(ai_service_path):
+        match = pattern.search(path.read_text(encoding="utf-8"))
+        if match:
+            body = match.group("body")
+            return body.replace(r"\'", "'").replace(r"\\", "\\")
+    raise DatasetError(
+        f"无法从 {ai_service_path} 提取 photoInstruction，请确认 AiPrompts.photoInstruction 仍为单行字符串。"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Food data
 # ---------------------------------------------------------------------------

@@ -43,6 +43,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import build_dataset as bd  # noqa: E402
 
+# Legacy user text kept only as a fallback reference; default builds now use
+# `bd.load_photo_instruction(...)` (AiPrompts.photoInstruction).
 PHOTO_USER_TEXT = (
     "请分析这张食物照片，优先按整餐识别；盖饭、便当、面食套餐请合并成一条记录，"
     "再估算份量与营养。"
@@ -266,10 +268,12 @@ def build_vision_dataset(
     seed: int,
     review_queue_path: Path | None = None,
     exclude_flags: tuple[str, ...] | list[str] = (),
+    image_prefix: str | None = None,
 ) -> dict[str, Any]:
     if not (0 < val_ratio < 1):
         raise VisionDatasetError("--val-ratio 必须在 (0, 1) 之间")
     prompts = bd.load_prompts(ai_service_path)
+    photo_instruction = bd.load_photo_instruction(ai_service_path)
     if not labels_path.exists():
         raise VisionDatasetError(f"找不到标注文件: {labels_path}")
 
@@ -319,6 +323,11 @@ def build_vision_dataset(
         quality = (first.get("image_quality") or "").strip()
         if quality:
             answer["image_quality"] = quality
+        stored_image = (
+            f"{image_prefix.rstrip('/')}/{Path(image).as_posix()}"
+            if image_prefix
+            else str(image_path)
+        )
         sample = {
             "id": f"vision:{image}",
             "task": "vision",
@@ -328,8 +337,8 @@ def build_vision_dataset(
                 {
                     "role": "user",
                     "content": [
-                        {"type": "text", "text": PHOTO_USER_TEXT},
-                        {"type": "image", "image": str(image_path)},
+                        {"type": "text", "text": photo_instruction},
+                        {"type": "image", "image": stored_image},
                     ],
                 },
                 {"role": "assistant", "content": bd.compact_json(answer)},
@@ -404,6 +413,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--val-ratio", type=float, default=0.1)
     parser.add_argument("--seed", type=int, default=20261225)
     parser.add_argument(
+        "--image-prefix",
+        default=None,
+        help="写入 JSONL 的图片路径前缀（例如 /content/vision_images）；本地仍用 --images-dir 校验存在性",
+    )
+    parser.add_argument(
         "--review-queue",
         type=Path,
         default=None,
@@ -436,6 +450,7 @@ def main(argv: list[str] | None = None) -> int:
             seed=args.seed,
             review_queue_path=args.review_queue,
             exclude_flags=parse_flag_list(args.exclude_flags),
+            image_prefix=args.image_prefix,
         )
     except (bd.DatasetError, OSError, json.JSONDecodeError) as exc:
         print(f"构建失败: {exc}", file=sys.stderr)
