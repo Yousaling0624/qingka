@@ -31,12 +31,13 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ROOT = REPO_ROOT
@@ -280,8 +281,6 @@ class PartUploader:
         self.sleep = sleep
 
     def _request_once(self, method: str, remote_path: str, **kwargs):
-        import requests
-
         quoted = quote(remote_path.strip("/"), safe="/")
         url = f"{self.session.url.rstrip('/')}/api/contents/{quoted}"
         params = {
@@ -289,23 +288,41 @@ class PartUploader:
             "colab-runtime-proxy-token": self.session.token,
         }
         params.update(kwargs.pop("params", {}) or {})
+        if params:
+            url = f"{url}?{urlencode(params)}"
         timeout = kwargs.pop("timeout", (UPLOAD_CONNECT_TIMEOUT_SEC, UPLOAD_READ_TIMEOUT_SEC))
+        if isinstance(timeout, (tuple, list)):
+            timeout = max(t for t in timeout if t is not None)
+        headers = dict(kwargs.pop("headers", {}) or {})
+        body = kwargs.pop("data", None)
+        if "json" in kwargs and kwargs["json"] is not None:
+            body = json.dumps(kwargs.pop("json")).encode("utf-8")
+            headers.setdefault("Content-Type", "application/json")
+        req = urllib.request.Request(url, data=body, headers=headers, method=method.upper())
+        # urllib.request.urlopen 默认通过 getproxies() 读取 HTTP_PROXY/HTTPS_PROXY 环境变量。
         try:
-            resp = requests.request(
-                method, url, params=params, timeout=timeout, **kwargs
-            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                status = resp.status
+                raw = resp.read()
+        except urllib.error.HTTPError as exc:
+            status = exc.code
+            raw = exc.read()
         except Exception as exc:
             raise ColabError(
                 f"contents API {method} {remote_path} network error: {type(exc).__name__}: {exc}"
             ) from exc
-        status = resp.status_code
         if status == 404:
             return None, 404
         if status in (401, 403):
             raise RuntimeError(f"HTTP {status} (session disconnected)")
         if status in (429, 500, 502, 503, 504):
             raise ColabError(f"HTTP {status} on {method} {remote_path}")
-        return (resp.json() if status != 204 and method != "DELETE" else None), status
+        if status == 204 or method.upper() == "DELETE" or not raw:
+            return None, status
+        try:
+            return json.loads(raw.decode("utf-8")), status
+        except Exception as exc:
+            raise ColabError(f"invalid JSON from contents API on {method} {remote_path}: {exc}") from exc
 
     def _request(self, method: str, remote_path: str, **kwargs):
         for attempt in range(UPLOAD_MAX_ATTEMPTS):
