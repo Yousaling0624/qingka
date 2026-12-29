@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import hashlib
 import io
@@ -10,6 +11,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -21,9 +23,10 @@ FAKE_TOKEN = "hf_test_secret_token_1234567890abcdefghij"  # fake token for leak 
 
 
 class FakeHfApi:
-    def __init__(self, private=False, files=None):
+    def __init__(self, private=False, files=None, sizes=None):
         self.private = private
         self.files = list(files or [])
+        self.sizes = dict(sizes or {})
         self.create_calls = []
         self.update_settings_calls = []
         self.upload_folder_calls = []
@@ -50,6 +53,13 @@ class FakeHfApi:
     def list_repo_files(self, repo_id, repo_type="model", token=None):
         return list(self.files)
 
+    def get_paths_info(self, repo_id, paths, repo_type="model", token=None, **kw):
+        out = []
+        for p in paths:
+            if p in self.files:
+                out.append(SimpleNamespace(path=p, size=self.sizes.get(p)))
+        return out
+
     def upload_folder(self, folder_path, path_in_repo=None, **kwargs):
         self.upload_folder_calls.append({"folder_path": folder_path, "path_in_repo": path_in_repo, **kwargs})
         base = Path(folder_path)
@@ -62,6 +72,12 @@ class FakeHfApi:
 
     def upload_file(self, **kwargs):
         self.upload_file_calls.append(kwargs)
+        path_in_repo = kwargs["path_in_repo"]
+        if path_in_repo not in self.files:
+            self.files.append(path_in_repo)
+        src = kwargs["path_or_fileobj"]
+        if isinstance(src, (str, Path)) and Path(src).is_file():
+            self.sizes[path_in_repo] = Path(src).stat().st_size
 
     def delete_files(self, repo_id, delete_patterns, token=None, **kwargs):
         self.delete_files_calls.append(delete_patterns)
@@ -627,6 +643,9 @@ class UploadResilienceTests(unittest.TestCase):
         class FakeResp:
             status = 201
 
+            def __init__(self, body=b"{}"):
+                self._body = body
+
             def __enter__(self):
                 return self
 
@@ -634,9 +653,11 @@ class UploadResilienceTests(unittest.TestCase):
                 return False
 
             def read(self):
-                return b"{}"
+                return self._body
 
         def fake_urlopen(req, timeout=None):
+            if req.get_method() == "GET":
+                return FakeResp(b'{"type": "directory", "content": []}')
             put_calls.append((req.get_method(), req.full_url, timeout))
             if len(put_calls) < 4:
                 raise TimeoutError("The write operation timed out")
@@ -649,6 +670,266 @@ class UploadResilienceTests(unittest.TestCase):
         self.assertEqual(drv.PART_SIZE_BYTES, 2 * 1024 * 1024)
         self.assertFalse(drv.is_retryable_upload_error("HTTP 401 unauthorized"))
         self.assertTrue(drv.is_retryable_upload_error("Connection aborted, ConnectionResetError"))
+
+    def test_part_uploader_creates_parent_dirs_so_subdir_put_succeeds(self):
+        """Regression: PUT into missing `<file>.parts/` used to return HTTP 500 [Errno 2]."""
+        dirs = {"/content"}
+        files = {}
+        directory_puts = []
+
+        def fake_urlopen(req, timeout=None):
+            from urllib.parse import urlparse
+
+            method = req.get_method()
+            path = "/" + urlparse(req.full_url).path.split("/api/contents/", 1)[1]
+            if method == "GET":
+                if path in files:
+                    body = json.dumps({"type": "file", "name": path.rsplit("/", 1)[-1], "size": len(files[path])}).encode()
+                    return _HttpResponse(200, body)
+                if path in dirs:
+                    body = json.dumps({"type": "directory", "content": []}).encode()
+                    return _HttpResponse(200, body)
+                raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(b"{}"))
+            if method == "PUT":
+                payload = json.loads(req.data.decode("utf-8"))
+                parent = path.rsplit("/", 1)[0] or "/"
+                if parent not in dirs:
+                    # Exact failure observed on Colab before the fix:
+                    raise urllib.error.HTTPError(
+                        req.full_url,
+                        500,
+                        "Internal Server Error",
+                        {},
+                        io.BytesIO(
+                            json.dumps(
+                                {"message": f"Unexpected error while saving file: {path.strip('/')} [Errno 2] No such file or directory"}
+                            ).encode()
+                        ),
+                    )
+                if payload.get("type") == "directory":
+                    directory_puts.append(path)
+                    dirs.add(path)
+                    return _HttpResponse(201, b"{}")
+                files[path] = base64.b64decode(payload["content"])
+                return _HttpResponse(201, b"{}")
+
+            raise AssertionError(f"unexpected method {method}")
+
+        pu = drv.PartUploader(
+            SimpleNamespace(url="https://fake-colab", token="tok"),
+            sleep=lambda s: None,
+        )
+        with mock.patch.object(drv.urllib.request, "urlopen", side_effect=fake_urlopen):
+            pu.put_bytes("/content/vision_images.zip.parts/part_0000.bin", b"abc")
+            # Cached dir is not re-PUT on subsequent parts.
+            pu.put_bytes("/content/vision_images.zip.parts/part_0001.bin", b"defg")
+
+        self.assertEqual(files["/content/vision_images.zip.parts/part_0000.bin"], b"abc")
+        self.assertEqual(files["/content/vision_images.zip.parts/part_0001.bin"], b"defg")
+        self.assertEqual(
+            directory_puts, ["/content/vision_images.zip.parts"]
+        )
+
+    def test_upload_chunked_creates_parts_dir_and_assembles(self):
+        payload = b"y" * (drv.PART_SIZE_BYTES + 321)
+        local = self.tmp / "mid.bin"
+        local.write_bytes(payload)
+        d, _ = self.make_driver()
+        uploaded = []
+
+        class FakeUploader:
+            def upload_file(self, l, remote):
+                uploaded.append((Path(l).name, remote, local.read_bytes()))
+
+        def fake_exec(code, timeout=None, check=True):
+            parts_root = self.tmp / "vm"
+            parts_root.mkdir(exist_ok=True)
+            part_files = []
+            for i, off in enumerate(range(0, len(payload), drv.PART_SIZE_BYTES)):
+                pf = parts_root / f"part_{i:04d}.bin"
+                pf.write_bytes(payload[off : off + drv.PART_SIZE_BYTES])
+                part_files.append(str(pf))
+            meta = self.tmp / "meta.json"
+            meta.write_text(
+                json.dumps(
+                    {
+                        "target": str(parts_root / "target.bin"),
+                        "size": len(payload),
+                        "sha256": hashlib.sha256(payload).hexdigest(),
+                        "parts": part_files,
+                    }
+                )
+            )
+            code_local = (
+                code.replace(repr("/content/mid.bin.parts.json"), repr(str(meta)))
+                .replace(repr("/content/mid.bin"), repr(str(parts_root / "target.bin")))
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                exec(compile(code_local, "<assemble>", "exec"), {})
+            return "ASSEMBLED_OK"
+
+        d._get_uploader = lambda: FakeUploader()
+        d._exec_code = fake_exec
+        d._upload_small(local, "/content/mid.bin")
+        self.assertEqual(uploaded, [("mid.bin", "/content/mid.bin", payload)])
+
+
+class _HttpResponse:
+    def __init__(self, status, body):
+        self.status = status
+        self._body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self):
+        return self._body
+
+
+class EnsureImagesViaHfTests(unittest.TestCase):
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory(prefix="qk_hf_images_test_")
+        self.addCleanup(self._td.cleanup)
+        self.tmp = Path(self._td.name)
+        (self.tmp / "data").mkdir()
+        self.data_dir = self.tmp / "data"
+        (self.data_dir / "train.jsonl").write_text('{"id":1}\n', encoding="utf-8")
+
+        import zipfile
+
+        self.zip_path = self.tmp / "vision_images.zip"
+        with zipfile.ZipFile(self.zip_path, "w") as zf:
+            for i in range(3):
+                zf.writestr(f"imgs/img_{i}.jpg", b"\xff\xd8fake")
+        self.zip_size = self.zip_path.stat().st_size
+
+        self.hf_api = FakeHfApi(private=False, files=[], sizes={})
+        self.uploads_via_parts = []
+
+        def fake_uploader_factory(s, log):
+            def upload_file(l, r):
+                self.uploads_via_parts.append((str(l), r))
+
+            return SimpleNamespace(upload_file=upload_file)
+
+        self.deps = drv.DriverDeps(
+            sleep=lambda s: None,
+            hf_api_factory=lambda token: self.hf_api,
+            uploader_factory=fake_uploader_factory,
+        )
+        self.cfg = drv.DriverConfig(
+            session_name="test-session",
+            hf_ckpt_repo="ns/public-repo",
+            hf_token=FAKE_TOKEN,
+            data_dir=self.data_dir,
+            images_zip=self.zip_path,
+            log_path=self.tmp / "driver.log",
+        )
+
+    def _make_driver_with_hf_download(self):
+        """Driver whose VM `hf_hub_download` writes into a simulated VM disk."""
+        vm_root = self.tmp / "vm_disk"
+        self.current_vm_root = vm_root
+        d = drv.ColabDriver(self.cfg, self.deps)
+        real_zip = self.zip_path.read_bytes()
+
+        def fake_exec(code, timeout=None, check=True):
+            if "DATA_PRESENT" in code or "expected = json.loads" in code:
+                return "DATA_PRESENT"
+            if "IMAGES_COUNT" in code:
+                return "IMAGES_COUNT 10\nIMAGES_MISSING"
+            if "hf_hub_download" in code and "IMAGES_HF_OK" in code:
+                vm_root = self.current_vm_root
+                code_local = (
+                    code.replace("/content/vision_images", str(vm_root / "vision_images").replace("\\", "\\\\"))
+                    .replace("/content/.hf_images_cache", str(vm_root / "hf_cache").replace("\\", "\\\\"))
+                    .replace("/content/vision_images.zip", str(vm_root / "vision_images.zip").replace("\\", "\\\\"))
+                )
+                # Wrap fake download to write actual zip bytes into local_dir.
+                def dl(**kw):
+                    self.assertEqual(kw["repo_id"], "ns/public-repo")
+                    self.assertEqual(kw["filename"], "dataset/vision_images.zip")
+                    self.assertEqual(kw["repo_type"], "model")
+                    self.assertEqual(kw["token"], FAKE_TOKEN)
+                    cache_dir = Path(kw["local_dir"])
+                    cache_dir.mkdir(parents=True, exist_ok=True)
+                    dest = cache_dir / "dataset_vision_images.zip"
+                    dest.write_bytes(real_zip)
+                    self.hf_download_calls.append((kw["repo_id"], kw["filename"]))
+                    return str(dest)
+
+                mod = SimpleNamespace(hf_hub_download=dl)
+                buf = io.StringIO()
+                with mock.patch.dict("sys.modules", {"huggingface_hub": mod}):
+                    with contextlib.redirect_stdout(buf):
+                        exec(compile(code_local, "<hf_pull>", "exec"), {})
+                out = buf.getvalue()
+                self.hf_exec_logs.append(out.strip())
+                return out
+            raise AssertionError(f"unexpected exec code: {code[:120]}")
+
+        self.hf_download_calls = []
+        self.hf_exec_logs = []
+        d._exec_code = fake_exec
+        d.ensure_public_hf()
+        return d, vm_root
+
+    def test_ensure_data_idempotent_hf_upload_and_remote_hf_hub_download(self):
+        d, vm_root = self._make_driver_with_hf_download()
+        with contextlib.redirect_stdout(io.StringIO()):
+            d.ensure_data()
+            # Second run simulates a fresh Colab VM (fresh disk) reusing HF file.
+            self.current_vm_root = self.tmp / "vm_disk2"
+            vm_root2 = self.current_vm_root
+            d.ensure_data()
+
+        # Only uploaded ONCE to HF despite two VMs pulling it.
+        self.assertEqual(len(self.hf_api.upload_file_calls), 1)
+        up = self.hf_api.upload_file_calls[0]
+        self.assertEqual(up["path_in_repo"], "dataset/vision_images.zip")
+        self.assertEqual(up["repo_id"], "ns/public-repo")
+        self.assertTrue(all(c["private"] is False for c in self.hf_api.create_calls))
+        self.assertFalse(self.hf_api.private)
+        self.assertEqual(self.hf_api.sizes["dataset/vision_images.zip"], self.zip_size)
+
+        # Zero bytes sent via Colab Parts uploader for the zip.
+        self.assertEqual(self.uploads_via_parts, [])
+        self.assertEqual(len(self.hf_download_calls), 2)
+        self.assertTrue((vm_root / "vision_images" / "imgs" / "img_0.jpg").is_file())
+        self.assertTrue((vm_root2 / "vision_images" / "imgs" / "img_0.jpg").is_file())
+        self.assertTrue(self.hf_exec_logs[0].startswith("IMAGES_HF_OK"))
+        self.assertIn(str(self.zip_size), self.hf_exec_logs[0])
+
+    def test_ensure_images_zip_on_hf_reuploads_when_remote_size_differs(self):
+        self.hf_api.files.append(drv.HF_IMAGES_ZIP_PATH)
+        self.hf_api.sizes[drv.HF_IMAGES_ZIP_PATH] = 123
+        d = drv.ColabDriver(self.cfg, self.deps)
+        size, uploaded_now = d.ensure_images_zip_on_hf()
+        self.assertEqual(size, self.zip_size)
+        self.assertTrue(uploaded_now)
+        self.assertEqual(len(self.hf_api.upload_file_calls), 1)
+        self.assertEqual(self.hf_api.sizes[drv.HF_IMAGES_ZIP_PATH], self.zip_size)
+
+    def test_ensure_images_via_hf_code_never_leaks_token_on_failure(self):
+        cfg = drv.DriverConfig(
+            session_name="test-session",
+            hf_ckpt_repo="ns/public-repo",
+            hf_token=FAKE_TOKEN,
+            data_dir=self.data_dir,
+            images_zip=self.zip_path,
+            log_path=self.tmp / "driver.log",
+        )
+        d = drv.ColabDriver(cfg, drv.DriverDeps(sleep=lambda s: None))
+        d._exec_code = lambda code, timeout=None, check=True: f"Error: 401 invalid token {FAKE_TOKEN}"
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            with self.assertRaises(drv.ColabError) as ctx:
+                d.ensure_images_via_hf(self.zip_size)
+        self.assertNotIn(FAKE_TOKEN, str(ctx.exception))
+        self.assertNotIn(FAKE_TOKEN, buf.getvalue())
 
 
 def remote_meta_path():
