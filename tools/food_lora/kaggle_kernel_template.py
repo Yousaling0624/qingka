@@ -113,8 +113,9 @@ def collect_image_refs(jsonl_text: str) -> list[str]:
 def parse_kernel_status(text: str) -> str:
     """Parse ``kaggle kernels status`` output into a canonical status string."""
 
-    up = text.upper()
-    for state in (
+    # Prefer the explicit Kaggle status enum: `KernelStatus.RUNNING` etc. Avoid
+    # matching bare substrings like ERROR inside `SSL_ERROR_SYSCALL` or `.error.`.
+    known = (
         "COMPLETE",
         "ERROR",
         "CANCEL_ACKNOWLEDGED",
@@ -123,9 +124,19 @@ def parse_kernel_status(text: str) -> str:
         "CANCELLED",
         "RUNNING",
         "QUEUED",
-    ):
-        if state in up:
-            return "CANCELED" if state.startswith("CANCEL") else state
+    )
+    m = re.search(r"KernelStatus\.([A-Z_]+)", text, flags=re.IGNORECASE)
+    if m:
+        state = m.group(1).upper()
+        for k in known:
+            if state == k:
+                return "CANCELED" if state.startswith("CANCEL") else state
+        return "UNKNOWN"
+    up = text.upper()
+    if not re.search(r"SSL|SSLError|URLError|ConnectionError|TimeoutError|Traceback", up):
+        for state in known:
+            if re.search(rf"\b{state}\b", up):
+                return "CANCELED" if state.startswith("CANCEL") else state
     return "UNKNOWN"
 
 

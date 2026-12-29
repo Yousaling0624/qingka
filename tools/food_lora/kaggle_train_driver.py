@@ -143,16 +143,50 @@ def read_local_hf_token() -> str | None:
     return None
 
 
-def run_kaggle_cli(args: list[str], env: dict[str, str], check: bool = True, timeout: int = 1800) -> str:
-    """Run ``python -m kaggle ...`` with redacted stdout/stderr."""
+TRANSIENT_NET_RE = re.compile(
+    r"SSLError|SSL_ERROR|EOFError|ConnectionError|ConnectionResetError|ConnectionAbortedError"
+    r"|ReadTimeout|ConnectTimeout|TimeoutError|MaxRetryError|ProxyError|ChunkedEncodingError"
+    r"|RemoteDisconnected|Temporary failure in name resolution|Connection refused|HTTP 50[234]",
+    re.IGNORECASE,
+)
+
+
+def is_transient_error(text: str) -> bool:
+    return bool(TRANSIENT_NET_RE.search(text))
+
+
+def run_kaggle_cli(
+    args: list[str],
+    env: dict[str, str],
+    check: bool = True,
+    timeout: int = 1800,
+    retries: int = 4,
+    retry_sleep: float = 5.0,
+) -> str:
+    """Run ``python -m kaggle ...`` with redacted stdout/stderr and transient-network retries."""
 
     cmd = [sys.executable, "-m", "kaggle", *args]
-    proc = subprocess.run(cmd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     secrets = [s for s in (env.get("KAGGLE_API_TOKEN"), env.get("KAGGLE_KEY"), os.environ.get("HF_TOKEN")) if s]
-    out = kt.redact_text((proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else ""), secrets)
-    if check and proc.returncode != 0:
-        raise RuntimeError(f"kaggle {' '.join(args[:4])} failed (rc={proc.returncode}):\n{out[-1200:]}")
-    return out
+    attempt = 0
+    while True:
+        try:
+            proc = subprocess.run(cmd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            if attempt < retries:
+                attempt += 1
+                print(f"[kaggle] command timeout; retry {attempt}/{retries} after {retry_sleep:.0f}s", flush=True)
+                time.sleep(retry_sleep)
+                continue
+            raise
+        out = kt.redact_text((proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else ""), secrets)
+        if proc.returncode != 0 and is_transient_error(out) and attempt < retries:
+            attempt += 1
+            print(f"[kaggle] transient network/SSL error; retry {attempt}/{retries} after {retry_sleep:.0f}s", flush=True)
+            time.sleep(retry_sleep)
+            continue
+        if check and proc.returncode != 0:
+            raise RuntimeError(f"kaggle {' '.join(args[:4])} failed (rc={proc.returncode}):\n{out[-1200:]}")
+        return out
 
 
 def pack_user_photos_zip(user_photos_dir: Path, zip_path: Path) -> int:
@@ -218,13 +252,17 @@ def render_kernel_notebook(cfg: dict[str, Any]) -> str:
     if tail_marker not in template_src:
         raise RuntimeError("template entrypoint marker not found")
     template_src = template_src.replace(tail_marker, "main()")
-    config_line = "QK_KAGGLE_CONFIG = " + json.dumps(cfg, ensure_ascii=False, indent=2) + "\n\n"
+    # json.dumps emits JSON literals (true/false/null) that are NameErrors in Python.
+    # Serialize through json.loads(ascii(json_str)) so booleans/null/Unicode are always valid.
+    json_payload = json.dumps(cfg, ensure_ascii=False)
+    config_line = "import json\nQK_KAGGLE_CONFIG = json.loads(" + ascii(json_payload) + ")\n\n"
     # In a notebook cell __name__ == "__main__", so embed QK_KAGGLE_CONFIG first and
     # invoke main() exactly once via the template's single trailing main() call.
     config_and_src = config_line + template_src + "\n"
     nb = {
         "cells": [
             {
+                "id": "qingka-route3-main",
                 "cell_type": "code",
                 "execution_count": None,
                 "metadata": {},
@@ -443,10 +481,17 @@ def list_remote_checkpoints(repo_id: str) -> dict[str, Any]:
 
 def print_status_once(kernel_ref: str, hf_ckpt_repo: str, env: dict[str, str]) -> str:
     out = run_kaggle_cli(["kernels", "status", kernel_ref], env, check=False, timeout=60)
-    state = kt.parse_kernel_status(out)
+    if not kt.re.search(r"KernelStatus\.", out, flags=kt.re.IGNORECASE) and is_transient_error(out):
+        print(f"[status] transient network/SSL error while polling status; treating as UNKNOWN: {out.strip()[:120]}", flush=True)
+        state = "UNKNOWN"
+    else:
+        state = kt.parse_kernel_status(out)
     print(f"[status] kernel={kernel_ref} state={state} raw={out.strip()[:200]}", flush=True)
-    hf = list_remote_checkpoints(hf_ckpt_repo)
-    print(f"[status] HF {hf_ckpt_repo}: checkpoints={hf['checkpoints']} final_files={len(hf['final_files'])}", flush=True)
+    try:
+        hf = list_remote_checkpoints(hf_ckpt_repo)
+        print(f"[status] HF {hf_ckpt_repo}: checkpoints={hf['checkpoints']} final_files={len(hf['final_files'])}", flush=True)
+    except Exception as exc:
+        print(f"[status] HF checkpoint lookup transient failure: {type(exc).__name__}", flush=True)
     return state
 
 

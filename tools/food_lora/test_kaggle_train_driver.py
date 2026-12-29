@@ -134,5 +134,57 @@ class MetadataAndNotebookTest(unittest.TestCase):
             self.assertEqual((paths["secret_dataset_dir"] / "hf_token.txt").read_text(encoding="utf-8"), secret)
 
 
+class NotebookExecAndRetryTest(unittest.TestCase):
+    def test_config_with_true_false_none_and_unicode_execs_cleanly(self):
+        cfgs = [
+            {"do_export_gguf": True, "flag": False, "none": None, "label": "中餐“测试”\\路径\n换行"},
+            {"do_export_gguf": False},
+        ]
+        for cfg in cfgs:
+            nb = json.loads(drv.render_kernel_notebook(cfg))
+            self.assertEqual(nb["nbformat_minor"], 5)
+            ids = [c["id"] for c in nb["cells"]]
+            self.assertEqual(len(ids), len(set(ids)))
+            self.assertTrue(all(isinstance(i, str) and i for i in ids))
+            ns: dict = {}
+            for cell in nb["cells"]:
+                if cell["cell_type"] != "code":
+                    continue
+                src = "".join(cell["source"])
+                code_obj = compile(src, "<notebook-cell>", "exec")
+                # Execute only Cell 1's config prefix (template defines functions + main()).
+                prefix_end = src.index("\n\n") + 2
+                exec(compile(src[:prefix_end], "<notebook-cell-config>", "exec"), ns)
+                self.assertEqual(ns["QK_KAGGLE_CONFIG"], cfg)
+            # Full cell source compiles (checked above via compile(src)).
+            self.assertIsInstance(code_obj, object)
+
+    def test_parse_status_ignores_ssl_errors_but_keeps_kernel_enum(self):
+        self.assertEqual(kt.parse_kernel_status("Traceback ... SSLError: SSL_ERROR_SYSCALL ..."), "UNKNOWN")
+        self.assertEqual(kt.parse_kernel_status("yousa has status 'KernelStatus.ERROR'"), "ERROR")
+        self.assertEqual(kt.parse_kernel_status("yousa has status 'KernelStatus.RUNNING'"), "RUNNING")
+
+    def test_run_kaggle_cli_retries_transient_ssl(self):
+        import subprocess
+
+        fails = subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr="urllib3 SSLError: EOF occurred in violation of protocol")
+        ok = subprocess.CompletedProcess(args=[], returncode=0, stdout="... KernelStatus.RUNNING\n", stderr="")
+        with mock.patch.object(drv.subprocess, "run", side_effect=[fails, fails, ok]) as m, mock.patch.object(drv.time, "sleep") as s:
+            out = drv.run_kaggle_cli(["kernels", "status", "a/b"], {}, check=False, retry_sleep=0.01)
+            self.assertEqual(m.call_count, 3)
+            self.assertTrue(s.called)
+            self.assertIn("RUNNING", out)
+
+    def test_wait_loop_treats_ssl_unknown_as_non_terminal(self):
+        with (
+            mock.patch.object(drv, "read_local_kaggle_env", return_value={"KAGGLE_USERNAME": "alice"}),
+            mock.patch.object(drv, "print_status_once", side_effect=["UNKNOWN", "UNKNOWN", "RUNNING", "COMPLETE"]),
+            mock.patch.object(drv, "download_kernel_output", return_value=None),
+            mock.patch.object(drv.time, "sleep"),
+        ):
+            rc = drv.main(["--status", "--wait", "--poll-interval", "15"])
+        self.assertEqual(rc, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
