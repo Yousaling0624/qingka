@@ -2,7 +2,7 @@
 """Resilient local driver for training QingKa's DB-aligned vision LoRA on Colab.
 
 Keeps a Colab GPU session alive with periodic heartbeats, uploads the dataset
-(resumable 4 MB parts), launches ``train_remote_vision.py`` detached on the VM,
+(resumable 2 MB parts with per-part retry), launches ``train_remote_vision.py`` detached on the VM,
 mirrors checkpoints every 50 steps to a PUBLIC Hugging Face repo, automatically
 rebuilds the session and resumes from the latest HF checkpoint when Colab reclaims
 the VM (up to ``--max-reconnects`` times, default 6), and downloads final
@@ -67,7 +67,36 @@ REMOTE_TOKEN_FILE = "/tmp/.qk_hf_token"
 
 HEARTBEAT_INTERVAL_SEC = 120.0
 MAX_RECONNECTS = 6
-PART_SIZE_BYTES = 4 * 1024 * 1024
+PART_SIZE_BYTES = 2 * 1024 * 1024
+CHUNKED_UPLOAD_THRESHOLD_BYTES = 2 * 1024 * 1024
+UPLOAD_MAX_ATTEMPTS = 4
+UPLOAD_CONNECT_TIMEOUT_SEC = 20.0
+UPLOAD_READ_TIMEOUT_SEC = 300.0
+
+RETRYABLE_UPLOAD_MARKERS = (
+    "timeout",
+    "timed out",
+    "connection aborted",
+    "connection reset",
+    "connectionerror",
+    "remotedisconnected",
+    "incomplete read",
+    "broken pipe",
+    "sslerror",
+    "proxyerror",
+    "bad gateway",
+    "service unavailable",
+    "gateway timeout",
+    "http 429",
+    "http 500",
+    "http 502",
+    "http 503",
+    "http 504",
+    " 429",
+    " 502",
+    " 503",
+    " 504",
+)
 
 DATA_FILES = (
     "train.jsonl",
@@ -166,6 +195,13 @@ def part_upload_plan(remote_part_sizes: dict[str, int], total_parts: int, expect
     return todo
 
 
+def is_retryable_upload_error(message: str) -> bool:
+    low = str(message or "").lower()
+    if any(code in low for code in ("401", "403", "unauthorized", "forbidden")):
+        return False
+    return any(m in low for m in RETRYABLE_UPLOAD_MARKERS)
+
+
 def parse_status_output(text: str) -> dict[str, Any]:
     info: dict[str, Any] = {"raw": text.strip()}
     for line in text.splitlines():
@@ -231,13 +267,19 @@ print('GPU_MEM ' + (sm.stdout.strip().splitlines()[0] if sm.stdout.strip() else 
 
 
 class PartUploader:
-    """Upload files to a Colab session via the Jupyter Contents API in 4 MB parts."""
+    """Upload files to a Colab session via the Jupyter Contents API in 2 MB parts."""
 
-    def __init__(self, session_state: Any, log: Callable[[str], None] = print):
+    def __init__(
+        self,
+        session_state: Any,
+        log: Callable[[str], None] = print,
+        sleep: Callable[[float], None] = time.sleep,
+    ):
         self.session = session_state
         self.log = log
+        self.sleep = sleep
 
-    def _request(self, method: str, remote_path: str, **kwargs):
+    def _request_once(self, method: str, remote_path: str, **kwargs):
         import requests
 
         quoted = quote(remote_path.strip("/"), safe="/")
@@ -247,15 +289,34 @@ class PartUploader:
             "colab-runtime-proxy-token": self.session.token,
         }
         params.update(kwargs.pop("params", {}) or {})
-        resp = requests.request(
-            method, url, params=params, timeout=(20, 180), **kwargs
-        )
+        timeout = kwargs.pop("timeout", (UPLOAD_CONNECT_TIMEOUT_SEC, UPLOAD_READ_TIMEOUT_SEC))
+        try:
+            resp = requests.request(
+                method, url, params=params, timeout=timeout, **kwargs
+            )
+        except Exception as exc:
+            raise ColabError(
+                f"contents API {method} {remote_path} network error: {type(exc).__name__}: {exc}"
+            ) from exc
         status = resp.status_code
         if status == 404:
             return None, 404
         if status in (401, 403):
             raise RuntimeError(f"HTTP {status} (session disconnected)")
+        if status in (429, 500, 502, 503, 504):
+            raise ColabError(f"HTTP {status} on {method} {remote_path}")
         return (resp.json() if status != 204 and method != "DELETE" else None), status
+
+    def _request(self, method: str, remote_path: str, **kwargs):
+        for attempt in range(UPLOAD_MAX_ATTEMPTS):
+            try:
+                return self._request_once(method, remote_path, **kwargs)
+            except Exception as exc:
+                if isinstance(exc, RuntimeError) and not isinstance(exc, ColabError):
+                    raise
+                if attempt == UPLOAD_MAX_ATTEMPTS - 1 or not is_retryable_upload_error(str(exc)):
+                    raise
+                self.sleep(2 * (attempt + 1))
 
     def get_size(self, remote_path: str) -> int | None:
         data, code = self._request("GET", remote_path, params={"content": "0"})
@@ -272,9 +333,21 @@ class PartUploader:
             "content": base64.b64encode(raw).decode("ascii"),
             "chunk": 1,
         }
-        _, code = self._request("PUT", remote_path, json=payload)
-        if code not in (200, 201):
-            raise RuntimeError(f"PUT {remote_path} failed HTTP {code}")
+        for attempt in range(UPLOAD_MAX_ATTEMPTS):
+            try:
+                _, code = self._request_once("PUT", remote_path, json=payload)
+                if code in (200, 201):
+                    return
+                raise ColabError(f"PUT {remote_path} failed HTTP {code}")
+            except Exception as exc:
+                if isinstance(exc, RuntimeError) and not isinstance(exc, ColabError):
+                    raise
+                if attempt == UPLOAD_MAX_ATTEMPTS - 1 or not is_retryable_upload_error(str(exc)):
+                    raise
+                self.log(
+                    f"[upload] retry {remote_path} ({attempt + 2}/{UPLOAD_MAX_ATTEMPTS}): {str(exc)[:120]}"
+                )
+                self.sleep(2 * (attempt + 1))
 
     def list_remote_part_sizes(self, parts_dir: str) -> dict[str, int]:
         data, code = self._request("GET", parts_dir, params={"content": "1"})
@@ -314,14 +387,7 @@ class PartUploader:
                 f.seek(i * PART_SIZE_BYTES)
                 chunk = f.read(part_sizes[i])
             remote_part = f"{parts_dir}/part_{i:04d}.bin"
-            for attempt in range(4):
-                try:
-                    self.put_bytes(remote_part, chunk)
-                    break
-                except Exception:
-                    if attempt == 3:
-                        raise
-                    time.sleep(2 * (attempt + 1))
+            self.put_bytes(remote_part, chunk)
             if idx_pos % 10 == 0 or idx_pos == len(todo):
                 self.log(
                     f"[upload] {local.name} parts {idx_pos}/{len(todo)} "
@@ -509,15 +575,90 @@ class ColabDriver:
                 )
         return out
 
+    def _get_uploader(self):
+        s = load_session_state(self.cfg.session_name)
+        if s is None or not getattr(s, "url", None):
+            raise SessionLostError("no local session state for chunked upload")
+        return self.deps.uploader_factory(s, self.log)
+
+    def _upload_chunked(self, local: Path, remote: str) -> None:
+        """Upload via resumable 2 MB parts, then assemble the target file on the VM."""
+        uploader = self._get_uploader()
+        uploader.upload_file(local, remote)
+        meta_remote = remote + ".parts.json"
+        assemble_code = f"""
+import pathlib, json, hashlib
+meta_p = pathlib.Path({meta_remote!r})
+parts_meta = json.loads(meta_p.read_text())
+target = pathlib.Path({remote!r})
+expected_size = parts_meta['size']
+expected_sha = parts_meta['sha256']
+if target.exists() and target.stat().st_size == expected_size:
+    h = hashlib.sha256(target.read_bytes()).hexdigest()
+else:
+    h = ''
+if h != expected_sha:
+    tmp = target.with_name(target.name + '.assembling')
+    with tmp.open('wb') as out:
+        for rp in parts_meta['parts']:
+            p = pathlib.Path(rp)
+            data = p.read_bytes()
+            out.write(data)
+    th = hashlib.sha256(tmp.read_bytes()).hexdigest()
+    assert tmp.stat().st_size == expected_size and th == expected_sha, (tmp.stat().st_size, th)
+    tmp.replace(target)
+print('ASSEMBLED_OK', target.stat().st_size)
+"""
+        for attempt in range(3):
+            out = self._exec_code(assemble_code, timeout=600, check=False)
+            if "ASSEMBLED_OK" in out:
+                return
+            if is_session_lost(out):
+                raise SessionLostError(sanitize_text(out[-300:], [self.cfg.hf_token]))
+            self.deps.sleep(3 * (attempt + 1))
+        raise ColabError(f"failed to assemble uploaded parts into {remote}")
+
     def _upload_small(self, local: Path, remote: str) -> None:
-        res = self._run_colab(
-            ["upload", "-s", self.cfg.session_name, str(local), remote], timeout=600
-        )
-        out = (res.stdout or "") + (res.stderr or "")
-        if res.returncode != 0:
+        local = Path(local)
+        size = local.stat().st_size if local.is_file() else 0
+        if size > CHUNKED_UPLOAD_THRESHOLD_BYTES:
+            self.log(
+                f"[upload] {local.name} is {size / (1024 * 1024):.1f} MB (>2 MB), using chunked upload"
+            )
+            self._upload_chunked(local, remote)
+            return
+        last_err = ""
+        for attempt in range(UPLOAD_MAX_ATTEMPTS):
+            try:
+                res = self._run_colab(
+                    ["upload", "-s", self.cfg.session_name, str(local), remote],
+                    timeout=300,
+                )
+            except (SessionLostError, subprocess.TimeoutExpired) as exc:
+                # Local subprocess timeout raises SessionLostError without session-lost markers; retry that.
+                if (
+                    not isinstance(exc, SessionLostError) or not is_session_lost(str(exc))
+                ) and attempt < UPLOAD_MAX_ATTEMPTS - 1:
+                    last_err = str(exc)
+                    self.deps.sleep(2 * (attempt + 1))
+                    continue
+                raise
+            out = (res.stdout or "") + (res.stderr or "")
+            if res.returncode == 0:
+                return
             if is_session_lost(out, res.returncode):
                 raise SessionLostError(sanitize_text(out[-300:], [self.cfg.hf_token]))
-            raise ColabError(f"colab upload {local.name} failed: {sanitize_text(out[-300:], [self.cfg.hf_token])}")
+            last_err = sanitize_text(out[-300:], [self.cfg.hf_token])
+            if attempt < UPLOAD_MAX_ATTEMPTS - 1 and (
+                is_retryable_upload_error(last_err) or "timed out" in last_err.lower()
+            ):
+                self.log(
+                    f"[upload] retry {local.name} ({attempt + 2}/{UPLOAD_MAX_ATTEMPTS}): {last_err[-120:]}"
+                )
+                self.deps.sleep(2 * (attempt + 1))
+                continue
+            break
+        raise ColabError(f"colab upload {local.name} failed after retries: {last_err}")
 
     def _download_remote(self, remote: str, local: Path) -> bool:
         local.parent.mkdir(parents=True, exist_ok=True)
@@ -666,22 +807,16 @@ print(t[-300:])
             self.log("[vm] dependency installation complete")
 
     def ensure_data(self) -> None:
-        uploader = None
-
-        def get_uploader():
-            nonlocal uploader
-            if uploader is None:
-                s = load_session_state(self.cfg.session_name)
-                if s is None or not getattr(s, "url", None):
-                    raise SessionLostError("no local session state for chunked upload")
-                uploader = self.deps.uploader_factory(s, self.log)
-            return uploader
-
-        # 1) Data jsonl + manifest (small; pack into one tar to skip per-file upload overhead).
+        # 1) Data jsonl/json + manifest only (exclude _scratch/_remote/subdirs/logs; gzip compressed).
         sizes = {}
         for name in DATA_FILES:
             p = self.cfg.data_dir / name
-            if p.is_file():
+            if (
+                p.is_file()
+                and not p.is_symlink()
+                and p.parent.resolve() == self.cfg.data_dir.resolve()
+                and p.suffix in (".jsonl", ".json")
+            ):
                 sizes[name] = p.stat().st_size
         if not sizes or "train.jsonl" not in sizes:
             raise ColabError(f"dataset missing in {self.cfg.data_dir}; run build_db_aligned_dataset.py first")
@@ -690,24 +825,40 @@ print(t[-300:])
         if "DATA_PRESENT" in probe:
             self.log("[data] remote data files already present (size match), skipping upload")
         else:
-            import io
             import tarfile
 
-            buf = io.BytesIO()
-            with tarfile.open(fileobj=buf, mode="w") as tf:
-                for name in sizes:
-                    tf.add(str(self.cfg.data_dir / name), arcname=name)
-            local_tar = Path(tempfile.gettempdir()) / f"qk_db_lora_data_{uuid.uuid4().hex[:8]}.tar"
-            local_tar.write_bytes(buf.getvalue())
+            fd, tmp_name = tempfile.mkstemp(
+                prefix=f"qk_db_lora_data_{uuid.uuid4().hex[:8]}_", suffix=".tar.gz"
+            )
+            os.close(fd)
+            local_tar = Path(tmp_name)
             try:
-                remote_tar = "/content/db_lora_data.tar"
-                if local_tar.stat().st_size < 50 * 1024 * 1024:
-                    self._upload_small(local_tar, remote_tar)
-                else:
-                    get_uploader().upload_file(local_tar, remote_tar)
-                self._exec_code(
-                    f"import tarfile, pathlib\npathlib.Path({REMOTE_DATA_DIR!r}).mkdir(parents=True, exist_ok=True)\nwith tarfile.open({remote_tar!r}) as t: t.extractall({REMOTE_DATA_DIR!r})\nprint('DATA_EXTRACTED')"
+                with tarfile.open(str(local_tar), mode="w:gz", compresslevel=6) as tf:
+                    for name in DATA_FILES:
+                        if name not in sizes:
+                            continue
+                        info = tf.gettarinfo(
+                            str(self.cfg.data_dir / name), arcname=name
+                        )
+                        info.uid = info.gid = 0
+                        info.uname = info.gname = ""
+                        info.mtime = 0
+                        with (self.cfg.data_dir / name).open("rb") as f:
+                            tf.addfile(info, f)
+                self.log(
+                    f"[data] packed {len(sizes)} files ({sum(sizes.values()) / 1024:.0f} KB) "
+                    f"into {local_tar.name} ({local_tar.stat().st_size / 1024:.0f} KB gz)"
                 )
+                remote_tar = "/content/db_lora_data.tar.gz"
+                self._upload_small(local_tar, remote_tar)
+                extract_code = (
+                    f"import subprocess, pathlib\n"
+                    f"dest = pathlib.Path({REMOTE_DATA_DIR!r})\n"
+                    f"dest.mkdir(parents=True, exist_ok=True)\n"
+                    f"subprocess.run(['tar', '-xzf', {remote_tar!r}, '-C', str(dest)], check=True)\n"
+                    f"print('DATA_EXTRACTED')\n"
+                )
+                self._exec_code(extract_code, timeout=180)
             finally:
                 local_tar.unlink(missing_ok=True)
             self.log("[data] uploaded and extracted dataset files")
@@ -732,19 +883,25 @@ print('IMAGES_OK' if len(jpgs) >= 2000 else 'IMAGES_MISSING')
             raise ColabError(
                 f"vision_images.zip not found at {zip_path}; pass --images-zip PATH"
             )
-        get_uploader().upload_file(zip_path, "/content/vision_images.zip")
+        uploader = self._get_uploader()
+        uploader.upload_file(zip_path, "/content/vision_images.zip")
         self.log("[images] parts uploaded, assembling and extracting on VM...")
         assemble_code = f"""
 import pathlib, json, zipfile, hashlib
 meta_p = pathlib.Path('/content/vision_images.zip.parts.json')
 parts_meta = json.loads(meta_p.read_text())
 target = pathlib.Path({"/content/vision_images.zip"!r})
-if not target.exists() or target.stat().st_size != parts_meta['size']:
-    with target.open('wb') as out:
+need_write = True
+if target.exists() and target.stat().st_size == parts_meta['size']:
+    need_write = hashlib.sha256(target.read_bytes()).hexdigest() != parts_meta['sha256']
+if need_write:
+    tmp = target.with_name(target.name + '.assembling')
+    with tmp.open('wb') as out:
         for rp in parts_meta['parts']:
             out.write(pathlib.Path(rp).read_bytes())
-h = hashlib.sha256(target.read_bytes()).hexdigest()
-assert h == parts_meta['sha256'], (h, parts_meta['sha256'])
+    th = hashlib.sha256(tmp.read_bytes()).hexdigest()
+    assert th == parts_meta['sha256'], (th, parts_meta['sha256'])
+    tmp.replace(target)
 dest = pathlib.Path({REMOTE_IMAGES_DIR!r})
 dest.mkdir(parents=True, exist_ok=True)
 if len(list(dest.rglob('*.jpg'))) < 2000:
@@ -752,8 +909,17 @@ if len(list(dest.rglob('*.jpg'))) < 2000:
         zf.extractall(dest)
 print('IMAGES_EXTRACTED', len(list(dest.rglob('*.jpg'))))
 """
-        out = self._exec_code(assemble_code, timeout=600)
-        self.log("[images] extracted: " + " ".join(out.splitlines()[-2:]))
+        for attempt in range(3):
+            out = self._exec_code(assemble_code, timeout=900, check=False)
+            if "IMAGES_EXTRACTED" in out:
+                self.log("[images] extracted: " + " ".join(out.splitlines()[-2:]))
+                break
+            if is_session_lost(out):
+                raise SessionLostError(sanitize_text(out[-300:], [self.cfg.hf_token]))
+            self.log(f"[images] assemble/extract attempt {attempt + 1} failed, retrying...")
+            self.deps.sleep(5 * (attempt + 1))
+        else:
+            raise ColabError("failed to assemble/extract vision_images.zip on VM after 3 attempts")
 
     # ---- remote token + launch ----
     def write_remote_token_file(self) -> None:

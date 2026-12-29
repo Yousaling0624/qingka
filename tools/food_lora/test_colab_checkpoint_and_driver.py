@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -479,6 +480,174 @@ class ColabDriverTests(unittest.TestCase):
             rc = d.run()
         self.assertEqual(rc, 2)
         self.assertEqual(calls["n"], 3)  # initial attempt + 2 reconnects
+
+
+class UploadResilienceTests(unittest.TestCase):
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory(prefix="qk_upload_test_")
+        self.addCleanup(self._td.cleanup)
+        self.tmp = Path(self._td.name)
+        (self.tmp / "data").mkdir()
+
+    def make_driver(self):
+        cfg = drv.DriverConfig(
+            session_name="test-session",
+            hf_ckpt_repo="ns/public-repo",
+            data_dir=self.tmp / "data",
+            images_zip=self.tmp / "images.zip",
+            log_path=self.tmp / "driver.log",
+        )
+        sleeps = []
+        deps = drv.DriverDeps(sleep=lambda s: sleeps.append(s))
+        d = drv.ColabDriver(cfg, deps)
+        return d, sleeps
+
+    def test_upload_small_retries_timeout_errors_then_succeeds(self):
+        f = self.tmp / "tiny.json"
+        f.write_bytes(b'{"a": 1}')
+        d, _ = self.make_driver()
+        outputs = [
+            subprocess.CompletedProcess([], 1, stdout="", stderr="Connection aborted. TimeoutError('The write operation timed out')"),
+            subprocess.TimeoutExpired(cmd=["colab"], timeout=300),
+            subprocess.CompletedProcess([], 0, stdout="ok", stderr=""),
+        ]
+        def run_colab(*a, **kw):
+            val = outputs.pop(0)
+            if isinstance(val, Exception):
+                raise val
+            return val
+
+        d._run_colab = run_colab
+        d._upload_small(f, "/content/tiny.json")
+        self.assertEqual(outputs, [])
+
+    def test_upload_small_non_retryable_error_fails_without_retry(self):
+        f = self.tmp / "tiny.json"
+        f.write_bytes(b'{"a": 1}')
+        d, _ = self.make_driver()
+        calls = []
+
+        def fail_runner(*a, **kw):
+            calls.append(1)
+            return subprocess.CompletedProcess([], 1, stdout="", stderr="401 unauthorized")
+
+        d._run_colab = fail_runner
+        with self.assertRaises(drv.SessionLostError):
+            d._upload_small(f, "/content/tiny.json")
+        self.assertEqual(len(calls), 1)
+
+    def test_upload_small_over_2mb_uses_chunked_and_assembles(self):
+        f = self.tmp / "big.bin"
+        payload = b"x" * (2 * 1024 * 1024 + 123)
+        f.write_bytes(payload)
+        d, _ = self.make_driver()
+        uploaded = []
+
+        class FakeUploader:
+            def upload_file(self, local, remote):
+                uploaded.append((Path(local).name, remote))
+
+        assembled = {}
+
+        def fake_exec(code, timeout=None, check=True):
+            assembled["code"] = code
+            # Execute remote assembly snippet locally to verify merge logic.
+            tmp_parts = self.tmp / "parts"
+            tmp_parts.mkdir(exist_ok=True)
+            part_files = []
+            for i in range(0, len(payload), drv.PART_SIZE_BYTES):
+                p = tmp_parts / f"part_{i}.bin"
+                p.write_bytes(payload[i : i + drv.PART_SIZE_BYTES])
+                part_files.append(str(p))
+            meta = tmp_parts / "meta.json"
+            meta.write_text(json.dumps({
+                "target": str(tmp_parts / "merged.bin"),
+                "size": len(payload),
+                "sha256": hashlib.sha256(payload).hexdigest(),
+                "parts": part_files,
+            }))
+            code_local = (
+                code.replace(remote_meta_path(), repr(str(meta)))
+                .replace(repr("/content/big.bin"), repr(str(tmp_parts / "merged.bin")))
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                exec(compile(code_local, "<assemble>", "exec"), {})
+            return "ASSEMBLED_OK 2097271"
+
+        d._get_uploader = lambda: FakeUploader()
+        d._exec_code = fake_exec
+        # Keep small threshold routing testable
+        d._upload_small(f, "/content/big.bin")
+        self.assertEqual(uploaded, [("big.bin", "/content/big.bin")])
+        self.assertIn('expected_sha', assembled["code"])
+
+    def test_ensure_data_packs_only_allowlisted_json_gzip_and_extracts_with_tar_xzf(self):
+        import tarfile
+
+        data_dir = self.tmp / "data"
+        for name in drv.DATA_FILES:
+            (data_dir / name).write_text('{"k": 1}\n', encoding="utf-8")
+        (data_dir / "driver.log").write_text("log", encoding="utf-8")
+        (data_dir / "extra.tmp.json").write_text("{}", encoding="utf-8")
+        (data_dir / "_scratch").mkdir()
+        (data_dir / "_scratch" / "big.json").write_text("{}", encoding="utf-8")
+
+        d, _ = self.make_driver()
+        uploaded_paths = []
+        exec_codes = []
+
+        def fake_exec(code, timeout=None, check=True):
+            exec_codes.append(code)
+            if "DATA_PRESENT" in code or "expected = json.loads" in code:
+                return "DATA_MISSING"
+            if "IMAGES_COUNT" in code:
+                return "IMAGES_COUNT 3000\nIMAGES_OK"
+            return "DATA_EXTRACTED"
+
+        d._exec_code = fake_exec
+
+        def fake_upload(local, remote):
+            # Copy archive before ensure_data deletes it in finally.
+            saved = self.tmp / "captured.tar.gz"
+            saved.write_bytes(Path(local).read_bytes())
+            uploaded_paths.append((saved, remote))
+
+        d._upload_small = fake_upload
+        d.ensure_data()
+        self.assertEqual(uploaded_paths[0][1], "/content/db_lora_data.tar.gz")
+        with tarfile.open(uploaded_paths[0][0], mode="r:gz") as tf:
+            self.assertEqual(sorted(tf.getnames()), sorted(drv.DATA_FILES))
+        self.assertTrue(any("tar" in c and "-xzf" in c for c in exec_codes))
+
+    def test_part_uploader_retries_put_on_timeout(self):
+        import sys
+
+        put_calls = []
+
+        class FakeResp:
+            status_code = 201
+
+            def json(self):
+                return {}
+
+        def fake_request(method, url, **kwargs):
+            put_calls.append(1)
+            if len(put_calls) < 4:
+                raise TimeoutError("The write operation timed out")
+            return FakeResp()
+
+        fake_requests = SimpleNamespace(request=fake_request)
+        pu = drv.PartUploader(SimpleNamespace(url="https://example", token="tok"), sleep=lambda s: None)
+        with mock.patch.dict(sys.modules, {"requests": fake_requests}):
+            pu.put_bytes("/content/a.bin", b"hello")
+        self.assertEqual(len(put_calls), 4)
+        self.assertEqual(drv.PART_SIZE_BYTES, 2 * 1024 * 1024)
+        self.assertFalse(drv.is_retryable_upload_error("HTTP 401 unauthorized"))
+        self.assertTrue(drv.is_retryable_upload_error("Connection aborted, ConnectionResetError"))
+
+
+def remote_meta_path():
+    return "'/content/big.bin.parts.json'"
 
 
 class RepoPathConstantsTests(unittest.TestCase):

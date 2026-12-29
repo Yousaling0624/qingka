@@ -322,7 +322,7 @@ colab download -s qingka-vision /content/qingka_vision_run/artifacts.zip build/v
 - **最终双保险**：生成 `lora_adapter/` 与 `artifacts.zip` 后自动上传到 HF 仓 `final/` 目录，日志打印 `HF_FINAL_SYNCED` 后再输出 `ALL_DONE`。
 - **本地驱动 `tools/food_lora/colab_train_driver.py`**：
   - 从 `~/.cache/huggingface/token`（或环境变量 `HF_TOKEN`）读取 token，通过临时编码的 stdin 脚本写入 VM `/tmp/.qk_hf_token`（权限 0600，训练进程启动读取后立即删除；**token 不出现在 argv、`--env`、日志或 stdout**）。
-  - 复用或新建 `qingka-db-lora` T4 会话；自动装依赖、上传 `build/food_lora_db_aligned/` 数据与 `vision_images.zip`（4 MB 分块幂等上传，已存在且大小一致的分片跳过）、以非量化基座 `QK_LOAD_IN_4BIT=0` + `--language-only-lora` + `QK_EPOCHS=2` + `QK_RESUME=1` + `QK_SAVE_STEPS=50` 后台启动训练。
+  - 复用或新建 `qingka-db-lora` T4 会话；自动装依赖、上传 `build/food_lora_db_aligned/` 数据（仅 jsonl/json 打包为 `.tar.gz`，小于等于 2 MB 走 `colab upload` 且带 4 次重试，超过 2 MB 自动切分片）与 `vision_images.zip`（2 MB 分块幂等上传、每片 4 次重试，已存在且大小一致的分片跳过，远端合并校验 SHA-256 后解压）、以非量化基座 `QK_LOAD_IN_4BIT=0` + `--language-only-lora` + `QK_EPOCHS=2` + `QK_RESUME=1` + `QK_SAVE_STEPS=50` 后台启动训练。
   - 每 120 秒一次心跳（`colab exec` 读取日志最新 `step`/`loss`、`nvidia-smi` 显存和训练进程存活状态），单行 flush 到 stdout 与 `build/food_lora_db_aligned/driver.log`。
   - 遇到 401/404 会话回收或连续 4 次心跳失败，自动释放旧会话、新建 T4、重新上传数据（分片秒传）、以 `QK_RESUME=1` 从 HF 最新 checkpoint 续训（最多重连 6 次）。
   - 检测到 `ALL_DONE` 且 `lora_adapter/adapter_model.safetensors` 就绪后，自动下载 `artifacts.zip`、`lora_adapter/adapter_model.safetensors`、`lora_adapter/adapter_config.json` 到 `build/food_lora_db_aligned/`（Colab 下载失败时自动从 HF 仓 `final/` 兜底拉取），完成后 exit 0。
