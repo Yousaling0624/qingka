@@ -297,7 +297,25 @@ class _CustomFoodScreenState extends ConsumerState<CustomFoodScreen> {
           .read(aiServiceProvider)
           .analyzeImage(path: file.path, config: config);
       if (!mounted) return;
-      final item = result.items.first;
+      final rawItem = result.items.first;
+      if (!result.mock) {
+        try {
+          final local = await ref
+              .read(foodLibraryServiceProvider)
+              .suggestByName(name: rawItem.name, config: config);
+          if (local != null && local.fromLibrary) {
+            _applySuggestion(local);
+            if (!mounted) return;
+            setState(() => _recognizing = false);
+            showAppSnack(context, '已匹配本地食物库「${local.name}」并填入营养，可继续修改');
+            return;
+          }
+        } catch (_) {
+          // Library lookup is best-effort; keep AI estimate on failure.
+        }
+      }
+      final item = rawItem;
+      if (!mounted) return;
       final grams = item.grams > 0 ? item.grams : 100.0;
       final units = item.units;
       final portionGrams = units.isNotEmpty ? units.first.grams : grams;

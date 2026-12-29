@@ -18,6 +18,7 @@ import '../../core/widgets/app_page_scaffold.dart';
 import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/number_input_formatter.dart';
+import '../../core/widgets/unit_grams_input.dart';
 
 part 'widgets/log_widgets.dart';
 
