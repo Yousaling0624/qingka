@@ -312,6 +312,29 @@ colab download -s qingka-vision /content/qingka_vision_run/artifacts.zip build/v
 
 `train.jsonl` / `val.jsonl` 内嵌的图片是绝对路径字符串，Unsloth 的 `UnslothVisionDataCollator` 会经 `process_vision_info` 从路径按需读图（不需要额外 `images` 列）。脚本开头会做预检：确认所有图片存在、collator 能读出图片占位并保留 assistant JSON 的监督 token，并抽最长答案样本测量真实序列长度以发现截断风险（本数据集 1991 张图经 collator 默认 `resize="min"` 把宽缩到 ≤512 后，最长 1634 tokens、中位 990，因此 2048 不会截断：collator 对 `qwen3_5` 取不到 `vision_config.image_size`，回退为 512）。`QK_RESUME=1 colab exec ...` 可从 `/content/qingka_vision_run/checkpoints/` 最近 checkpoint 续训。
 
+#### 抗断连 Colab 驱动与公开 HF Checkpoint 同步（推荐长跑使用）
+
+免费 T4 在客户端无心跳约 20 分钟后会被回收，`/content` 易失盘清空。`train_remote_vision.py` 内置了 `HFCheckpointCallback` 与 `QK_RESUME` 续训，配合本地驱动 `colab_train_driver.py` 使用：
+
+- **公开仓库**：`QK_HF_CKPT_REPO`（默认 `yousa0624/qingka-food-db-aligned-lora`）在创建/上传前一律强制 `private=False`（公开开源）；若已有同名私有仓会被改为公开，否则拒绝上传。
+- **每 50 步自动备份**：`save_steps` 默认 50（`QK_SAVE_STEPS` 可改），每次 `on_save` 把 `checkpoint-<step>/` 上传到 HF 仓根目录并清理远端只保留最新 2 个；上传失败只打印告警，不中断训练。
+- **断点续训**：当 `QK_RESUME=1` 时，先从 HF 仓下载远端最新的 `checkpoint-<step>/`（或 `latest_checkpoint/`）到本地 `checkpoints/`，再与本地已有 checkpoint 比较取步数最大者传给 `trainer.train(resume_from_checkpoint=...)`。
+- **最终双保险**：生成 `lora_adapter/` 与 `artifacts.zip` 后自动上传到 HF 仓 `final/` 目录，日志打印 `HF_FINAL_SYNCED` 后再输出 `ALL_DONE`。
+- **本地驱动 `tools/food_lora/colab_train_driver.py`**：
+  - 从 `~/.cache/huggingface/token`（或环境变量 `HF_TOKEN`）读取 token，通过临时编码的 stdin 脚本写入 VM `/tmp/.qk_hf_token`（权限 0600，训练进程启动读取后立即删除；**token 不出现在 argv、`--env`、日志或 stdout**）。
+  - 复用或新建 `qingka-db-lora` T4 会话；自动装依赖、上传 `build/food_lora_db_aligned/` 数据与 `vision_images.zip`（4 MB 分块幂等上传，已存在且大小一致的分片跳过）、以非量化基座 `QK_LOAD_IN_4BIT=0` + `--language-only-lora` + `QK_EPOCHS=2` + `QK_RESUME=1` + `QK_SAVE_STEPS=50` 后台启动训练。
+  - 每 120 秒一次心跳（`colab exec` 读取日志最新 `step`/`loss`、`nvidia-smi` 显存和训练进程存活状态），单行 flush 到 stdout 与 `build/food_lora_db_aligned/driver.log`。
+  - 遇到 401/404 会话回收或连续 4 次心跳失败，自动释放旧会话、新建 T4、重新上传数据（分片秒传）、以 `QK_RESUME=1` 从 HF 最新 checkpoint 续训（最多重连 6 次）。
+  - 检测到 `ALL_DONE` 且 `lora_adapter/adapter_model.safetensors` 就绪后，自动下载 `artifacts.zip`、`lora_adapter/adapter_model.safetensors`、`lora_adapter/adapter_config.json` 到 `build/food_lora_db_aligned/`（Colab 下载失败时自动从 HF 仓 `final/` 兜底拉取），完成后 exit 0。
+
+启动命令（Windows PowerShell / Git Bash，或挂外层后台长任务）：
+
+```bash
+PYTHONIOENCODING=utf-8 python tools/food_lora/colab_train_driver.py
+# 只检查 token 与公开 HF 仓库连通性（private=False）而不启动训练：
+PYTHONIOENCODING=utf-8 python tools/food_lora/colab_train_driver.py --check-hf-only
+```
+
 **Kaggle Notebook 运行**：把 `wrapper_template.py` 生成的纯 Python notebook（内嵌脚本/标注，节点内用 HTTP Range 拉 ChineseFoodNet 图片）推到 Kaggle 更省事，不需要上传图片数据集或本机 Colab。Kaggle 账号未完成手机验证时，即使 metadata 写 `enable_gpu: true` / `enable_internet: true`，运行时也没有 GPU 且无外网；验证后 T4×2 + 外网正常。构建与推送方式见 `build/kaggle_vision/build_kernel.py`（本地 scratch 目录，不入库）。
 
 ### 首轮视觉 LoRA 真实结果（2026-12-25，Kaggle Notebook T4，r=16, 3 epoch）

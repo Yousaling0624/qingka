@@ -1,0 +1,485 @@
+"""Offline unit tests for HF checkpoint sync/resume and the Colab training driver."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+import colab_train_driver as drv
+import train_remote_vision as trv
+
+FAKE_TOKEN = "hf_test_secret_token_1234567890abcdefghij"  # fake token for leak checks
+
+
+class FakeHfApi:
+    def __init__(self, private=False, files=None):
+        self.private = private
+        self.files = list(files or [])
+        self.create_calls = []
+        self.update_settings_calls = []
+        self.upload_folder_calls = []
+        self.upload_file_calls = []
+        self.delete_files_calls = []
+
+    def create_repo(self, repo_id, repo_type="model", private=None, exist_ok=False, token=None):
+        self.create_calls.append(
+            {"repo_id": repo_id, "private": private, "exist_ok": exist_ok, "token": token}
+        )
+        self.private = bool(private)
+        return SimpleNamespace()
+
+    def update_repo_settings(self, repo_id, repo_type="model", private=None, token=None, **kw):
+        self.update_settings_calls.append(
+            {"repo_id": repo_id, "private": private, "token": token}
+        )
+        if private is not None:
+            self.private = private
+
+    def repo_info(self, repo_id, repo_type="model", token=None):
+        return SimpleNamespace(id=repo_id, private=self.private)
+
+    def list_repo_files(self, repo_id, repo_type="model", token=None):
+        return list(self.files)
+
+    def upload_folder(self, folder_path, path_in_repo=None, **kwargs):
+        self.upload_folder_calls.append({"folder_path": folder_path, "path_in_repo": path_in_repo, **kwargs})
+        base = Path(folder_path)
+        prefix = path_in_repo or ""
+        for p in base.rglob("*"):
+            if p.is_file():
+                rel = f"{prefix}/{p.relative_to(base).as_posix()}" if prefix else p.relative_to(base).as_posix()
+                if rel not in self.files:
+                    self.files.append(rel)
+
+    def upload_file(self, **kwargs):
+        self.upload_file_calls.append(kwargs)
+
+    def delete_files(self, repo_id, delete_patterns, token=None, **kwargs):
+        self.delete_files_calls.append(delete_patterns)
+        keep = [f for f in self.files if not any(
+            __import__("fnmatch").fnmatch(f, pat) for pat in delete_patterns
+        )]
+        self.files = keep
+
+
+class TrainRemoteVisionHFTests(unittest.TestCase):
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory(prefix="qk_trv_hf_test_")
+        self.addCleanup(self._td.cleanup)
+        self.tmp = Path(self._td.name)
+
+    def test_default_repo_is_public_and_save_steps_default_50(self):
+        self.assertFalse(trv.HF_CKPT_REPO.startswith("private:"))
+        self.assertTrue(trv.HF_CKPT_REPO)
+        src = Path(trv.__file__).read_text(encoding="utf-8")
+        self.assertIn('"QK_SAVE_STEPS", "50"', src)
+        self.assertNotIn(FAKE_TOKEN, src)
+
+    def test_ensure_public_repo_creates_private_false_and_flips_existing_private(self):
+        api = FakeHfApi(private=True)
+        with mock.patch.object(trv, "hf_token", return_value=FAKE_TOKEN):
+            trv.ensure_public_ckpt_repo(api, "ns/public-repo")
+        self.assertEqual(api.create_calls[0]["private"], False)
+        self.assertTrue(api.update_settings_calls)
+        self.assertTrue(all(c["private"] is False for c in api.update_settings_calls))
+        self.assertFalse(api.private)
+        self.assertIn(FAKE_TOKEN, [c.get("token") for c in api.create_calls])
+
+    def test_hf_checkpoint_callback_uploads_and_prunes(self):
+        ckpt = self.tmp / "checkpoint-50"
+        ckpt.mkdir()
+        (ckpt / "adapter_model.safetensors").write_bytes(b"weights")
+        api = FakeHfApi(files=["checkpoint-20/a", "checkpoint-40/b"])
+        cb = trv.HFCheckpointCallback(repo_id="ns/public-repo", token=FAKE_TOKEN, api=api)
+        buf = io.StringIO()
+        state = SimpleNamespace(global_step=50)
+        args = SimpleNamespace(output_dir=str(self.tmp))
+        with contextlib.redirect_stdout(buf):
+            cb.on_save(args, state, None, checkpoint=str(ckpt))
+        out = buf.getvalue()
+        self.assertIn("HF_CKPT_SYNCED step=50", out)
+        self.assertNotIn(FAKE_TOKEN, out)
+        self.assertEqual(len(api.upload_folder_calls), 1)
+        self.assertEqual(api.upload_folder_calls[0]["path_in_repo"], "checkpoint-50")
+        self.assertEqual(api.upload_folder_calls[0]["repo_id"], "ns/public-repo")
+        self.assertEqual(len(api.delete_files_calls), 1)
+        self.assertEqual(api.delete_files_calls[0], ["checkpoint-20/*"])
+
+    def test_hf_checkpoint_callback_upload_failure_does_not_raise_and_redacts_token(self):
+        ckpt = self.tmp / "checkpoint-50"
+        ckpt.mkdir()
+
+        class FailingApi(FakeHfApi):
+            def upload_folder(self, **kwargs):
+                raise RuntimeError(f"network failed with Authorization: Bearer {FAKE_TOKEN}")
+
+        api = FailingApi()
+        cb = trv.HFCheckpointCallback(repo_id="ns/public-repo", token=FAKE_TOKEN, api=api)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            cb.on_save(
+                SimpleNamespace(output_dir=str(self.tmp)),
+                SimpleNamespace(global_step=50),
+                None,
+                checkpoint=str(ckpt),
+            )
+        out = buf.getvalue()
+        self.assertIn("WARNING HF_CKPT_UPLOAD_FAILED", out)
+        self.assertNotIn(FAKE_TOKEN, out)
+        self.assertIn("REDACTED", out)
+
+    def test_download_hf_checkpoint_from_remote_step_dir(self):
+        api = FakeHfApi(files=["checkpoint-50/a", "checkpoint-100/b", "final/artifacts.zip"])
+
+        def fake_snapshot(repo_id, repo_type, allow_patterns, local_dir, token):
+            pattern = allow_patterns[0]
+            step = int(pattern.split("/")[0].split("-")[1])
+            dest = Path(local_dir) / f"checkpoint-{step}"
+            dest.mkdir(parents=True, exist_ok=True)
+            (dest / "trainer_state.json").write_text(json.dumps({"global_step": step}))
+            (dest / "adapter_model.safetensors").write_bytes(b"w")
+            return local_dir
+
+        ckpt_dir = self.tmp / "ckpts"
+        got = trv.download_hf_checkpoint(
+            "ns/public-repo", ckpt_dir, token=FAKE_TOKEN, api=api, snapshot_fn=fake_snapshot
+        )
+        self.assertIsNotNone(got)
+        self.assertTrue(got.endswith("checkpoint-100"))
+        self.assertTrue((Path(got) / "trainer_state.json").is_file())
+        self.assertEqual(trv.find_latest_local_checkpoint(ckpt_dir), Path(got))
+
+    def test_download_hf_checkpoint_handles_empty_or_404_repo(self):
+        api = FakeHfApi(files=[])
+        self.assertIsNone(
+            trv.download_hf_checkpoint("ns/public-repo", self.tmp / "c1", api=api, token="")
+        )
+
+        class NotFoundApi(FakeHfApi):
+            def list_repo_files(self, **kwargs):
+                raise RuntimeError("404 Repository Not Found")
+
+        self.assertIsNone(
+            trv.download_hf_checkpoint("ns/missing", self.tmp / "c2", api=NotFoundApi(), token="")
+        )
+
+    def test_upload_final_artifacts_uploads_to_final_folder(self):
+        adapter = self.tmp / "lora_adapter"
+        adapter.mkdir()
+        (adapter / "adapter_model.safetensors").write_bytes(b"safe")
+        (adapter / "adapter_config.json").write_text("{}")
+        (self.tmp / "artifacts.zip").write_bytes(b"zip")
+        (self.tmp / "run_status.json").write_text("{}")
+        api = FakeHfApi()
+        ok = trv.upload_final_artifacts(self.tmp, repo_id="ns/public-repo", token=FAKE_TOKEN, api=api)
+        self.assertTrue(ok)
+        self.assertEqual(api.upload_folder_calls[0]["path_in_repo"], "final/lora_adapter")
+        paths = {c["path_in_repo"] for c in api.upload_file_calls}
+        self.assertIn("final/artifacts.zip", paths)
+        self.assertTrue(all(c["private"] is False for c in api.create_calls))
+
+
+class FakeRunner:
+    """Simulates `git`, `colab` and `sleep` commands for driver tests."""
+
+    def __init__(self):
+        self.calls = []
+        self.exec_outputs = []  # queue of stdout strings or callables(code) -> str|CompletedProcess
+        self.new_fails_times = 0
+        self.download_fail = False
+
+    def __call__(self, cmd, **kwargs):
+        self.calls.append({"cmd": list(cmd), "input": kwargs.get("input"), "env": kwargs.get("env")})
+        if cmd[0] == "git":
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        if cmd[0] == "colab":
+            sub = cmd[1] if len(cmd) > 1 else ""
+            if sub == "sessions":
+                return subprocess.CompletedProcess(cmd, 0, stdout="[qingka-db-lora] ep | Hardware: T4\n", stderr="")
+            if sub == "new":
+                if self.new_fails_times > 0:
+                    self.new_fails_times -= 1
+                    return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="503 busy")
+                return subprocess.CompletedProcess(cmd, 0, stdout="READY", stderr="")
+            if sub == "exec":
+                code = kwargs.get("input") or ""
+                val = self.exec_outputs.pop(0) if self.exec_outputs else "PS_ALIVE 1\nGPU_MEM 10/15"
+                if callable(val):
+                    val = val(code)
+                if isinstance(val, subprocess.CompletedProcess):
+                    return val
+                return subprocess.CompletedProcess(cmd, 0, stdout=str(val), stderr="")
+            if sub == "upload":
+                return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
+            if sub == "download":
+                local = Path(cmd[-1])
+                if self.download_fail:
+                    return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="download failed")
+                local.parent.mkdir(parents=True, exist_ok=True)
+                if str(cmd[-2]).endswith(".zip"):
+                    import zipfile
+
+                    with zipfile.ZipFile(local, "w") as zf:
+                        zf.writestr("run_status.json", json.dumps({"steps": 100, "train_loss": 0.4}))
+                else:
+                    local.write_bytes(b"downloaded")
+                return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+
+class ColabDriverTests(unittest.TestCase):
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory(prefix="qk_driver_test_")
+        self.addCleanup(self._td.cleanup)
+        self.tmp = Path(self._td.name)
+        (self.tmp / "data").mkdir()
+        self.runner = FakeRunner()
+        self.hf_api = FakeHfApi()
+        self.downloads = []
+
+    def make_driver(self, **overrides):
+        cfg = drv.DriverConfig(
+            session_name="test-session",
+            hf_ckpt_repo="ns/public-repo",
+            hf_token=FAKE_TOKEN,
+            data_dir=self.tmp / "data",
+            images_zip=self.tmp / "images.zip",
+            log_path=self.tmp / "logs" / "driver.log",
+            colab_bin="colab",
+            heartbeat_interval=0.0,
+            max_reconnects=overrides.pop("max_reconnects", 2),
+        )
+        deps = drv.DriverDeps(
+            runner=self.runner,
+            sleep=lambda s: None,
+            hf_api_factory=lambda token: self.hf_api,
+            uploader_factory=lambda s, log: SimpleNamespace(upload_file=lambda l, r: None),
+        )
+        return drv.ColabDriver(cfg, deps)
+
+    def test_ensure_public_hf_uses_private_false(self):
+        self.hf_api.private = True
+        d = self.make_driver()
+        d.ensure_public_hf()
+        self.assertEqual(self.hf_api.create_calls[0]["private"], False)
+        self.assertFalse(self.hf_api.private)
+
+    def test_token_never_leaks_to_logs_argv_or_exceptions(self):
+        d = self.make_driver()
+        d._log_file = io.StringIO()
+
+        def token_script(code):
+            # Token is encoded in stdin code (chunked base64), never as raw token string.
+            self.assertNotIn(FAKE_TOKEN, code)
+            return "TOKEN_FILE_WRITTEN True"
+
+        self.runner.exec_outputs.append(token_script)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            d.write_remote_token_file()
+        log_content = d._log_file.getvalue()
+        self.assertNotIn(FAKE_TOKEN, buf.getvalue())
+        self.assertNotIn(FAKE_TOKEN, log_content)
+        for call in self.runner.calls:
+            for arg in call["cmd"]:
+                self.assertNotIn(FAKE_TOKEN, str(arg))
+
+    def test_find_colab_cli_and_token_loading(self):
+        fake_local = self.tmp / ".local" / "bin" / "colab.exe"
+        fake_local.parent.mkdir(parents=True)
+        fake_local.write_text("exe")
+        with mock.patch.dict(os.environ, {"QK_COLAB_BIN": ""}, clear=False):
+            with mock.patch("shutil.which", return_value=None), mock.patch("pathlib.Path.home", return_value=self.tmp):
+                got = drv.find_colab_cli()
+                self.assertIn("colab.exe", got)
+        tfile = self.tmp / "hf_token"
+        tfile.write_text("  secret-from-file  \n")
+        self.assertEqual(drv.read_hf_token(env={}, token_file=tfile), "secret-from-file")
+        self.assertEqual(drv.read_hf_token(env={"HF_TOKEN": " env-tok "}, token_file=tfile), "env-tok")
+
+    def test_part_upload_plan_skips_already_uploaded_parts(self):
+        plan = drv.part_upload_plan(
+            {"part_0000.bin": 100, "part_0001.bin": 50},
+            3,
+            [100, 100, 40],
+        )
+        self.assertEqual(plan, [1, 2])  # part 0 size matched, part 1 size mismatched, part 2 missing
+
+    def test_parse_status_output_and_heartbeat_summary(self):
+        sample = (
+            "[QK] step=120/672 loss=0.5321 epoch=0.4 lr=1.8e-4\n"
+            "[QK] HF_CKPT_SYNCED step=100 repo=ns/public-repo\n"
+            "PS_ALIVE 1\n"
+            "GPU_MEM 11000 MiB, 15360 MiB\n"
+        )
+        info = drv.parse_status_output(sample)
+        self.assertEqual(info["step"], 120)
+        self.assertEqual(info["total_steps"], 672)
+        self.assertAlmostEqual(info["loss"], 0.5321)
+        self.assertTrue(info["process_alive"])
+        self.assertFalse(info.get("done", False))
+
+        info_done = drv.parse_status_output("[QK] ALL_DONE total_min=90\nPS_ALIVE 0\n")
+        self.assertTrue(info_done["done"])
+        self.assertFalse(info_done["process_alive"])
+
+    def test_heartbeat_flushes_line_to_stdout_and_log_file(self):
+        d = self.make_driver()
+        d.cfg.log_path.parent.mkdir(parents=True, exist_ok=True)
+        d._log_file = d.cfg.log_path.open("a", encoding="utf-8")
+        self.addCleanup(d.close)
+        self.runner.exec_outputs.append(
+            "[QK] step=51/672 loss=0.77\nPS_ALIVE 1\nGPU_MEM 9000 MiB, 15360 MiB\n"
+        )
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            hb = d.check_heartbeat()
+            d.log("[heartbeat] " + hb["summary"])
+        out = buf.getvalue()
+        self.assertIn("step=51/672", out)
+        self.assertIn("loss=0.77", out)
+        self.assertIn("9000 MiB", out)
+        logged = d.cfg.log_path.read_text(encoding="utf-8")
+        self.assertIn("step=51/672", logged)
+
+    def test_download_final_uses_colab_when_available(self):
+        d = self.make_driver()
+        out = d.download_final()
+        self.assertTrue((out / "artifacts.zip").is_file())
+        self.assertTrue((out / "lora_adapter" / "adapter_model.safetensors").is_file())
+        self.assertTrue((out / "lora_adapter" / "adapter_config.json").is_file())
+
+    def test_download_final_falls_back_to_hf_when_colab_download_fails(self):
+        self.runner.download_fail = True
+
+        # Stub huggingface_hub.hf_hub_download via sys.modules
+        def fake_hf_download(repo_id, repo_type, filename, token):
+            self.downloads.append((repo_id, filename, token))
+            p = self.tmp / ("hf_" + filename.replace("/", "_"))
+            if filename.endswith(".zip"):
+                import zipfile
+
+                with zipfile.ZipFile(p, "w") as zf:
+                    zf.writestr("run_status.json", json.dumps({"steps": 672, "train_loss": 0.5}))
+            elif filename.endswith(".json"):
+                p.write_text("{}", encoding="utf-8")
+            else:
+                p.write_bytes(b"hf weights")
+            return str(p)
+
+        fake_module = SimpleNamespace(hf_hub_download=fake_hf_download)
+        d = self.make_driver()
+        buf = io.StringIO()
+        with mock.patch.dict("sys.modules", {"huggingface_hub": fake_module}):
+            with contextlib.redirect_stdout(buf):
+                out = d.download_final()
+        self.assertEqual(len(self.downloads), 3)
+        self.assertTrue(all(x[0] == "ns/public-repo" for x in self.downloads))
+        self.assertTrue(all(x[2] == FAKE_TOKEN for x in self.downloads))
+        self.assertTrue((out / "lora_adapter" / "adapter_model.safetensors").is_file())
+        self.assertIn("HF fallback", buf.getvalue())
+
+    def test_disconnect_reconnects_and_resumes_until_all_done(self):
+        d = self.make_driver(max_reconnects=3)
+        (self.tmp / "data" / "train.jsonl").write_text('{"id":1}\n', encoding="utf-8")
+        state = {"launches": 0, "session_lost_once": False, "beats": 0}
+
+        orig_exec = d._exec_code
+
+        def fake_exec(code, timeout=None, check=True):
+            if "expected = json.loads" in code:
+                return "DATA_PRESENT"
+            if "IMAGES_COUNT" in code:
+                return "IMAGES_COUNT 2079\nIMAGES_OK"
+            if "NEED_INSTALL" in code:
+                return "ENV_OK"
+            if "DIRS_OK" in code:
+                return "DIRS_OK"
+            if "base64.b64decode" in code:
+                return "TOKEN_FILE_WRITTEN True"
+            if "LAUNCHED pid=" in code:
+                state["launches"] += 1
+                return "LAUNCHED pid=1234"
+            if "LORA_OK" in code:
+                return "LORA_OK"
+            if "nvidia-smi" in code:  # heartbeat
+                state["beats"] += 1
+                if state["beats"] == 1:
+                    raise drv.SessionLostError("HTTP 404 Session appears to be lost (404/401). Cleaning up.")
+                return "[QK] step=55/672 loss=0.6\nPS_ALIVE 1\nGPU_MEM 10/15\n[QK] ALL_DONE total_min=80"
+            return orig_exec(code, timeout=timeout, check=check)
+
+        d._exec_code = fake_exec
+
+        def dl(r, l):
+            l.parent.mkdir(parents=True, exist_ok=True)
+            if str(r).endswith(".zip"):
+                import zipfile
+
+                with zipfile.ZipFile(l, "w") as zf:
+                    zf.writestr("run_status.json", json.dumps({"steps": 672}))
+            else:
+                l.write_bytes(b"ok")
+            return True
+
+        d._download_remote = dl
+
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = d.run()
+        out = buf.getvalue()
+        self.assertEqual(rc, 0)
+        self.assertEqual(state["launches"], 2, "should relaunch once after session loss")
+        self.assertIn("rebuilding session and resuming from HF checkpoint", out)
+        self.assertNotIn(FAKE_TOKEN, out)
+
+    def test_launch_training_uses_non_4bit_base_and_resume_env(self):
+        d = self.make_driver()
+        captured = {}
+
+        def fake_exec(code, timeout=None, check=True):
+            captured["code"] = code
+            return "LAUNCHED pid=99"
+
+        d._exec_code = fake_exec
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            d.launch_training()
+        code = captured["code"]
+        self.assertIn('"QK_LOAD_IN_4BIT": "0"', code)
+        self.assertIn('"QK_RESUME": "1"', code)
+        self.assertIn('"QK_SAVE_STEPS": "50"', code)
+        self.assertIn('"QK_EPOCHS": "2"', code)
+        self.assertIn(drv.BASE_MODEL_ID, code)
+        self.assertIn("--language-only-lora", code)
+        self.assertIn(self.hf_token_placeholder(), code)
+        self.assertNotIn(FAKE_TOKEN, buf.getvalue())
+
+    def hf_token_placeholder(self):
+        return "ns/public-repo"
+
+    def test_max_reconnects_exhausted_returns_nonzero(self):
+        d = self.make_driver(max_reconnects=2)
+        calls = {"n": 0}
+
+        def always_lost(force_new=False):
+            calls["n"] += 1
+            raise drv.SessionLostError("404 session lost")
+
+        d.ensure_session = always_lost
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = d.run()
+        self.assertEqual(rc, 2)
+        self.assertEqual(calls["n"], 3)  # initial attempt + 2 reconnects
+
+
+if __name__ == "__main__":
+    unittest.main()
