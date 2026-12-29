@@ -19,6 +19,7 @@ import '../../core/widgets/app_tag.dart';
 import '../../core/widgets/bento.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/number_input_formatter.dart';
+import '../../core/widgets/unit_grams_input.dart';
 
 const _historyRecent = '最近';
 const _historyFrequent = '常吃';
@@ -704,7 +705,9 @@ class _PortionSheet extends ConsumerStatefulWidget {
 
 class _PortionSheetState extends ConsumerState<_PortionSheet> {
   late final TextEditingController _amount;
+  late final TextEditingController _unitGrams;
   late final List<FoodUnit> _units;
+  final Map<String, String> _unitGramsTexts = {};
   FoodUnit? _unit;
   late String _meal;
   bool _saving = false;
@@ -718,7 +721,13 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
       portionLabel: food.portionLabel,
       portionGrams: food.defaultPortionGrams,
     );
+    for (final unit in _units) {
+      _unitGramsTexts[unit.label] = formatEditableNumber(unit.grams);
+    }
     _unit = preferredUnit(_units, food.portionLabel);
+    _unitGrams = TextEditingController(
+      text: _unit == null ? '' : formatEditableNumber(_unit!.grams),
+    );
     final amount = _unit == null
         ? food.defaultPortionGrams
         : amountForPortion(portionGrams: food.defaultPortionGrams, unit: _unit);
@@ -729,28 +738,49 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
   @override
   void dispose() {
     _amount.dispose();
+    _unitGrams.dispose();
     super.dispose();
   }
 
   double? get _amountValue => parseInputNumber(_amount.text);
 
+  double? get _currentUnitGrams =>
+      _unit == null ? null : parseInputNumber(_unitGrams.text);
+
   double? get _gramsValue {
     final amount = _amountValue;
     if (amount == null) return null;
     final unit = _unit;
-    return unit == null ? amount : amount * unit.grams;
+    if (unit == null) return amount;
+    final perUnit = _currentUnitGrams;
+    if (perUnit == null || validateUnitGrams(perUnit) != null) return null;
+    return amount * perUnit;
   }
 
-  String? get _error => validatePortionGrams(_gramsValue);
+  String? get _unitGramsError =>
+      _unit == null ? null : validateUnitGrams(_currentUnitGrams);
+
+  String? get _error => _unitGramsError ?? validatePortionGrams(_gramsValue);
 
   void _selectUnit(FoodUnit? unit) {
     final grams = _gramsValue;
+    final previous = _unit;
     setState(() {
+      if (previous != null) {
+        _unitGramsTexts[previous.label] = _unitGrams.text;
+      }
       _unit = unit;
-      if (grams != null) {
-        _amount.text = formatEditableNumber(
-          unit == null ? grams : grams / unit.grams,
-        );
+      if (unit == null) {
+        if (grams != null) _amount.text = formatEditableNumber(grams);
+      } else {
+        final saved = parseInputNumber(_unitGramsTexts[unit.label] ?? '');
+        final perUnit = saved != null && validateUnitGrams(saved) == null
+            ? saved
+            : unit.grams;
+        _unitGrams.text = formatEditableNumber(perUnit);
+        if (grams != null && perUnit > 0) {
+          _amount.text = formatEditableNumber(grams / perUnit);
+        }
       }
     });
   }
@@ -760,7 +790,16 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
       final unit = preferUnit
           ? preferredUnit(_units, widget.food.portionLabel)
           : null;
+      final previous = _unit;
+      if (previous != null) {
+        _unitGramsTexts[previous.label] = _unitGrams.text;
+      }
       _unit = unit;
+      if (unit != null) {
+        final perUnit = unit.grams;
+        _unitGrams.text = formatEditableNumber(perUnit);
+        _unitGramsTexts[unit.label] = _unitGrams.text;
+      }
       _amount.text = formatEditableNumber(
         unit == null ? grams : grams / unit.grams,
       );
@@ -833,15 +872,26 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
           decoration: InputDecoration(
             labelText: '数量',
             suffixText: unit?.label ?? 'g',
-            errorText: _amount.text.isEmpty ? null : _error,
+            errorText: _amount.text.isEmpty || _unitGramsError != null
+                ? null
+                : _error,
             helperText: unit == null
                 ? '默认 ${food.portionLabel} ≈ '
                       '${formatGrams(food.defaultPortionGrams)}'
-                : '1${unit.label} ≈ ${formatGrams(unit.grams)}',
+                : null,
             helperMaxLines: 2,
           ),
           onChanged: (_) => setState(() {}),
         ),
+        if (unit != null) ...[
+          SizedBox(height: t.space.xs),
+          UnitGramsInput(
+            unitLabel: unit.label,
+            controller: _unitGrams,
+            errorText: _unitGramsError,
+            onChanged: (_) => setState(() {}),
+          ),
+        ],
         if (unit != null && validGrams)
           Padding(
             padding: EdgeInsets.only(top: t.space.xxs),
@@ -970,6 +1020,7 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
       final ratio = grams! / 100;
       final calories = food.caloriesPer100g * ratio;
       final unit = _unit;
+      final perUnit = _currentUnitGrams;
       await ref
           .read(mealLogRepositoryProvider)
           .logFoodPortion(
@@ -977,7 +1028,9 @@ class _PortionSheetState extends ConsumerState<_PortionSheet> {
             eatenAt: _eatenAt,
             mealType: _meal,
             grams: grams,
-            unit: unit,
+            unit: unit == null || perUnit == null
+                ? unit
+                : FoodUnit(label: unit.label, grams: perUnit),
             unitAmount: amount,
           );
       if (!mounted) return;

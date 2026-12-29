@@ -120,6 +120,54 @@ void main() {
     expect(addButton.onPressed, isNull);
   });
 
+  testWidgets('portion sheet edits per-unit grams and logs snapshot', (
+    tester,
+  ) async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+
+    _useViewport(tester, const Size(390, 2400));
+    final congee = makeFood(
+      id: 'congee',
+      name: '皮蛋瘦肉粥',
+      caloriesPer100g: 40,
+      proteinPer100g: 2.5,
+      fatPer100g: 1.2,
+      carbsPer100g: 5,
+      sodiumPer100g: 180,
+      defaultPortionGrams: 300,
+      portionLabel: '1碗',
+      unitsJson: '[{"label":"碗","grams":300}]',
+    );
+
+    await tester.pumpWidget(_app(foods: [congee], db: db));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('皮蛋瘦肉粥'));
+    await tester.pumpAndSettle();
+
+    final unitGrams = find.byKey(const Key('unit-grams-input'));
+    expect(unitGrams, findsOneWidget);
+    final amount = find.byWidgetPredicate(
+      (widget) => widget is TextField && widget.decoration?.labelText == '数量',
+    );
+    await tester.enterText(amount, '4');
+    await tester.pump();
+    expect(find.text('≈ 1200 g'), findsOneWidget);
+    expect(find.text('480 kcal'), findsOneWidget);
+
+    await tester.enterText(unitGrams, '250');
+    await tester.pump();
+    expect(find.text('≈ 1000 g'), findsOneWidget);
+    expect(find.text('400 kcal'), findsOneWidget);
+
+    await tester.enterText(unitGrams, '0');
+    await tester.pump();
+    final addButton = tester.widget<PillButton>(
+      find.widgetWithText(PillButton, '添加到早餐'),
+    );
+    expect(addButton.onPressed, isNull);
+  });
+
   testWidgets('portion sheet fits a small screen at 1.5x text scale', (
     tester,
   ) async {

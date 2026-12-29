@@ -3,7 +3,7 @@ import '../data/food_categories.dart';
 /// System prompts used by AI recognition and estimation flows.
 abstract final class AiPrompts {
   static const photoInstruction =
-      '请分析这张食物照片，优先按整餐识别；盖饭、便当、面食套餐请合并成一条记录，再估算份量与营养。';
+      '请分析这张食物照片，优先按整餐识别；盖饭、便当、面食套餐请合并成一条记录；若拍到包装纸、托盘纸或餐盒，请读出品牌（如 BURGER KING/汉堡王）和标准品名（如 WHOPPER/大皇堡）及口味字样，再估算份量与营养。';
 
   static final String categoryRule =
       'category 只能是：${FoodCategories.promptChoices}';
@@ -16,6 +16,7 @@ abstract final class AiPrompts {
 {"dishes":[{"name":"中文菜名","category":"菜品","grams":220,"grams_range":[160,300],"calories":420,"calories_range":[320,540],"protein_g":28,"fat_g":26,"carbs_g":18,"sodium_mg":700,"confidence":0.7,"bbox":[0.12,0.18,0.42,0.4],"portion_label":"1份","units":[{"label":"个","grams":35}],"assumptions":["按餐馆做法估算","未包含米饭"]}],"note":"可选说明","image_quality":"good"}
 要求：
 - name 用中文；没有把握时给更宽的区间，并在 assumptions 说明。
+- 若包装纸、托盘纸、餐盒或外包装上印有品牌（中英文，如 BURGER KING / 汉堡王）和标准商品名（如 WHOPPER / 大皇堡）及口味字样（如 天椒 / 辣），name 用「品牌+标准品名」或「品牌+标准品名+口味」格式（如「汉堡王大皇堡」「汉堡王大皇堡天椒」），不要把口味和品类词重复拼成「大皇堡辣味汉堡」这类冗长名称。
 - $categoryRule。
 - grams 是可食部分克数；钠是估算值。
 - portion_label 是这一份的常见描述（如 1份、1碗、1个）；units 列出常见份量单位及每单位克数（如 个=35g），没有把握时省略。

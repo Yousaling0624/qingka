@@ -3,6 +3,7 @@ import '../models/food_units.dart';
 import '../models/models.dart';
 import 'ai_service.dart';
 import 'food_library_service.dart';
+import 'food_name_matcher.dart';
 import 'meal_combo_service.dart';
 
 /// Resolves conversational meal descriptions into nutrition-backed items.
@@ -74,7 +75,7 @@ class DescribeLogService {
     final food =
         await _db.findFoodByName(query) ??
         combo?.food ??
-        await _db.findFoodByNameLoose(query);
+        await FoodNameMatcher.matchLibrary(_db, query);
     if (food == null) return null;
 
     var grams = item.grams;
@@ -87,7 +88,7 @@ class DescribeLogService {
         portionLabel: food.portionLabel,
         portionGrams: food.defaultPortionGrams,
       );
-      final unit = matchUnit(units, unitLabel);
+      final unit = matchFoodUnit(units, unitLabel);
       if (unit != null) grams = quantity * unit.grams;
     }
     grams = grams.clamp(1.0, 3000.0).toDouble();
@@ -104,20 +105,8 @@ class DescribeLogService {
   /// Matches a described unit label ("碗", "小碗") against a food's units.
   /// Exact label wins; otherwise the longest label that contains, or is
   /// contained by, the described label.
-  static FoodUnit? matchUnit(List<FoodUnit> units, String label) {
-    final query = label.trim();
-    if (query.isEmpty) return null;
-    FoodUnit? best;
-    for (final unit in units) {
-      final candidate = unit.label.trim();
-      if (candidate.isEmpty) continue;
-      if (candidate == query) return unit;
-      if (candidate.contains(query) || query.contains(candidate)) {
-        if (best == null || candidate.length > best.label.length) best = unit;
-      }
-    }
-    return best;
-  }
+  static FoodUnit? matchUnit(List<FoodUnit> units, String label) =>
+      matchFoodUnit(units, label);
 
   Future<List<AiFoodItem>> _resolveItems(List<AiFoodItem> items) async {
     final resolved = <AiFoodItem>[];

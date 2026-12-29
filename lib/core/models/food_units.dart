@@ -146,6 +146,25 @@ FoodUnit? preferredUnit(List<FoodUnit> units, String portionLabel) {
   return best ?? units.first;
 }
 
+/// Matches a described unit label ("碗", "小碗") against a food's units.
+///
+/// Exact label wins; otherwise the longest label that contains, or is
+/// contained by, the described label.
+FoodUnit? matchFoodUnit(List<FoodUnit> units, String label) {
+  final query = label.trim();
+  if (query.isEmpty) return null;
+  FoodUnit? best;
+  for (final unit in units) {
+    final candidate = unit.label.trim();
+    if (candidate.isEmpty) continue;
+    if (candidate == query) return unit;
+    if (candidate.contains(query) || query.contains(candidate)) {
+      if (best == null || candidate.length > best.label.length) best = unit;
+    }
+  }
+  return best;
+}
+
 /// How many of [unit] make up [portionGrams]. Returns 1 for a missing unit.
 double amountForPortion({
   required double portionGrams,

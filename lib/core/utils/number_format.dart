@@ -71,6 +71,18 @@ String? validatePortionGrams(double? grams) {
   return null;
 }
 
+/// Validation message for grams per one household unit (e.g. 1 碗 = 300 g).
+String? validateUnitGrams(double? value) {
+  if (value == null) return '请输入每单位克重';
+  if (!value.isFinite || value < minPortionGrams) {
+    return '每单位克重至少 ${formatNutrient(minPortionGrams)}g';
+  }
+  if (value > maxPortionGrams) {
+    return '每单位克重不能超过 ${formatNutrient(maxPortionGrams)}g';
+  }
+  return null;
+}
+
 /// Validation message for a nutrient value, or null when valid.
 String? validateNutrient(
   double? value, {

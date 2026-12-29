@@ -277,8 +277,36 @@ class AppDatabase extends _$AppDatabase {
   static String seededFoodId(String name) =>
       const Uuid().v5(Namespace.url.value, 'qingka:food:$name');
 
+  static bool isBundledFoodSource(String source) => _isBundledSource(source);
+
   static bool isBundledFood(Food food) =>
       !food.isCustom && _isBundledSource(food.source);
+
+  /// Bundled rows whose name contains any of [tokens], used by
+  /// `FoodNameMatcher` for brand-flavoured / reordered AI names.
+  Future<List<Food>> findBundledFoodCandidates(
+    List<String> tokens, {
+    int limit = 600,
+  }) {
+    final valid = tokens
+        .map((t) => t.trim())
+        .where((t) => t.length >= 2)
+        .take(120)
+        .toList();
+    if (valid.isEmpty) return Future.value(const []);
+    final sel = select(foods)
+      ..where((f) {
+        Expression<bool>? predicate;
+        for (final token in valid) {
+          final like = f.name.like('%$token%');
+          predicate = predicate == null ? like : predicate | like;
+        }
+        return f.source.isIn(const ['curated', 'cnf', 'chain', 'estimate']) &
+            predicate!;
+      })
+      ..limit(limit);
+    return sel.get();
+  }
 
   /// Stable merge identity for bundled foods, and their own id for user data.
   static String foodIdentity(Food food) =>

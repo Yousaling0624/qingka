@@ -897,12 +897,15 @@ class _EditEntrySheet extends ConsumerStatefulWidget {
 
 class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
   late final TextEditingController _amount;
+  late final TextEditingController _unitGrams;
   late final TextEditingController _calories;
   late final TextEditingController _protein;
   late final TextEditingController _fat;
   late final TextEditingController _carbs;
   late final TextEditingController _sodium;
   late final List<FoodUnit> _units;
+  final Map<String, String> _unitGramsTexts = {};
+  final Set<String> _editedUnitLabels = {};
   FoodUnit? _unit;
   late final double _baseGrams;
   late final double _baseCalories;
@@ -927,6 +930,12 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
     final snapshot = _snapshotUnit(entry);
     _unit = snapshot;
     _units = snapshot == null ? <FoodUnit>[] : [snapshot];
+    if (snapshot != null) {
+      _unitGramsTexts[snapshot.label] = formatEditableNumber(snapshot.grams);
+    }
+    _unitGrams = TextEditingController(
+      text: snapshot == null ? '' : formatEditableNumber(snapshot.grams),
+    );
     final amount = snapshot == null
         ? entry.grams
         : (entry.unitAmount ?? entry.grams / snapshot.grams);
@@ -962,31 +971,46 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
     );
     if (units.isEmpty) return;
     setState(() {
+      // The entry's unit snapshot (e.g. 1 碗 = 320 g) is what the user actually
+      // recorded; library defaults must not overwrite it when merging options.
       final current = _unit;
-      if (current == null) {
-        _units
-          ..clear()
-          ..addAll(units);
-        return;
+      final snapshot = _snapshotUnit(widget.entry);
+      final merged = <FoodUnit>[];
+      if (snapshot != null) {
+        final text = _unitGramsTexts[snapshot.label];
+        final grams =
+            (text != null ? parseInputNumber(text) : null) ?? snapshot.grams;
+        merged.add(FoodUnit(label: snapshot.label, grams: grams));
       }
-      FoodUnit? match;
       for (final unit in units) {
-        if (unit.label == current.label) {
-          match = unit;
-          break;
-        }
+        if (merged.any((existing) => existing.label == unit.label)) continue;
+        final edited = _editedUnitLabels.contains(unit.label)
+            ? parseInputNumber(_unitGramsTexts[unit.label] ?? '')
+            : null;
+        merged.add(
+          edited != null && validateUnitGrams(edited) == null
+              ? FoodUnit(label: unit.label, grams: edited)
+              : unit,
+        );
       }
-      _unit = match ?? current;
       _units
         ..clear()
-        ..add(_unit!)
-        ..addAll(units.where((unit) => unit.label != _unit!.label));
+        ..addAll(merged);
+      if (current != null) {
+        for (final option in _units) {
+          if (option.label == current.label) {
+            _unit = option;
+            break;
+          }
+        }
+      }
     });
   }
 
   @override
   void dispose() {
     _amount.dispose();
+    _unitGrams.dispose();
     _calories.dispose();
     _protein.dispose();
     _fat.dispose();
@@ -997,11 +1021,17 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
 
   double? get _amountValue => parseInputNumber(_amount.text);
 
+  double? get _currentUnitGrams =>
+      _unit == null ? null : parseInputNumber(_unitGrams.text);
+
   double? get _gramsValue {
     final amount = _amountValue;
     if (amount == null) return null;
     final unit = _unit;
-    return unit == null ? amount : amount * unit.grams;
+    if (unit == null) return amount;
+    final perUnit = _currentUnitGrams;
+    if (perUnit == null || validateUnitGrams(perUnit) != null) return null;
+    return amount * perUnit;
   }
 
   double? get _caloriesValue => parseInputNumber(_calories.text);
@@ -1010,7 +1040,14 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
   double? get _carbsValue => parseInputNumber(_carbs.text);
   double? get _sodiumValue => parseInputNumber(_sodium.text);
 
-  String? get _portionError => validatePortionGrams(_gramsValue);
+  String? get _unitGramsError =>
+      _unit == null ? null : validateUnitGrams(_currentUnitGrams);
+
+  String? get _portionError {
+    final unitError = _unitGramsError;
+    if (unitError != null) return unitError;
+    return validatePortionGrams(_gramsValue);
+  }
 
   String? get _nutritionError {
     final errors = [
@@ -1043,14 +1080,40 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
     });
   }
 
+  void _onUnitGramsChanged(String value) {
+    final unit = _unit;
+    if (unit != null) {
+      _unitGramsTexts[unit.label] = value;
+      _editedUnitLabels.add(unit.label);
+    }
+    setState(() {
+      if (!_manualNutrition) _recalculateFromPortion();
+    });
+  }
+
   void _selectUnit(FoodUnit? unit) {
     final grams = _gramsValue;
+    final previous = _unit;
     setState(() {
+      if (previous != null) {
+        _unitGramsTexts[previous.label] = _unitGrams.text;
+      }
       _unit = unit;
-      if (grams != null) {
-        _amount.text = formatEditableNumber(
-          unit == null ? grams : grams / unit.grams,
-        );
+      if (unit == null) {
+        if (grams != null) _amount.text = formatEditableNumber(grams);
+      } else {
+        final savedText = _unitGramsTexts[unit.label];
+        final savedGrams = savedText == null
+            ? null
+            : parseInputNumber(savedText);
+        final nextUnitGrams =
+            savedGrams != null && validateUnitGrams(savedGrams) == null
+            ? savedGrams
+            : unit.grams;
+        _unitGrams.text = formatEditableNumber(nextUnitGrams);
+        if (grams != null && nextUnitGrams > 0) {
+          _amount.text = formatEditableNumber(grams / nextUnitGrams);
+        }
       }
       if (!_manualNutrition) _recalculateFromPortion();
     });
@@ -1143,14 +1206,25 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
           decoration: InputDecoration(
             labelText: '份量',
             suffixText: _unit?.label ?? 'g',
-            errorText: _amount.text.isEmpty ? null : portionError,
+            errorText: _amount.text.isEmpty || _unitGramsError != null
+                ? null
+                : portionError,
             helperText: _unit == null
                 ? '原记录 ${formatGrams(entry.grams)}'
-                : '1${_unit!.label} ≈ ${formatGrams(_unit!.grams)}',
+                : null,
             helperMaxLines: 2,
           ),
           onChanged: (_) => _onPortionChanged(),
         ),
+        if (_unit != null) ...[
+          SizedBox(height: t.space.sm),
+          UnitGramsInput(
+            unitLabel: _unit!.label,
+            controller: _unitGrams,
+            errorText: _unitGramsError,
+            onChanged: _onUnitGramsChanged,
+          ),
+        ],
         if (_unit != null && _gramsValue != null && portionError == null)
           Padding(
             padding: EdgeInsets.only(top: t.space.xxs),
@@ -1257,8 +1331,8 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
         SizedBox(height: t.space.xs),
         Text(
           _manualNutrition
-              ? '营养已手动调整；改份量不会覆盖，可点「按份量重算」恢复。'
-              : '改份量会自动按比例重算营养，也可以直接改营养数值。',
+              ? '营养已手动调整；改份量或单份克重不会覆盖，可点「按份量重算」恢复。'
+              : '改份量或单份克重会自动按比例重算营养，也可以直接改营养数值。',
           style: t.text.caption,
         ),
         SizedBox(height: t.space.lg),
@@ -1306,7 +1380,7 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
 
   Future<void> _save() async {
     final grams = _gramsValue;
-    final portionError = validatePortionGrams(grams);
+    final portionError = _portionError;
     if (portionError != null) {
       showAppSnack(context, portionError, error: true);
       return;
@@ -1318,6 +1392,7 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
     }
     final entry = widget.entry;
     final unit = _unit;
+    final perUnit = unit == null ? null : _currentUnitGrams;
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
@@ -1327,7 +1402,7 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
             entryId: entry.id,
             grams: grams!,
             unitLabel: unit?.label ?? '',
-            unitGrams: unit?.grams,
+            unitGrams: perUnit,
             unitAmount: unit == null ? null : _amountValue,
             calories: _caloriesValue!,
             proteinG: _proteinValue!,

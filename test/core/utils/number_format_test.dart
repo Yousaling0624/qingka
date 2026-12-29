@@ -67,4 +67,20 @@ void main() {
       expect(validatePortionGrams(double.nan), isNotNull);
     });
   });
+
+  group('validateUnitGrams', () {
+    test('accepts 0.1 through 3000 grams', () {
+      expect(validateUnitGrams(0.1), isNull);
+      expect(validateUnitGrams(300), isNull);
+      expect(validateUnitGrams(3000), isNull);
+    });
+
+    test('rejects empty, zero, negative and huge values', () {
+      expect(validateUnitGrams(null), isNotNull);
+      expect(validateUnitGrams(0), isNotNull);
+      expect(validateUnitGrams(-1), isNotNull);
+      expect(validateUnitGrams(3000.1), isNotNull);
+      expect(validateUnitGrams(double.infinity), isNotNull);
+    });
+  });
 }

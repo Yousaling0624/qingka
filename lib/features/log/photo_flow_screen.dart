@@ -127,6 +127,18 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
       // Fold those groups back into one whole-meal record; the card keeps the
       // original items expandable and can split them again on demand.
       items = const MealComboService().mergeRecognized(items);
+      final library = ref.read(foodLibraryServiceProvider);
+      if (!result.mock) {
+        // Match recognized names against the local food library first so
+        // chain dishes (`大皇堡辣味汉堡` -> `汉堡王大皇堡（天椒）`) reuse the
+        // library row's canonical name, nutrition and id instead of
+        // creating a duplicate `ai` food.
+        try {
+          items = await library.resolveRecognizedItems(items);
+        } catch (_) {
+          // Library lookup is best-effort; AI estimates stay usable.
+        }
+      }
       if (!mounted) return;
       setState(() {
         _result = result;
@@ -134,9 +146,9 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
         _loading = false;
       });
       if (!result.mock) {
-        // Recognized dishes become searchable/recordable next time. This is
-        // best-effort and must not turn a successful recognition into an error.
-        await ref.read(foodLibraryServiceProvider).ensureFoods(items);
+        // Recognized dishes unknown to the library become searchable next
+        // time. Best-effort and must never turn success into an error.
+        await library.ensureFoods(items.where((item) => !item.fromLibrary));
         if (mounted) ref.invalidate(foodsProvider);
       }
     } on AiException catch (e) {

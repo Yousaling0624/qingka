@@ -7,6 +7,7 @@ import '../models/food_units.dart';
 import '../models/models.dart';
 import '../utils/number_format.dart';
 import 'ai_service.dart';
+import 'food_name_matcher.dart';
 import 'meal_combo_service.dart';
 
 /// One dish resolved from the local library or estimated by the model.
@@ -78,6 +79,76 @@ class FoodLibraryService {
 
   static const _uuid = Uuid();
 
+  /// Shared local-first food lookup used by name search, AI post-processing
+  /// and `ensureFood`:
+  /// exact name → curated combo alias → brand-prefix suffix → scored brand /
+  /// modifier / synonym match (`FoodNameMatcher`).
+  Future<Food?> findLocalMatch(String name, {String? brandHint}) async {
+    final query = name.trim();
+    if (query.isEmpty) return null;
+    final exact = await db.findFoodByName(query);
+    if (exact != null) return exact;
+    final combo = await MealComboResolver.resolve(db, query);
+    if (combo?.food != null) return combo!.food;
+    return FoodNameMatcher.matchLibrary(db, query, brandHint: brandHint);
+  }
+
+  /// Resolves a recognized item (photo / describe) against the local food
+  /// library so existing chain entries reuse their canonical name, nutrition
+  /// and `foodId` instead of creating duplicate `ai` rows.
+  Future<AiFoodItem?> matchRecognizedItem(
+    AiFoodItem item, {
+    String? brandHint,
+  }) async {
+    if (item.grams <= 0) return null;
+    final food = await findLocalMatch(item.name, brandHint: brandHint);
+    if (food == null) return null;
+
+    var grams = item.grams;
+    final unitLabel = item.unit?.trim() ?? '';
+    final quantity = item.quantity;
+    final hasUnit = unitLabel.isNotEmpty && quantity != null && quantity > 0;
+    if (hasUnit) {
+      final units = resolveFoodUnits(
+        unitsJson: food.unitsJson,
+        portionLabel: food.portionLabel,
+        portionGrams: food.defaultPortionGrams,
+      );
+      final unit = matchFoodUnit(units, unitLabel);
+      if (unit != null) grams = quantity * unit.grams;
+    }
+    grams = grams.clamp(1.0, 3000.0).toDouble();
+    final base = itemFromFood(food, grams);
+    return base.copyWith(
+      confidence: item.confidence,
+      quantity: hasUnit ? quantity : null,
+      unit: hasUnit ? unitLabel : null,
+      bbox: item.bbox,
+      photoPath: item.photoPath,
+      gramsMin: item.gramsMin == null
+          ? null
+          : item.gramsMin! * (grams / item.grams),
+      gramsMax: item.gramsMax == null
+          ? null
+          : item.gramsMax! * (grams / item.grams),
+      local: item.local,
+      fallbackFromCloud: item.fallbackFromCloud,
+    );
+  }
+
+  /// Applies [matchRecognizedItem] to every item in a photo result.
+  Future<List<AiFoodItem>> resolveRecognizedItems(
+    List<AiFoodItem> items, {
+    String? brandHint,
+  }) async {
+    final resolved = <AiFoodItem>[];
+    for (final item in items) {
+      final local = await matchRecognizedItem(item, brandHint: brandHint);
+      resolved.add(local ?? item);
+    }
+    return resolved;
+  }
+
   Future<DishLookupResult?> lookupByName({
     required String name,
     required double grams,
@@ -85,35 +156,13 @@ class FoodLibraryService {
   }) async {
     final query = name.trim();
     if (query.isEmpty || grams <= 0) return null;
-    final local = await db.findFoodByName(query);
+    final combo = await MealComboResolver.resolve(db, query);
+    final local = await findLocalMatch(query);
     if (local != null) {
       return DishLookupResult(
         item: itemFromFood(local, grams),
         fromLibrary: true,
         source: local.source,
-      );
-    }
-
-    // Typed aliases such as "黑椒猪排饭" resolve to the seeded whole-meal row
-    // ("黑椒猪扒饭") before spending an AI call.
-    final combo = await MealComboResolver.resolve(db, query);
-    final comboFood = combo?.food;
-    if (comboFood != null) {
-      return DishLookupResult(
-        item: itemFromFood(comboFood, grams),
-        fromLibrary: true,
-        source: comboFood.source,
-      );
-    }
-
-    // Bare chain menu names such as "巨无霸" match their brand-prefixed row
-    // ("麦当劳巨无霸") after exact and combo-alias lookups miss.
-    final loose = await db.findFoodByNameLoose(query);
-    if (loose != null) {
-      return DishLookupResult(
-        item: itemFromFood(loose, grams),
-        fromLibrary: true,
-        source: loose.source,
       );
     }
 
@@ -135,15 +184,10 @@ class FoodLibraryService {
   }) async {
     final query = name.trim();
     if (query.isEmpty) return null;
-    final exact = await db.findFoodByName(query);
-    if (exact != null) return _suggestionFromFood(exact);
+    final local = await findLocalMatch(query);
+    if (local != null) return _suggestionFromFood(local);
 
     final combo = await MealComboResolver.resolve(db, query);
-    final comboFood = combo?.food;
-    if (comboFood != null) return _suggestionFromFood(comboFood);
-
-    final loose = await db.findFoodByNameLoose(query);
-    if (loose != null) return _suggestionFromFood(loose);
 
     if (!await ai.canRecognize(config)) return null;
     final estimate = await ai.estimateDishProfile(
@@ -221,7 +265,9 @@ class FoodLibraryService {
     if (name.isEmpty || item.grams <= 0) {
       throw ArgumentError('food name and grams must be positive');
     }
-    final existing = await db.findFoodByNameLoose(name);
+    final existing =
+        await db.findFoodByName(name) ??
+        await FoodNameMatcher.matchLibrary(db, name);
     if (existing != null) return existing.id;
 
     final id = _uuid.v4();
