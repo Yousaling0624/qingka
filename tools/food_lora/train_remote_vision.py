@@ -37,9 +37,13 @@ GRAD_ACCUM = int(os.environ.get("QK_GRAD_ACCUM", "4"))
 LEARNING_RATE = float(os.environ.get("QK_LEARNING_RATE", "2e-4"))
 LORA_R = int(os.environ.get("QK_LORA_R", "16"))
 LORA_ALPHA = int(os.environ.get("QK_LORA_ALPHA", "16"))
-SAVE_STEPS = int(os.environ.get("QK_SAVE_STEPS", "100"))
+SAVE_STEPS = int(os.environ.get("QK_SAVE_STEPS", "50"))
 LOGGING_STEPS = int(os.environ.get("QK_LOGGING_STEPS", "1"))
 EVAL_SAMPLES = int(os.environ.get("QK_EVAL_SAMPLES", "32"))
+# Public Hugging Face repo used to mirror checkpoints (every 50 steps by default) and final outputs.
+HF_CKPT_REPO = os.environ.get(
+    "QK_HF_CKPT_REPO", "yousa0624/qingka-food-db-aligned-lora"
+).strip()
 # Assistant answers on the val split run up to 761 tokens; 896 avoids truncating the longest dish list.
 EVAL_MAX_NEW_TOKENS = 896
 RUN_BASE_EVAL = os.environ.get("QK_RUN_BASE_EVAL", "1") == "1"
@@ -97,6 +101,260 @@ def image_path_from_sample(sample):
         if isinstance(part, dict) and part.get("type") == "image":
             return part.get("image")
     return None
+
+
+# ---------------------------------------------------------------------------
+# Hugging Face checkpoint mirror / resume helpers (never log the token).
+# ---------------------------------------------------------------------------
+
+try:
+    from transformers import TrainerCallback as _TrainerCallbackBase
+except Exception:  # Local unit tests do not have torch/transformers installed.
+
+    class _TrainerCallbackBase:
+        pass
+
+
+def hf_token():
+    return os.environ.get("HF_TOKEN", "").strip()
+
+
+def redact_secret(text, secret=None):
+    out = str(text)
+    tok = secret if secret is not None else hf_token()
+    if tok:
+        out = out.replace(tok, "***REDACTED***")
+    return out
+
+
+def make_hf_api(token=None):
+    from huggingface_hub import HfApi
+
+    return HfApi(token=(token or hf_token() or None))
+
+
+def ensure_public_ckpt_repo(api, repo_id, token=None):
+    """Create (or flip) ``repo_id`` so it is always a PUBLIC model repo."""
+    token = token or hf_token() or None
+    api.create_repo(
+        repo_id=repo_id,
+        repo_type="model",
+        private=False,
+        exist_ok=True,
+        token=token,
+    )
+    try:
+        api.update_repo_settings(
+            repo_id=repo_id, repo_type="model", private=False, token=token
+        )
+    except Exception as exc:
+        qk(f"WARNING HF update_repo_settings failed: {redact_secret(exc, token)}")
+    info = api.repo_info(repo_id=repo_id, repo_type="model", token=token)
+    if getattr(info, "private", False):
+        api.update_repo_settings(
+            repo_id=repo_id, repo_type="model", private=False, token=token
+        )
+        info = api.repo_info(repo_id=repo_id, repo_type="model", token=token)
+        if getattr(info, "private", False):
+            raise RuntimeError(f"HF repo {repo_id} is still private; refusing to upload")
+    return repo_id
+
+
+def find_latest_local_checkpoint(ckpt_dir):
+    ckpt_dir = Path(ckpt_dir)
+    if not ckpt_dir.is_dir():
+        return None
+    checkpoints = sorted(
+        (p for p in ckpt_dir.glob("checkpoint-*") if p.name.split("-")[-1].isdigit()),
+        key=lambda p: int(p.name.split("-")[-1]),
+    )
+    return checkpoints[-1] if checkpoints else None
+
+
+def download_hf_checkpoint(repo_id, ckpt_dir, token=None, api=None, snapshot_fn=None):
+    """Download the newest ``checkpoint-<step>/`` (or ``latest_checkpoint/``) into ``ckpt_dir``.
+
+    Returns the local ``checkpoint-<step>`` path string, or None when the repo has no checkpoint.
+    """
+    import shutil
+    import tempfile
+
+    token = token or hf_token() or None
+    api = api or make_hf_api(token)
+    try:
+        files = api.list_repo_files(repo_id=repo_id, repo_type="model", token=token)
+    except Exception as exc:
+        msg = str(exc)
+        if "404" in msg or "NotFound" in type(exc).__name__:
+            return None
+        raise
+    import re
+
+    remote_steps = sorted(
+        {int(m.group(1)) for f in files if (m := re.match(r"^checkpoint-(\d+)/", f))},
+        reverse=True,
+    )
+    has_latest = any(f.startswith("latest_checkpoint/") for f in files)
+    if not remote_steps and not has_latest:
+        return None
+
+    if snapshot_fn is None:
+        from huggingface_hub import snapshot_download
+
+        snapshot_fn = snapshot_download
+
+    ckpt_dir = Path(ckpt_dir)
+    ckpt_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="qk_hf_ckpt_") as tmp:
+        tmp_path = Path(tmp)
+        candidates = []
+        if has_latest:
+            snapshot_fn(
+                repo_id=repo_id,
+                repo_type="model",
+                allow_patterns=["latest_checkpoint/*"],
+                local_dir=str(tmp_path / "latest_src"),
+                token=token,
+            )
+            latest_dir = tmp_path / "latest_src" / "latest_checkpoint"
+            candidates.append((-1, latest_dir))
+        for s in remote_steps[:1]:
+            snapshot_fn(
+                repo_id=repo_id,
+                repo_type="model",
+                allow_patterns=[f"checkpoint-{s}/*"],
+                local_dir=str(tmp_path / f"dir_{s}"),
+                token=token,
+            )
+            candidates.append((s, tmp_path / f"dir_{s}" / f"checkpoint-{s}"))
+
+        best_step, best_dir = None, None
+        for hint_step, folder in candidates:
+            if not folder.is_dir():
+                continue
+            step_val = hint_step if hint_step >= 0 else 0
+            state_file = folder / "trainer_state.json"
+            if state_file.is_file():
+                try:
+                    step_val = int(json.loads(state_file.read_text(encoding="utf-8")).get("global_step", step_val))
+                except Exception:
+                    pass
+            if best_step is None or step_val > best_step:
+                best_step, best_dir = step_val, folder
+
+        if best_dir is None or best_step is None:
+            return None
+        dest = ckpt_dir / f"checkpoint-{best_step}"
+        if dest.exists():
+            shutil.rmtree(dest)
+        shutil.copytree(best_dir, dest)
+        return str(dest)
+
+
+class HFCheckpointCallback(_TrainerCallbackBase):
+    """Mirror each saved Trainer checkpoint to a PUBLIC HF repo, keeping the newest few."""
+
+    def __init__(self, repo_id=None, token=None, keep_remote=2, api=None):
+        self.repo_id = (HF_CKPT_REPO if repo_id is None else repo_id).strip()
+        self.token = token if token is not None else hf_token()
+        self.keep_remote = max(1, int(keep_remote))
+        self._api = api
+
+    def _get_api(self):
+        if self._api is None:
+            self._api = make_hf_api(self.token)
+        return self._api
+
+    def _prune_old(self, api):
+        import re
+
+        files = api.list_repo_files(
+            repo_id=self.repo_id, repo_type="model", token=self.token or None
+        )
+        steps = sorted(
+            {int(m.group(1)) for f in files if (m := re.match(r"^checkpoint-(\d+)/", f))},
+            reverse=True,
+        )
+        for old in steps[self.keep_remote :]:
+            api.delete_files(
+                repo_id=self.repo_id,
+                repo_type="model",
+                token=self.token or None,
+                delete_patterns=[f"checkpoint-{old}/*"],
+                commit_message=f"prune checkpoint-{old}",
+            )
+
+    def on_save(self, args, state, control, **kwargs):
+        if not self.repo_id:
+            return
+        step = int(getattr(state, "global_step", 0) or 0)
+        folder = (
+            Path(kwargs["checkpoint"])
+            if kwargs.get("checkpoint")
+            else Path(args.output_dir) / f"checkpoint-{step}"
+        )
+        try:
+            if not folder.is_dir():
+                qk(f"WARNING HF checkpoint dir missing: {folder}")
+                return
+            api = self._get_api()
+            ensure_public_ckpt_repo(api, self.repo_id, self.token)
+            prefix = f"checkpoint-{step}"
+            api.upload_folder(
+                folder_path=str(folder),
+                path_in_repo=prefix,
+                repo_id=self.repo_id,
+                repo_type="model",
+                token=self.token or None,
+                commit_message=f"checkpoint step {step}",
+            )
+            try:
+                self._prune_old(api)
+            except Exception as exc:
+                qk(f"WARNING HF prune old ckpts failed: {redact_secret(exc, self.token)}")
+            qk(f"HF_CKPT_SYNCED step={step} repo={self.repo_id} path={prefix}/")
+        except Exception as exc:
+            qk(
+                f"WARNING HF_CKPT_UPLOAD_FAILED step={step}: "
+                f"{redact_secret(f'{type(exc).__name__}: {exc}', self.token)}"
+            )
+
+
+def upload_final_artifacts(run_dir=RUN_DIR, repo_id=None, token=None, api=None):
+    """Upload final adapter + artifacts.zip + eval summary to ``<repo>/final/``."""
+    repo_id = (HF_CKPT_REPO if repo_id is None else repo_id).strip()
+    if not repo_id:
+        return False
+    token = token if token is not None else (hf_token() or None)
+    run_dir = Path(run_dir)
+    adapter_dir = run_dir / "lora_adapter"
+    api = api or make_hf_api(token)
+    ensure_public_ckpt_repo(api, repo_id, token)
+    if adapter_dir.is_dir():
+        api.upload_folder(
+            folder_path=str(adapter_dir),
+            path_in_repo="final/lora_adapter",
+            repo_id=repo_id,
+            repo_type="model",
+            token=token,
+            commit_message="final LoRA adapter",
+        )
+    for rel, dest in [
+        ("artifacts.zip", "final/artifacts.zip"),
+        ("eval_report.json", "final/eval_report.json"),
+        ("run_status.json", "final/run_status.json"),
+    ]:
+        path = run_dir / rel
+        if path.is_file():
+            api.upload_file(
+                path_or_fileobj=str(path),
+                path_in_repo=dest,
+                repo_id=repo_id,
+                repo_type="model",
+                token=token,
+                commit_message=f"final {rel}",
+            )
+    return True
 
 
 def parse_args(argv=None):
@@ -316,19 +574,18 @@ def main():
                 return
             self.last_step = state.global_step
             step = state.global_step
-            if step <= 20 or step % 25 == 0 or (self.total and step >= self.total):
-                loss = logs.get("loss")
-                parts = [
-                    f"step={step}/{self.total}",
-                    f"loss={loss:.4f}" if isinstance(loss, (int, float)) else f"loss={loss}",
-                    f"epoch={logs.get('epoch')}",
-                    f"lr={logs.get('learning_rate')}",
-                ]
-                if "grad_norm" in logs:
-                    parts.append(f"grad_norm={logs.get('grad_norm')}")
-                elapsed = time.time() - t_start
-                parts.append(f"elapsed_min={elapsed / 60:.0f}")
-                qk(" ".join(parts))
+            loss = logs.get("loss")
+            parts = [
+                f"step={step}/{self.total}",
+                f"loss={loss:.4f}" if isinstance(loss, (int, float)) else f"loss={loss}",
+                f"epoch={logs.get('epoch')}",
+                f"lr={logs.get('learning_rate')}",
+            ]
+            if "grad_norm" in logs:
+                parts.append(f"grad_norm={logs.get('grad_norm')}")
+            elapsed = time.time() - t_start
+            parts.append(f"elapsed_min={elapsed / 60:.1f}")
+            qk(" ".join(parts))
 
         def on_save(self, args, state, control, **kwargs):
             qk(f"checkpoint saved step={state.global_step}")
@@ -337,13 +594,23 @@ def main():
             qk(f"TRAIN_END step={state.global_step}")
 
     resume_from = None
-    if RESUME and CKPT_DIR.exists():
-        checkpoints = sorted(
-            (p for p in CKPT_DIR.glob("checkpoint-*") if p.name.split("-")[-1].isdigit()),
-            key=lambda p: int(p.name.split("-")[-1]),
-        )
-        if checkpoints:
-            resume_from = str(checkpoints[-1])
+    if RESUME:
+        if HF_CKPT_REPO:
+            qk(f"HF_RESUME checking {HF_CKPT_REPO}")
+            try:
+                hf_ckpt = download_hf_checkpoint(
+                    HF_CKPT_REPO, CKPT_DIR, token=hf_token()
+                )
+                if hf_ckpt:
+                    qk(f"HF_RESUME_DOWNLOADED {hf_ckpt}")
+            except Exception as exc:
+                qk(
+                    "WARNING HF resume download failed, falling back to local: "
+                    + redact_secret(f"{type(exc).__name__}: {exc}", hf_token())
+                )
+        latest_local = find_latest_local_checkpoint(CKPT_DIR)
+        if latest_local is not None:
+            resume_from = str(latest_local)
             qk(f"RESUME from {resume_from}")
 
     def build_trainer(batch, accum, callback):
@@ -376,7 +643,11 @@ def main():
                 dataset_kwargs={"skip_prepare_dataset": True},
                 max_length=MAX_SEQ_LENGTH,
             ),
-            callbacks=[callback],
+            callbacks=(
+                [callback, HFCheckpointCallback(repo_id=HF_CKPT_REPO, token=hf_token())]
+                if HF_CKPT_REPO
+                else [callback]
+            ),
         )
 
     # T4 16GB is tight with float32 weights + vision tower gradients: keep the same effective
@@ -637,13 +908,23 @@ def main():
             if path.is_file():
                 zf.write(path, f"lora_adapter/{path.relative_to(adapter_dir).as_posix()}")
     qk(f"ARTIFACTS {artifacts} size_mb={artifacts.stat().st_size / 1024**2:.1f}")
+    if HF_CKPT_REPO:
+        try:
+            if upload_final_artifacts(RUN_DIR, repo_id=HF_CKPT_REPO, token=hf_token()):
+                qk(f"HF_FINAL_SYNCED repo={HF_CKPT_REPO} path=final/")
+        except Exception as exc:
+            qk(
+                "WARNING HF_FINAL_UPLOAD_FAILED: "
+                + redact_secret(f"{type(exc).__name__}: {exc}", hf_token())
+            )
     qk("ALL_DONE total_min=" + str(status["total_minutes"]))
 
 
-try:
-    main()
-except SystemExit:
-    raise
-except BaseException:
-    print("[QK] FAILED:\n" + traceback.format_exc(), flush=True)
-    raise SystemExit(1)
+if __name__ == "__main__":
+    try:
+        main()
+    except SystemExit:
+        raise
+    except BaseException:
+        print("[QK] FAILED:\n" + traceback.format_exc(), flush=True)
+        raise SystemExit(1)
