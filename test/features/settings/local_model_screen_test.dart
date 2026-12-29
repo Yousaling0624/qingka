@@ -437,7 +437,7 @@ void main() {
     final presetButtons = tester
         .widgetList<PillButton>(find.widgetWithText(PillButton, '下载并启用'))
         .toList();
-    expect(presetButtons, hasLength(2));
+    expect(presetButtons, hasLength(3));
     expect(presetButtons.every((button) => button.onPressed == null), isTrue);
   });
 
@@ -672,9 +672,10 @@ void main() {
     await _expandLora(tester);
 
     expect(find.textContaining('GGUF 格式适配器'), findsOneWidget);
+    expect(find.text('轻卡食物库对齐视觉+文本 LoRA'), findsOneWidget);
     expect(find.text('轻卡中餐视觉增强 LoRA'), findsOneWidget);
     expect(find.text('轻卡中餐文本 LoRA'), findsOneWidget);
-    expect(find.text('下载并启用'), findsNWidgets(2));
+    expect(find.text('下载并启用'), findsNWidgets(3));
     expect(find.widgetWithText(PillButton, '导入 LoRA 文件'), findsOneWidget);
     expect(find.widgetWithText(PillButton, '移除'), findsNothing);
     expect(find.byType(Slider), findsNothing);
@@ -706,7 +707,7 @@ void main() {
     expect(service.state.isLoraPresetInstalled(preset), isTrue);
     expect(service.state.loraEnabled, isTrue);
     expect(find.text('已下载并启用'), findsOneWidget);
-    expect(find.text('下载并启用'), findsOneWidget);
+    expect(find.text('下载并启用'), findsNWidgets(2));
     expect(find.text('QingKa-Food-Text-LoRA-F16.gguf'), findsOneWidget);
     expect(find.text('下次载入 2B 主力档时生效；调整强度会重新载入模型。'), findsOneWidget);
   });
@@ -721,7 +722,7 @@ void main() {
       await _pumpScreen(tester, service, size: const Size(360, 3800));
       await _expandLora(tester);
       expect(find.textContaining('无需重新下载 2B 模型'), findsWidgets);
-      final button = find.widgetWithText(PillButton, '下载并启用').first;
+      final button = find.widgetWithText(PillButton, '下载并启用').at(1);
       await tester.ensureVisible(button);
       await tester.pumpAndSettle();
       await tester.tap(button);
@@ -743,6 +744,34 @@ void main() {
       expect(find.text('已下载并启用'), findsOneWidget);
     },
   );
+
+  testWidgets('downloads the DB-aligned LoRA preset first in list', (
+    tester,
+  ) async {
+    final store = FakeLocalStore(installed: {LocalModelTier.standard});
+    final service = makeLocalModelService(db, store: store);
+    addTearDown(service.dispose);
+
+    await _pumpScreen(tester, service, size: const Size(360, 3800));
+    await _expandLora(tester);
+    final button = find.widgetWithText(PillButton, '下载并启用').first;
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+
+    expect(find.text('下载「轻卡食物库对齐视觉+文本 LoRA」？'), findsOneWidget);
+    expect(find.textContaining('会替换当前的 LoRA 适配器'), findsNothing);
+
+    await tester.tap(find.text('开始下载'));
+    await tester.pumpAndSettle();
+
+    final preset = LocalModelCatalog.dbAlignedLora;
+    expect(store.downloadLoraCalls, [preset.id]);
+    expect(service.state.isLoraPresetInstalled(preset), isTrue);
+    expect(find.text('QingKa-Food-DB-Aligned-LoRA-F16.gguf'), findsOneWidget);
+    expect(find.text('已下载并启用'), findsOneWidget);
+  });
 
   testWidgets('warns before a preset download replaces an imported adapter', (
     tester,
@@ -828,7 +857,7 @@ void main() {
     expect(service.state.isDownloading, isFalse);
     expect(service.state.isDownloadingLora, isFalse);
     expect(service.state.loraAdapter, isNull);
-    expect(find.text('下载并启用'), findsNWidgets(2));
+    expect(find.text('下载并启用'), findsNWidgets(3));
     expect(find.text('已下载并启用'), findsNothing);
     final enabledTierButton = tester.widget<PillButton>(
       find.widgetWithText(PillButton, '下载并使用').first,

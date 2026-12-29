@@ -1006,7 +1006,43 @@ class LocalModelCatalog {
     ),
   );
 
-  static List<LocalLoraPreset> get loraPresets => [visionTextLora, textLora];
+  static const _dbAlignedLoraFileName = 'QingKa-Food-DB-Aligned-LoRA-F16.gguf';
+  static const _dbAlignedLoraRevision =
+      '65b81bd35458c804f005cc7406404ee43439fd35';
+
+  /// Vision + text LoRA trained directly on local food-library names
+  /// (DB-aligned, language-only LoRA over 186 language modules). Preferred
+  /// default over [visionTextLora]; both stack on the 2B GGUF tier.
+  static final LocalLoraPreset dbAlignedLora = LocalLoraPreset(
+    id: 'qingka-db-aligned-lora-2b',
+    displayName: '轻卡食物库对齐视觉+文本 LoRA',
+    description:
+        '对齐本地食物库菜名的视觉+文本混合微调（仅语言层外置），'
+        '让原版「2B 主力档」拍照菜名更容易命中食物库、文本记录 JSON 更稳定；'
+        '约 33 MB，下载后自动启用。',
+    file: LocalModelFileSpec(
+      fileName: _dbAlignedLoraFileName,
+      url: _hfUrl(
+        _textLoraRepo,
+        _dbAlignedLoraRevision,
+        _dbAlignedLoraFileName,
+      ),
+      mirrorUrl: _mirrorUrl(
+        _textLoraRepo,
+        _dbAlignedLoraRevision,
+        _dbAlignedLoraFileName,
+      ),
+      sizeBytes: 33664224,
+      sha256:
+          '5a60fc0097c7a9a251a9ce0cc76ad9114ecf1a0d9ce4118b36f4bace04281aa2',
+    ),
+  );
+
+  static List<LocalLoraPreset> get loraPresets => [
+    dbAlignedLora,
+    visionTextLora,
+    textLora,
+  ];
 
   static LocalLoraPreset? loraPresetById(String? id) {
     if (id == null) return null;

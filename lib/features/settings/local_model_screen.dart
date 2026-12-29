@@ -1103,7 +1103,8 @@ class _LoraPresetCard extends StatelessWidget {
                     Text(preset.displayName, style: t.text.cardTitle),
                     SizedBox(height: t.space.xxxs),
                     Text(
-                      preset.id == LocalModelCatalog.visionTextLora.id
+                      preset.id == LocalModelCatalog.visionTextLora.id ||
+                              preset.id == LocalModelCatalog.dbAlignedLora.id
                           ? '${formatModelBytes(preset.sizeBytes)} · 叠加到 2B 主力档，无需重下模型'
                           : '${formatModelBytes(preset.sizeBytes)} · 仅用于 2B 主力档',
                       style: t.text.caption,
