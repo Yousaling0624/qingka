@@ -7,6 +7,7 @@ import '../models/food_units.dart';
 import '../models/models.dart';
 import '../providers.dart' show clockProvider, databaseProvider;
 import '../services/food_library_service.dart';
+import '../services/photo_crop_service.dart';
 import '../utils/dates.dart';
 import '../utils/meal_copy.dart';
 
@@ -161,15 +162,30 @@ class MealLogRepository {
     required bool mock,
     required FoodLibraryService library,
     String? fallbackPhotoPath,
-  }) {
+    Future<String?> Function(String sourcePath)? persistPhoto,
+  }) async {
+    // Copy the camera/gallery cache file into app support once per meal save
+    // so cleared temp caches do not orphan saved records or training data.
+    String? persistedOriginal = fallbackPhotoPath;
+    if (!mock && fallbackPhotoPath != null && fallbackPhotoPath.isNotEmpty) {
+      final persister =
+          persistPhoto ?? PhotoCropService(clock: clock).persistOriginalPhoto;
+      try {
+        persistedOriginal =
+            await persister(fallbackPhotoPath) ?? fallbackPhotoPath;
+      } catch (_) {
+        persistedOriginal = fallbackPhotoPath;
+      }
+    }
+    final fallback = persistedOriginal;
     return _recordRecognizedItems(
       items: items,
       eatenAt: eatenAt,
       mealType: mealType,
       mock: mock,
       library: library,
-      includeUnitSnapshot: false,
-      photoPathFor: (item) => item.photoPath ?? fallbackPhotoPath,
+      includeUnitSnapshot: true,
+      photoPathFor: (item) => item.photoPath ?? fallback,
     );
   }
 

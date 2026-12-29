@@ -180,6 +180,10 @@ class MealComboService {
       });
     }, orElse: () => parts.first);
 
+    final alternatives = <String>{};
+    for (final part in parts) {
+      alternatives.addAll(part.alternatives);
+    }
     return AiFoodItem(
       name: combo.name,
       grams: grams,
@@ -189,6 +193,7 @@ class MealComboService {
       carbsG: carbs,
       sodiumMg: sodium,
       confidence: confidence,
+      alternatives: alternatives.take(4).toList(),
       assumptions: [
         '已合并为整份套餐，营养为 ${parts.length} 个分项合计（估算）',
         '整份参考约 ${combo.calories} kcal',

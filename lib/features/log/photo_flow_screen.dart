@@ -157,16 +157,21 @@ class _PhotoFlowScreenState extends ConsumerState<PhotoFlowScreen> {
       items = const MealComboService().mergeRecognized(items);
       final library = ref.read(foodLibraryServiceProvider);
       var candidates = <List<FoodMatchCandidate>>[];
+      final ocrText = result.ocrText;
       if (!result.mock && strict) {
         // Strict library matching (local model by default, or user-enabled):
         // high-confidence hits bind foodId + library nutrition; other items
-        // stay unconfirmed and NEVER auto-create `ai` rows.
-        final resolved = await library.resolveStrictItems(items);
+        // stay unconfirmed and NEVER auto-create `ai` rows. OCR packaging
+        // clues and alternatives participate in multi-path matching.
+        final resolved = await library.resolveStrictItems(
+          items,
+          ocrText: ocrText,
+        );
         items = [for (final m in resolved) m.item];
         candidates = [for (final m in resolved) m.candidates];
       } else if (!result.mock) {
         try {
-          items = await library.resolveRecognizedItems(items);
+          items = await library.resolveRecognizedItems(items, ocrText: ocrText);
         } catch (_) {
           // Library lookup is best-effort; AI estimates stay usable.
         }
