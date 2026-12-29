@@ -8,6 +8,7 @@ import 'package:llamadart/llamadart.dart'
         LiteRtLmModelParams,
         ModelParams;
 import 'package:qingka/core/models/local_model.dart';
+import 'package:qingka/core/models/recognition_progress.dart';
 import 'package:qingka/core/services/local_model_runtime.dart';
 
 class _FakeEngine implements LocalInferenceEngine {
@@ -57,6 +58,7 @@ class _FakeEngine implements LocalInferenceEngine {
     required int maxTokens,
     required double temperature,
     required bool jsonMode,
+    void Function(RecognitionProgress)? onProgress,
   }) async {
     completedPrompts.add(messages.map((message) => message.text).join('|'));
     jsonModes.add(jsonMode);
@@ -77,8 +79,21 @@ class _FakeEngine implements LocalInferenceEngine {
     return ' {"ok":true} ';
   }
 
+  bool hotLoraSupported = false;
+  Object? loraUpdateError;
+  final List<({String? loraPath, double loraScale})> loraUpdates = [];
+
   @override
   Future<LocalEngineReport?> loadReport() async => _report;
+
+  @override
+  Future<void> updateLora({String? loraPath, required double loraScale}) async {
+    if (loraUpdateError != null) throw loraUpdateError!;
+    if (!hotLoraSupported) {
+      throw Exception('LoRA hot-swap unsupported on fake backend');
+    }
+    loraUpdates.add((loraPath: loraPath, loraScale: loraScale));
+  }
 
   @override
   void cancelGeneration() {

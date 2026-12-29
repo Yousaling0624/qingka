@@ -14,6 +14,8 @@ class SettingsKeys {
   static const aiTargetsCache = 'ai.targets.cache';
   static const aiTargetsUpdatedAt = 'ai.targets.updatedAt';
   static const aiEngine = 'ai.engine';
+  static const strictFoodLibraryMatch = 'ai.strict.foodLibraryMatch';
+  static const cloudEnableSearch = 'ai.cloud.enableSearch';
   static const localModelTier = 'ai.local.tier';
   static const localModelSource = 'ai.local.source';
   static const localModelAccelerator = 'ai.local.accelerator';
@@ -279,6 +281,8 @@ class AiConfig {
     required this.apiKey,
     required this.enabled,
     this.engine = AiEngine.cloud,
+    this.strictFoodLibraryMatch,
+    this.cloudEnableSearch = false,
   });
 
   final String baseUrl;
@@ -286,6 +290,17 @@ class AiConfig {
   final String apiKey;
   final bool enabled;
   final AiEngine engine;
+
+  /// User override for strict local-library matching. When null, local
+  /// engine enables it by default and cloud engine keeps legacy behavior.
+  final bool? strictFoodLibraryMatch;
+
+  /// Optional cloud-side web search (`enable_search`) for providers that
+  /// support it (DashScope); never sent to incompatible providers.
+  final bool cloudEnableSearch;
+
+  bool get effectiveStrictLibraryMatch =>
+      strictFoodLibraryMatch ?? engine == AiEngine.local;
 
   bool get isReady =>
       enabled && baseUrl.trim().isNotEmpty && model.trim().isNotEmpty;
@@ -310,12 +325,17 @@ class AiConfig {
     String? apiKey,
     bool? enabled,
     AiEngine? engine,
+    bool? strictFoodLibraryMatch,
+    bool? cloudEnableSearch,
   }) => AiConfig(
     baseUrl: baseUrl ?? this.baseUrl,
     model: model ?? this.model,
     apiKey: apiKey ?? this.apiKey,
     enabled: enabled ?? this.enabled,
     engine: engine ?? this.engine,
+    strictFoodLibraryMatch:
+        strictFoodLibraryMatch ?? this.strictFoodLibraryMatch,
+    cloudEnableSearch: cloudEnableSearch ?? this.cloudEnableSearch,
   );
 }
 
@@ -369,6 +389,8 @@ class AiFoodItem {
     this.quantity,
     this.unit,
     this.fromLibrary = false,
+    this.foodId,
+    this.logOnly = false,
     this.units = const [],
     this.portionLabel,
     this.local = false,
@@ -414,6 +436,18 @@ class AiFoodItem {
   /// estimated by the model.
   final bool fromLibrary;
 
+  /// Bound row in `foods` when matched from the library or saved as custom.
+  final String? foodId;
+
+  /// True when the item is confirmed for this meal only and must not be
+  /// silently persisted into `foods` (also set for adopted online results
+  /// that the user chose not to save to the library).
+  final bool logOnly;
+
+  /// Unconfirmed AI estimate that still needs library / online / log-only
+  /// confirmation before a strict-library save.
+  bool get isLibraryUnconfirmed => !fromLibrary && !logOnly && foodId == null;
+
   /// Typical serving units suggested by the model (e.g. 1 个 = 35g).
   final List<FoodUnit> units;
 
@@ -447,6 +481,9 @@ class AiFoodItem {
     double? quantity,
     String? unit,
     bool? fromLibrary,
+    String? foodId,
+    bool clearFoodId = false,
+    bool? logOnly,
     List<FoodUnit>? units,
     String? portionLabel,
     bool? local,
@@ -472,6 +509,8 @@ class AiFoodItem {
     quantity: quantity ?? this.quantity,
     unit: unit ?? this.unit,
     fromLibrary: fromLibrary ?? this.fromLibrary,
+    foodId: clearFoodId ? null : (foodId ?? this.foodId),
+    logOnly: logOnly ?? this.logOnly,
     units: units ?? this.units,
     portionLabel: portionLabel ?? this.portionLabel,
     local: local ?? this.local,
@@ -504,6 +543,8 @@ class AiFoodItem {
       quantity: quantity == null ? null : quantity! * ratio,
       unit: unit,
       fromLibrary: fromLibrary,
+      foodId: foodId,
+      logOnly: logOnly,
       units: units,
       portionLabel: portionLabel,
       local: local,

@@ -14,6 +14,8 @@ class SettingsPolicy {
 
   static const _deviceLocalKeys = <String>{
     SettingsKeys.aiEngine,
+    SettingsKeys.strictFoodLibraryMatch,
+    SettingsKeys.cloudEnableSearch,
     SettingsKeys.demoHealth,
     SettingsKeys.notificationHealthEnabled,
     SettingsKeys.notificationsEnabled,

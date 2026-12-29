@@ -71,6 +71,19 @@ class FoodSuggestion {
 ///
 /// Lookup order is deliberately local-first: an exact library name is cheap,
 /// reliable and works offline; only unknown names go to the model.
+/// Result of strict library resolution for one recognized / described item.
+class StrictItemMatch {
+  const StrictItemMatch({required this.item, required this.candidates});
+
+  /// High-confidence library item or the original AI estimate when unmatched.
+  final AiFoodItem item;
+
+  /// Top-K candidates to show as chips (empty for already matched items).
+  final List<FoodMatchCandidate> candidates;
+
+  bool get matched => item.fromLibrary && item.foodId != null;
+}
+
 class FoodLibraryService {
   FoodLibraryService(this.db, this.ai);
 
@@ -121,6 +134,7 @@ class FoodLibraryService {
     final base = itemFromFood(food, grams);
     return base.copyWith(
       confidence: item.confidence,
+      foodId: food.id,
       quantity: hasUnit ? quantity : null,
       unit: hasUnit ? unitLabel : null,
       bbox: item.bbox,
@@ -147,6 +161,80 @@ class FoodLibraryService {
       resolved.add(local ?? item);
     }
     return resolved;
+  }
+
+  /// Strict local-library matching: only high-confidence unique hits bind
+  /// to a library `foodId` / nutrition. Other items are returned untouched
+  /// (not `fromLibrary`, not `logOnly`) together with their Top-K candidates
+  /// so the UI can ask the user to confirm, pick or search online.
+  Future<List<StrictItemMatch>> resolveStrictItems(
+    List<AiFoodItem> items, {
+    String? brandHint,
+    int candidateLimit = 5,
+  }) async {
+    final result = <StrictItemMatch>[];
+    for (final item in items) {
+      final candidates = await FoodNameMatcher.matchTopK(
+        db,
+        item.name,
+        brandHint: brandHint,
+        limit: candidateLimit,
+      );
+      final top = FoodNameMatcher.highConfidenceFood(
+        candidates,
+        query: item.name,
+      );
+      if (top != null && item.grams > 0) {
+        result.add(
+          StrictItemMatch(item: bindFood(top, item), candidates: const []),
+        );
+      } else {
+        result.add(
+          StrictItemMatch(
+            item: item.copyWith(fromLibrary: false, logOnly: false),
+            candidates: candidates,
+          ),
+        );
+      }
+    }
+    return result;
+  }
+
+  /// Binds an explicit library row [food] onto [template] (keeping template's
+  /// grams or household portion, scaled by the library nutrition).
+  static AiFoodItem bindFood(Food food, AiFoodItem template) {
+    var grams = template.grams > 0 ? template.grams : food.defaultPortionGrams;
+    final unitLabel = template.unit?.trim() ?? '';
+    final quantity = template.quantity;
+    final hasUnit = unitLabel.isNotEmpty && quantity != null && quantity > 0;
+    if (hasUnit) {
+      final units = resolveFoodUnits(
+        unitsJson: food.unitsJson,
+        portionLabel: food.portionLabel,
+        portionGrams: food.defaultPortionGrams,
+      );
+      final unit = matchFoodUnit(units, unitLabel);
+      if (unit != null) grams = quantity * unit.grams;
+    }
+    grams = grams.clamp(1.0, 3000.0).toDouble();
+    final base = itemFromFood(food, grams);
+    return base.copyWith(
+      confidence: template.confidence,
+      foodId: food.id,
+      logOnly: false,
+      quantity: hasUnit ? quantity : null,
+      unit: hasUnit ? unitLabel : null,
+      bbox: template.bbox,
+      photoPath: template.photoPath,
+      gramsMin: template.gramsMin == null || template.grams <= 0
+          ? null
+          : template.gramsMin! * (grams / template.grams),
+      gramsMax: template.gramsMax == null || template.grams <= 0
+          ? null
+          : template.gramsMax! * (grams / template.grams),
+      local: template.local,
+      fallbackFromCloud: template.fallbackFromCloud,
+    );
   }
 
   Future<DishLookupResult?> lookupByName({
@@ -255,6 +343,7 @@ class FoodLibraryService {
       assumptions: const ['来自本地食物库'],
       category: FoodCategories.normalize(food.category),
       fromLibrary: true,
+      foodId: food.id,
     );
   }
 

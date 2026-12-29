@@ -14,6 +14,11 @@ extension on _DescribeLogScreenState {
   /// Whether the next request will initially run on the 0.8B lite tier.
   /// After a local result this also reflects the tier that actually served it,
   /// including a cloud-failure fallback.
+  bool get _useLocalSelected {
+    final config = ref.watch(aiConfigProvider).value;
+    return config?.engine == AiEngine.local;
+  }
+
   bool get _useLiteLocal {
     final config = ref.watch(aiConfigProvider).value;
     final local = ref.watch(localModelProvider);
@@ -94,6 +99,7 @@ extension on _DescribeLogScreenState {
         SizedBox(height: t.space.sm),
         _AssistantBubble(
           turn: turn,
+          isLocal: _useLocalSelected || _useLiteLocal,
           onRetry: () => _retry(turn),
           onManual: _openManual,
         ),
@@ -107,7 +113,22 @@ extension on _DescribeLogScreenState {
             item: _items[i],
             onEdit: () => _editItem(i),
             onEditGrams: () => _editGrams(i),
-            onRemove: () => rebuild(() => _items.removeAt(i)),
+            onRemove: () => _removeItem(i),
+            unmatchedPanel: _strictActive && !_items[i].fromLibrary
+                ? LibraryMatchPanel(
+                    candidates: i < _candidates.length
+                        ? _candidates[i]
+                        : const [],
+                    logOnly: _items[i].logOnly,
+                    onlineBusy: _onlineBusy,
+                    onBindFood: (food) => _bindCandidateFood(i, food),
+                    onSearchLibrary: () => _searchLibraryForItem(i),
+                    onSearchOnline: () => _searchOnlineForItem(i),
+                    onLogOnly: () => rebuild(
+                      () => _items[i] = _items[i].copyWith(logOnly: true),
+                    ),
+                  )
+                : null,
           ),
           SizedBox(height: t.space.sm),
         ],
@@ -389,11 +410,13 @@ class _UserBubble extends StatelessWidget {
 class _AssistantBubble extends StatelessWidget {
   const _AssistantBubble({
     required this.turn,
+    required this.isLocal,
     required this.onRetry,
     required this.onManual,
   });
 
   final _Turn turn;
+  final bool isLocal;
   final VoidCallback onRetry;
   final VoidCallback onManual;
 
@@ -428,24 +451,11 @@ class _AssistantBubble extends StatelessWidget {
               borderRadius: BorderRadius.circular(t.radii.card),
             ),
             child: turn.loading
-                ? Row(
-                    children: [
-                      SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: t.accentStrong,
-                        ),
-                      ),
-                      SizedBox(width: t.space.sm),
-                      Expanded(
-                        child: Text(
-                          '正在理解你的描述…',
-                          style: t.text.body.copyWith(color: t.textSecondary),
-                        ),
-                      ),
-                    ],
+                ? RecognitionProgressView(
+                    progress: turn.progress,
+                    isPhoto: false,
+                    isLocal: isLocal,
+                    compact: true,
                   )
                 : error != null
                 ? Column(
@@ -528,12 +538,14 @@ class _DraftItemCard extends StatelessWidget {
     required this.onEdit,
     required this.onEditGrams,
     required this.onRemove,
+    this.unmatchedPanel,
   });
 
   final AiFoodItem item;
   final VoidCallback onEdit;
   final VoidCallback onEditGrams;
   final VoidCallback onRemove;
+  final Widget? unmatchedPanel;
 
   @override
   Widget build(BuildContext context) {
@@ -564,11 +576,14 @@ class _DraftItemCard extends StatelessWidget {
                 ),
               ),
               SizedBox(width: t.space.sm),
-              AppTag(
-                label: item.fromLibrary ? '食物库' : 'AI 估算',
-                foreground: item.fromLibrary ? t.accentStrong : t.warningStrong,
-                background: item.fromLibrary ? t.accentSoft : t.warningSoft,
-              ),
+              if (unmatchedPanel == null)
+                AppTag(
+                  label: item.fromLibrary ? '食物库' : 'AI 估算',
+                  foreground: item.fromLibrary
+                      ? t.accentStrong
+                      : t.warningStrong,
+                  background: item.fromLibrary ? t.accentSoft : t.warningSoft,
+                ),
               SizedBox(width: t.space.xxs),
               AppIconButton(
                 icon: Icons.edit_rounded,
@@ -589,6 +604,7 @@ class _DraftItemCard extends StatelessWidget {
               ),
             ],
           ),
+          ?unmatchedPanel,
           SizedBox(height: t.space.md),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,

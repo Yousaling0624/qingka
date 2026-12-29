@@ -204,9 +204,17 @@ class MealLogRepository {
       for (final item in items) {
         String? foodId;
         try {
-          foodId = mock
-              ? (await _db.findFoodByName(item.name))?.id
-              : await library.ensureFood(item);
+          if (item.foodId != null && item.foodId!.isNotEmpty) {
+            foodId = item.foodId;
+          } else if (item.logOnly || item.fromLibrary) {
+            foodId = item.fromLibrary
+                ? (await _db.findFoodByName(item.name))?.id
+                : null;
+          } else {
+            foodId = mock
+                ? (await _db.findFoodByName(item.name))?.id
+                : await library.ensureFood(item);
+          }
         } catch (_) {}
         final unitLabel = item.unit?.trim() ?? '';
         final quantity = item.quantity;

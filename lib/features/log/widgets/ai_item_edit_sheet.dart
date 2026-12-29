@@ -291,6 +291,8 @@ class _AiItemEditSheetState extends ConsumerState<AiItemEditSheet> {
         quantity: quantity,
         unit: nameMatchesBase ? base.unit : null,
         fromLibrary: nameMatchesBase && base.fromLibrary && !_manualNutrition,
+        foodId: nameMatchesBase && !_manualNutrition ? base.foodId : null,
+        logOnly: nameMatchesBase ? base.logOnly : false,
       ),
     );
   }

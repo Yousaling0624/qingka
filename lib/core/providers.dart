@@ -23,6 +23,7 @@ import 'services/food_library_service.dart';
 import 'services/health_service.dart';
 import 'services/home_widget_service.dart';
 import 'services/local_model_service.dart';
+import 'services/online_food_search_service.dart';
 import 'services/milestone_service.dart';
 import 'services/notification_health_service.dart';
 import 'services/photo_crop_service.dart';
@@ -146,6 +147,12 @@ final localModelProvider =
 
 final aiServiceProvider = Provider<AiService>((ref) {
   return AiService(localModel: ref.watch(localModelServiceProvider));
+});
+
+final onlineFoodSearchServiceProvider = Provider<OnlineFoodSearchService>((
+  ref,
+) {
+  return OnlineFoodSearchService();
 });
 
 final foodLibraryServiceProvider = Provider<FoodLibraryService>((ref) {
