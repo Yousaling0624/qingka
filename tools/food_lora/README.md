@@ -412,7 +412,7 @@ PYTHONIOENCODING=utf-8 python tools/food_lora/colab_train_driver.py --check-hf-o
 - 纯文字适配器此前只放在 `qingka-food-qwen35-2b-gguf` 的 `lora-adapter/` 目录，现独立发布为 `qingka-food-qwen35-2b-lora`：从该公开仓库取回同一份文件后上传，权重字节数与 SHA-256 不变。
 - 视觉适配器来自 Kaggle kernel 输出的 `artifacts.zip`，权重 SHA-256 与量化合并时使用的 `bc5fc80e…` 一致。
 - 两个仓库上传后都用 HF `list_repo_tree` 的 LFS `oid` 与本地 SHA-256 核对一致，并确认公开可读（`private: false`，`library_name: peft`，`base_model` / `license` 卡片元数据已被识别）。
-- 视觉 LoRA 的 GGUF 量化产物（`Q4_K_M` + `mmproj-F16`）已发布为 `yousa0624/qingka-food-vision-2b-gguf`（revision `7ca819ac7105469e9899acabb02df6ac8ed2da2e`，见上文「视觉 LoRA 量化导出」），App 以「视觉微调 2B」档位一键下载；App 内「自定义 GGUF LoRA」入口仍只支持纯文本 LoRA，另提供从视觉 LoRA 提取语言层的外置 GGUF LoRA 预设（见下节）。
+- 视觉 LoRA 的 GGUF 量化产物（`Q4_K_M` + `mmproj-F16`）已发布为 `yousa0624/qingka-food-vision-2b-gguf`（初始 revision `7ca819ac7105469e9899acabb02df6ac8ed2da2e`；路线 3 全模态 282 模块微调版已更新至固定 revision `1f399f704d8cfc70de1d319bb4b7f205d7995fe9`，见第 9 节），App 以「视觉微调 2B」档位一键下载；App 内「自定义 GGUF LoRA」入口仍只支持纯文本 LoRA，另提供从视觉 LoRA 提取语言层的外置 GGUF LoRA 预设（见下节）。
 - 纯文字 LoRA 的 GGUF 适配器发布为 `yousa0624/qingka-food-qwen35-2b-lora-gguf`（固定 revision `5fb3a40fb4d9061d0a3cd2c3e37804dd1e8da61a`，`QingKa-Food-Text-LoRA-F16.gguf`，33,664,640 字节，SHA-256 `d02dfaeed4f782adabd089a409d5956a269b5645599633bced25f168fa21f6a8`），App 在「LoRA 微调」区一键下载并启用；也可用 `qingka-food-qwen35-2b-lora` 按上文命令自行转成 GGUF LoRA 后导入。
 - 发布脚本与模型卡渲染脚本只放在本地 scratch `build/hf_lora_publish/`（不入库）；上传 token 只通过环境变量传入，不写入仓库或任何文件。
 
@@ -647,7 +647,7 @@ python tools/food_lora/build_vision_dataset.py --labels build/cfn_subset/out/vis
 
   `--base` 指向训练所用的同一基座（`unsloth/Qwen3.5-2B` 的本地 HF 目录或可访问的仓库 ID），`--outtype` 可按需用 `f16` / `bf16` / `q8_0`。转换脚本的 transformers 版本若与训练环境冲突，参考上方「GGUF 导出」第 2 条用独立 venv。
 - App 内只把适配器叠加到「2B 主力档」（GGUF `UD-Q4_K_XL`），可启用/停用、调整强度（0.1–1.5×，默认 1.0×）；每次调整会释放已载入模型，下次请求按新设置重新载入。视觉微调 2B、中餐定制档（`.litertlm`）与 0.8B 极速档不会应用自定义 LoRA。
-- 只支持纯文本 LoRA；视觉 LoRA 的视觉层/投影器权重不能通过 llama.cpp 的文本 LoRA 应用到 GGUF 主模型，需要合并后重新导出为档位（已发布为「视觉微调 2B」档位 `yousa0624/qingka-food-vision-2b-gguf`，revision `7ca819ac7105469e9899acabb02df6ac8ed2da2e`，见上文「视觉 LoRA 量化导出」）。
+- 只支持纯文本 LoRA；视觉 LoRA 的视觉层/投影器权重不能通过 llama.cpp 的文本 LoRA 应用到 GGUF 主模型，需要合并后重新导出为档位（已发布为「视觉微调 2B」档位 `yousa0624/qingka-food-vision-2b-gguf`，路线 3 全模态微调版固定 revision `1f399f704d8cfc70de1d319bb4b7f205d7995fe9`，见上文「视觉 LoRA 量化导出」）。
 - 适配器文件复制到 App 私有目录（`local_models/lora/lora_adapter.gguf`），不进入备份/WebDAV 同步，清空本机数据时一并删除。
 
 ### LiteRT-LM GPU 包（`.litertlm`）导出与发布
@@ -777,7 +777,7 @@ python tools/food_lora/merge_and_export_vision_gguf.py \
 - **训练与产物公开开源**：
   - `QK_FINETUNE_VISION=1`、`QK_EPOCHS=2`、batch `2×4`（T4 OOM 自动重载干净基座改 `1×8` 从头重跑）、`MAX_SEQ_LENGTH=2048`、`save_steps=50`、`QK_RESUME=1`。
   - checkpoint（每 50 步，远端只保留最新 2 个）和最终 `lora_adapter/`、`eval_report.json`、`artifacts.zip` 全部上传到公开 HF 仓 `yousa0624/qingka-food-vision-2b-lora-full`（`private=False`）。因此即使 Kaggle 12 小时会话超时中断，也可直接重新 push kernel（`QK_RESUME=1`）从 HF 最新 checkpoint 续训。
-  - 训练成功后同一 kernel 自动编译固定 commit 的 llama.cpp `llama-quantize`、纯 CPU 合并 safetensors 并导出 `mmproj-F16.gguf` + `Q4_K_M`，上传到公开 GGUF 仓 `yousa0624/qingka-food-vision-2b-gguf`（`private=False`；覆盖仓库 HEAD 的同名文件，App 现有固定 revision `7ca819...` 不受影响）。导出阶段失败不会丢失已先传到 `final/` 的 LoRA adapter。
+  - 训练成功后同一 kernel 自动编译固定 commit 的 llama.cpp `llama-quantize`、纯 CPU 合并 safetensors 并导出 `mmproj-F16.gguf` + `Q4_K_M`，上传到公开 GGUF 仓 `yousa0624/qingka-food-vision-2b-gguf`（`private=False`；覆盖仓库 HEAD 的同名文件，App 固定 revision 已随路线 3 导出更新为 `1f399f70...`）。导出阶段失败不会丢失已先传到 `final/` 的 LoRA adapter。
 
 本机前置条件：安装 `kaggle` 包（`pip install kaggle`），凭证支持 `~/.kaggle/kaggle.json`、`~/.kaggle/access_token`（`KGAT_` 令牌）或环境变量 `KAGGLE_API_TOKEN`；HF token 放 `HF_TOKEN` 环境变量或 `~/.cache/huggingface/token`。统一用 `[sys.executable, "-m", "kaggle", ...]` 调用，不依赖 `kaggle.exe` 在 PATH 中。
 
@@ -797,7 +797,7 @@ python tools/food_lora/kaggle_train_driver.py --status
 PYTHONIOENCODING=utf-8 python tools/food_lora/kaggle_train_driver.py --status --wait --poll-interval 180
 ```
 
-上传完成后 GGUF 的固定 commit revision、字节数和 SHA-256 会写入 `vision_gguf_route3/export_summary.json`（同时 kernel 日志与 HF GGUF 仓可直接核对），再把 `dart_catalog` 片段更新到 `LocalModelCatalog.vision` 并跑 Flutter 门禁。
+上传完成后 GGUF 的固定 commit revision、字节数和 SHA-256 会写入 `vision_gguf_route3/export_summary.json`（同时 kernel 日志与 HF GGUF 仓可直接核对），再把 `dart_catalog` 片段更新到 `LocalModelCatalog.vision` 并跑 Flutter 门禁。本轮路线 3 产物已发布到公开仓库 `yousa0624/qingka-food-vision-2b-gguf`（固定 revision `1f399f704d8cfc70de1d319bb4b7f205d7995fe9`，`private: false`）：`QingKa-Food-Vision-2B-Q4_K_M.gguf`（1,322,982,240 字节，SHA-256 `0c170e6c7db21b837d8d9f6f080cdd9671a510e8358d280e45ef7dd813119690`）与新视觉塔 `QingKa-Food-Vision-2B-mmproj-F16.gguf`（668,227,040 字节，SHA-256 `22aae29be8506899939121faaa7890778079d93c0e59d8897bd6e1f8778d8561`），已回填 `LocalModelCatalog.vision` 并核对 HF / hf-mirror 直链返回 200 且 `Content-Length` 一致。
 
 ---
 

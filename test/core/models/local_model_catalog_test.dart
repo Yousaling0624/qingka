@@ -39,46 +39,49 @@ void main() {
       expect(spec.totalBytes, file.sizeBytes);
     });
 
-    test('vision tier is a pinned GGUF pair merged with the vision LoRA', () {
-      final spec = LocalModelCatalog.vision;
+    test(
+      'vision tier is a pinned GGUF pair with the route-3 full-modality LoRA',
+      () {
+        final spec = LocalModelCatalog.vision;
 
-      expect(spec.tier, LocalModelTier.vision);
-      expect(spec.files, hasLength(2));
-      final model = spec.modelFile;
-      expect(model.fileName, 'QingKa-Food-Vision-2B-Q4_K_M.gguf');
-      expect(
-        model.sha256,
-        '99f480ef36a36eeecc6a3ead514debb7c89d46caf35b1c714d5eaf4a3e936a91',
-      );
-      expect(model.sizeBytes, 1322981760);
-      final projector = spec.projectorFile;
-      expect(projector, isNotNull);
-      expect(projector!.fileName, 'QingKa-Food-Vision-2B-mmproj-F16.gguf');
-      expect(
-        projector.sha256,
-        '005b1ab556993e8dfaf4cf9e620176c026ca07562d4e73bd4c7c03c8e31182e9',
-      );
-      expect(projector.sizeBytes, 668226592);
-      for (final file in spec.files) {
+        expect(spec.tier, LocalModelTier.vision);
+        expect(spec.files, hasLength(2));
+        final model = spec.modelFile;
+        expect(model.fileName, 'QingKa-Food-Vision-2B-Q4_K_M.gguf');
         expect(
-          file.url,
-          contains(
-            'yousa0624/qingka-food-vision-2b-gguf/resolve/'
-            '7ca819ac7105469e9899acabb02df6ac8ed2da2e/',
-          ),
+          model.sha256,
+          '0c170e6c7db21b837d8d9f6f080cdd9671a510e8358d280e45ef7dd813119690',
         );
-        expect(file.url, startsWith('https://huggingface.co/'));
-        expect(file.url, endsWith('/${file.fileName}'));
-        expect(file.mirrorUrl, startsWith('https://hf-mirror.com/'));
-        final hfPath = file.url.replaceFirst('https://huggingface.co/', '');
-        final mirrorPath = file.mirrorUrl.replaceFirst(
-          'https://hf-mirror.com/',
-          '',
+        expect(model.sizeBytes, 1322982240);
+        final projector = spec.projectorFile;
+        expect(projector, isNotNull);
+        expect(projector!.fileName, 'QingKa-Food-Vision-2B-mmproj-F16.gguf');
+        expect(
+          projector.sha256,
+          '22aae29be8506899939121faaa7890778079d93c0e59d8897bd6e1f8778d8561',
         );
-        expect(hfPath, mirrorPath);
-      }
-      expect(spec.totalBytes, model.sizeBytes + projector.sizeBytes);
-    });
+        expect(projector.sizeBytes, 668227040);
+        for (final file in spec.files) {
+          expect(
+            file.url,
+            contains(
+              'yousa0624/qingka-food-vision-2b-gguf/resolve/'
+              '1f399f704d8cfc70de1d319bb4b7f205d7995fe9/',
+            ),
+          );
+          expect(file.url, startsWith('https://huggingface.co/'));
+          expect(file.url, endsWith('/${file.fileName}'));
+          expect(file.mirrorUrl, startsWith('https://hf-mirror.com/'));
+          final hfPath = file.url.replaceFirst('https://huggingface.co/', '');
+          final mirrorPath = file.mirrorUrl.replaceFirst(
+            'https://hf-mirror.com/',
+            '',
+          );
+          expect(hfPath, mirrorPath);
+        }
+        expect(spec.totalBytes, model.sizeBytes + projector.sizeBytes);
+      },
+    );
 
     test('text LoRA preset is pinned and offered for download', () {
       final preset = LocalModelCatalog.textLora;

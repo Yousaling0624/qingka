@@ -5,9 +5,11 @@
 /// - [LocalModelTier.standard]: Qwen3.5-2B GGUF `UD-Q4_K_XL` plus its
 ///   `mmproj-F16` vision projector. Handles full meal descriptions, dish
 ///   estimates, food photos and packaged nutrition-label OCR.
-/// - [LocalModelTier.vision]: Qwen3.5-2B with QingKa's Chinese-food vision LoRA
-///   merged into the language and vision towers, exported as GGUF `Q4_K_M`
-///   plus a `F16` mmproj. Same capabilities as the standard tier.
+/// - [LocalModelTier.vision]: Qwen3.5-2B with QingKa's route-3
+///   full-modality Chinese-food vision LoRA (282 modules: 96 vision-tower +
+///   186 language) merged into the base weights, exported as GGUF `Q4_K_M`
+///   plus a refreshed `F16` vision-tower mmproj. Same capabilities as the
+///   standard tier.
 /// - [LocalModelTier.lite]: Qwen3.5-0.8B GGUF `UD-Q4_K_XL`, text-only and
 ///   always non-thinking. Only handles short single-food phrases and dish
 ///   estimates.
@@ -529,16 +531,18 @@ class LocalNpuRuntimeSpec {
 }
 
 /// Pinned model files. The standard and lite tiers track `unsloth` GGUF
-/// repositories; the vision tier is QingKa's vision-LoRA-merged GGUF pair and
-/// the custom tier is QingKa's fine-tuned LiteRT-LM GPU bundle. Digests are
-/// verified by the downloader so a mirror cannot substitute different weights.
+/// repositories; the vision tier is QingKa's route-3 full-modality vision-LoRA
+/// merged GGUF pair (282 modules across the vision and language towers plus a
+/// refreshed vision-tower mmproj) and the custom tier is QingKa's fine-tuned
+/// LiteRT-LM GPU bundle. Digests are verified by the downloader so a mirror
+/// cannot substitute different weights.
 class LocalModelCatalog {
   const LocalModelCatalog._();
 
   static const _standardRepo = 'unsloth/Qwen3.5-2B-GGUF';
   static const _standardRevision = 'f6d5376be1edb4d416d56da11e5397a961aca8ae';
   static const _visionRepo = 'yousa0624/qingka-food-vision-2b-gguf';
-  static const _visionRevision = '7ca819ac7105469e9899acabb02df6ac8ed2da2e';
+  static const _visionRevision = '1f399f704d8cfc70de1d319bb4b7f205d7995fe9';
   static const _liteRepo = 'unsloth/Qwen3.5-0.8B-GGUF';
   static const _liteRevision = '6ab461498e2023f6e3c1baea90a8f0fe38ab64d0';
   static const _customRepo = 'yousa0624/qingka-food-qwen35-2b-litertlm';
@@ -588,6 +592,9 @@ class LocalModelCatalog {
     ],
   );
 
+  /// Route-3 full-modality vision LoRA (282 modules: 96 vision-tower + 186
+  /// language) merged into the base weights, paired with a refreshed
+  /// vision-tower mmproj.
   static final LocalModelSpec vision = LocalModelSpec(
     tier: LocalModelTier.vision,
     files: [
@@ -603,9 +610,9 @@ class LocalModelCatalog {
           _visionRevision,
           'QingKa-Food-Vision-2B-Q4_K_M.gguf',
         ),
-        sizeBytes: 1322981760,
+        sizeBytes: 1322982240,
         sha256:
-            '99f480ef36a36eeecc6a3ead514debb7c89d46caf35b1c714d5eaf4a3e936a91',
+            '0c170e6c7db21b837d8d9f6f080cdd9671a510e8358d280e45ef7dd813119690',
       ),
       LocalModelFileSpec(
         fileName: 'QingKa-Food-Vision-2B-mmproj-F16.gguf',
@@ -619,9 +626,9 @@ class LocalModelCatalog {
           _visionRevision,
           'QingKa-Food-Vision-2B-mmproj-F16.gguf',
         ),
-        sizeBytes: 668226592,
+        sizeBytes: 668227040,
         sha256:
-            '005b1ab556993e8dfaf4cf9e620176c026ca07562d4e73bd4c7c03c8e31182e9',
+            '22aae29be8506899939121faaa7890778079d93c0e59d8897bd6e1f8778d8561',
       ),
     ],
   );
