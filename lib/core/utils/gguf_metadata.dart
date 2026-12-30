@@ -18,6 +18,14 @@ int? balancedGpuLayers(int? blockCount) {
   return target.clamp(1, blockCount - 1).toInt();
 }
 
+/// Whether [bytes] starts with the ASCII `GGUF` magic (`0x47 0x47 0x55 0x46`).
+bool isGgufMagic(List<int> bytes) =>
+    bytes.length >= 4 &&
+    bytes[0] == 0x47 &&
+    bytes[1] == 0x47 &&
+    bytes[2] == 0x55 &&
+    bytes[3] == 0x46;
+
 /// Reads the transformer `block_count` from a GGUF header without loading the
 /// model. Returns null when the file is missing, truncated or not GGUF.
 Future<int?> readGgufBlockCount(String path) async {
@@ -26,11 +34,7 @@ Future<int?> readGgufBlockCount(String path) async {
     file = await File(path).open();
     final reader = _GgufReader(file);
     final magic = await reader.readBytes(4);
-    if (magic == null ||
-        magic[0] != 0x47 ||
-        magic[1] != 0x47 ||
-        magic[2] != 0x55 ||
-        magic[3] != 0x46) {
+    if (magic == null || !isGgufMagic(magic)) {
       return null;
     }
     final version = await reader.readUint32();

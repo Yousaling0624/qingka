@@ -1,12 +1,39 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:llamadart/llamadart.dart';
 import 'package:qingka/core/models/local_model.dart';
 import 'package:qingka/core/services/local_model_runtime.dart';
 import 'package:qingka/core/services/local_model_store.dart';
 
-const _ggufMagic = [0x47, 0x55, 0x47, 0x46];
+const _ggufMagic = [0x47, 0x47, 0x55, 0x46];
+
+/// First 64 bytes of the published `QingKa-Food-DB-Aligned-LoRA-F16.gguf`
+/// (GGUF v3, 372 tensors, 8 KV pairs, `general.architecture=qwen35`).
+const _dbAlignedLoraHeader = <int>[
+  0x47, 0x47, 0x55, 0x46, 0x03, 0x00, 0x00, 0x00, //
+  0x74, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, //
+  0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, //
+  0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, //
+  0x67, 0x65, 0x6e, 0x65, 0x72, 0x61, 0x6c, 0x2e, //
+  0x61, 0x72, 0x63, 0x68, 0x69, 0x74, 0x65, 0x63, //
+  0x74, 0x75, 0x72, 0x65, 0x08, 0x00, 0x00, 0x00, //
+  0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, //
+];
+
+const _testLoRABytes = <int>[
+  0x47, 0x47, 0x55, 0x46, //
+  0x03, 0x00, 0x00, 0x00, //
+  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, //
+  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, //
+  0x41, 0x42, 0x43, 0x44, //
+];
+
+const _testLoRASha256 =
+    'a386d26888b6ed0b668f048f2e16a9151e68b817da080db76753df40fd1f57b1';
+
 const _elfMagic = [0x7f, 0x45, 0x4c, 0x46];
 const _elfAarch64 = [
   0x7f,
@@ -78,8 +105,8 @@ void main() {
     final adapter = await store.saveLora(
       fileName: 'chunked.gguf',
       openRead: () => Stream<List<int>>.fromIterable([
-        const [0x47, 0x55],
-        const [0x47, 0x46],
+        const [0x47, 0x47],
+        const [0x55, 0x46],
         const [1, 2, 3],
       ]),
     );
@@ -88,6 +115,193 @@ void main() {
     expect(adapter.fileName, 'chunked.gguf');
     expect((await store.locateLora())?.sizeBytes, 7);
   });
+
+  test('accepts a real published QingKa LoRA GGUF header', () async {
+    final store = makeStore();
+
+    final adapter = await store.saveLora(
+      fileName: 'QingKa-Food-DB-Aligned-LoRA-F16.gguf',
+      presetId: LocalModelCatalog.dbAlignedLora.id,
+      expectedBytes: _dbAlignedLoraHeader.length,
+      openRead: () => Stream<List<int>>.value(_dbAlignedLoraHeader),
+    );
+
+    expect(adapter.sizeBytes, _dbAlignedLoraHeader.length);
+    expect(adapter.presetId, LocalModelCatalog.dbAlignedLora.id);
+    expect(await File(adapter.path).readAsBytes(), _dbAlignedLoraHeader);
+    final located = await store.locateLora();
+    expect(located?.presetId, LocalModelCatalog.dbAlignedLora.id);
+  });
+
+  test('rejects swapped GUGF magic bytes', () async {
+    final store = makeStore();
+
+    await expectLater(
+      store.saveLora(
+        fileName: 'swapped.gguf',
+        openRead: () =>
+            Stream<List<int>>.value(const [0x47, 0x55, 0x47, 0x46, 3, 0, 0, 0]),
+      ),
+      throwsA(
+        isA<LocalModelException>().having(
+          (e) => e.message,
+          'message',
+          contains('GGUF'),
+        ),
+      ),
+    );
+    expect(await store.locateLora(), isNull);
+  });
+
+  test('downloadLora discards a corrupt cached .part and redownloads', () async {
+    final ranges = <String?>[];
+    final ifRanges = <String?>[];
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      final range = request.headers.value(HttpHeaders.rangeHeader);
+      ranges.add(range);
+      ifRanges.add(request.headers.value(HttpHeaders.ifRangeHeader));
+      final response = request.response
+        ..headers.set(HttpHeaders.etagHeader, '"v1"');
+      if (range != null) {
+        final start = int.parse(
+          RegExp(r'^bytes=(\d+)-$').firstMatch(range)!.group(1)!,
+        );
+        final tail = _testLoRABytes.sublist(start);
+        response.statusCode = HttpStatus.partialContent;
+        response.headers.set(
+          HttpHeaders.contentRangeHeader,
+          'bytes $start-${_testLoRABytes.length - 1}/${_testLoRABytes.length}',
+        );
+        response.contentLength = tail.length;
+        response.add(tail);
+      } else {
+        response.statusCode = HttpStatus.ok;
+        response.contentLength = _testLoRABytes.length;
+        response.add(_testLoRABytes);
+      }
+      await response.close();
+    });
+
+    final url = 'http://${server.address.address}:${server.port}/lora.gguf';
+    final source = ModelSource.url(Uri.parse(url));
+    final entryDir = Directory(
+      '${root.path}${Platform.pathSeparator}local_models'
+      '${Platform.pathSeparator}${source.cacheDirectoryName}',
+    );
+    await entryDir.create(recursive: true);
+    final cachedPath =
+        '${entryDir.path}${Platform.pathSeparator}${source.fileName}';
+    await File('$cachedPath.part').writeAsBytes(const [1, 2, 3, 4, 5, 6, 7, 8]);
+    await File('$cachedPath.part.json')
+        .writeAsString('${jsonEncode({'etag': '"v1"'})}\n');
+
+    final store = makeStore();
+    final preset = LocalLoraPreset(
+      id: 'test-lora',
+      displayName: '测试 LoRA',
+      description: '测试',
+      file: LocalModelFileSpec(
+        fileName: 'QingKa-Test-LoRA.gguf',
+        url: url,
+        mirrorUrl: url,
+        sizeBytes: _testLoRABytes.length,
+        sha256: _testLoRASha256,
+      ),
+    );
+    final adapter = await store.downloadLora(
+      preset,
+      cancelToken: ModelDownloadCancelToken(),
+      onProgress: (_, _) {},
+    );
+
+    expect(await File(adapter.path).readAsBytes(), _testLoRABytes);
+    expect(adapter.fileName, 'QingKa-Test-LoRA.gguf');
+    expect(adapter.presetId, 'test-lora');
+    expect(adapter.sizeBytes, _testLoRABytes.length);
+    expect(ranges, ['bytes=8-', null]);
+    expect(ifRanges, ['"v1"', null]);
+    expect(await File('$cachedPath.part').exists(), isFalse);
+    expect(await File('$cachedPath.part.json').exists(), isFalse);
+    expect(await File(cachedPath).exists(), isFalse);
+  });
+
+  test(
+    'downloadLora cleans the cache after a checksum failure and retries',
+    () async {
+      final badBytes = [..._testLoRABytes]..[0] = 0x00;
+      var serveValid = false;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) async {
+        final body = serveValid ? _testLoRABytes : badBytes;
+        final response = request.response
+          ..statusCode = HttpStatus.ok
+          ..headers.set(HttpHeaders.etagHeader, '"v1"')
+          ..contentLength = body.length
+          ..add(body);
+        await response.close();
+      });
+
+      final url = 'http://${server.address.address}:${server.port}/lora.gguf';
+      final preset = LocalLoraPreset(
+        id: 'test-lora',
+        displayName: '测试 LoRA',
+        description: '测试',
+        file: LocalModelFileSpec(
+          fileName: 'QingKa-Test-LoRA.gguf',
+          url: url,
+          mirrorUrl: url,
+          sizeBytes: _testLoRABytes.length,
+          sha256: _testLoRASha256,
+        ),
+      );
+      final store = makeStore();
+
+      await expectLater(
+        store.downloadLora(
+          preset,
+          cancelToken: ModelDownloadCancelToken(),
+          onProgress: (_, _) {},
+        ),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('校验失败'),
+          ),
+        ),
+      );
+      final cacheRoot = Directory(
+        '${root.path}${Platform.pathSeparator}local_models',
+      );
+      final leftover = <String>[];
+      if (await cacheRoot.exists()) {
+        await for (final entity in cacheRoot.list(
+          recursive: true,
+          followLinks: false,
+        )) {
+          if (entity is! File) continue;
+          if (entity.path.contains(
+            '${Platform.pathSeparator}.locks${Platform.pathSeparator}',
+          )) {
+            continue;
+          }
+          leftover.add(entity.path);
+        }
+      }
+      expect(leftover, isEmpty);
+
+      serveValid = true;
+      final adapter = await store.downloadLora(
+        preset,
+        cancelToken: ModelDownloadCancelToken(),
+        onProgress: (_, _) {},
+      );
+      expect(await File(adapter.path).readAsBytes(), _testLoRABytes);
+    },
+  );
 
   test(
     'rejects invalid, empty and oversized files without replacing',

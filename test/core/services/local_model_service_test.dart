@@ -17,7 +17,7 @@ LocalLoraImport _loraImport({
   return LocalLoraImport(
     name: name,
     sizeBytes: sizeBytes,
-    openRead: () => Stream<List<int>>.value(const [0x47, 0x55, 0x47, 0x46]),
+    openRead: () => Stream<List<int>>.value(const [0x47, 0x47, 0x55, 0x46]),
   );
 }
 

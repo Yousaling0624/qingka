@@ -6,6 +6,7 @@ import 'package:llamadart/llamadart.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/local_model.dart';
+import '../utils/gguf_metadata.dart';
 import 'local_model_runtime.dart';
 
 /// Paths of a fully downloaded model tier.
@@ -425,11 +426,7 @@ class LlamadartModelStore implements LocalModelStore {
       if (total == 0) {
         throw LocalModelException(_loraEmptyMessage);
       }
-      if (magic.length < 4 ||
-          magic[0] != 0x47 ||
-          magic[1] != 0x55 ||
-          magic[2] != 0x47 ||
-          magic[3] != 0x46) {
+      if (!isGgufMagic(magic)) {
         throw LocalModelException(_loraInvalidMessage);
       }
       if (await target.exists()) await target.delete();

@@ -67,6 +67,12 @@ void main() {
     if (await tempDir.exists()) await tempDir.delete(recursive: true);
   });
 
+  test('isGgufMagic accepts only the GGUF magic', () {
+    expect(isGgufMagic(const [0x47, 0x47, 0x55, 0x46]), isTrue);
+    expect(isGgufMagic(const [0x47, 0x55, 0x47, 0x46]), isFalse);
+    expect(isGgufMagic(const [0x47, 0x47, 0x55]), isFalse);
+  });
+
   test('reads block_count after strings and string arrays', () async {
     final builder = _GgufBuilder()
       ..header(kvCount: 4)
