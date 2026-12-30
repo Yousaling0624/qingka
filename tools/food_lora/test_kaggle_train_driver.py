@@ -319,6 +319,11 @@ class KaggleScratchLayoutAndSingleGpuTest(unittest.TestCase):
         # Training env must explicitly force GPU 0 to avoid DataParallel on T4 x2.
         train_section = tpl_src[tpl_src.index("env = os.environ.copy()") : tpl_src.index("subprocess.Popen")]
         self.assertIn('"CUDA_VISIBLE_DEVICES": TRAIN_CUDA_VISIBLE_DEVICES', train_section)
+        # v6 must resume from the HF checkpoint-400 instead of restarting at step 0.
+        self.assertIn('"QK_RESUME": "1"', train_section)
+        # Unsloth's unsloth_compiled_cache/ must land in /tmp/qk_work, not /kaggle/working.
+        popen_section = tpl_src[tpl_src.index("subprocess.Popen(") : tpl_src.index("rc = proc.wait()")]
+        self.assertIn('cwd=str(paths["scratch"])', popen_section)
         drv_src = Path(drv.__file__).read_text(encoding="utf-8")
         self.assertIn('"run_dir": "/tmp/qk_work/qingka_full_vision_run"', drv_src)
         self.assertNotIn('"run_dir": "/kaggle/working/', drv_src)

@@ -694,6 +694,9 @@ def run_kaggle_workflow(cfg: dict) -> None:
         proc = subprocess.Popen(
             train_cmd,
             env=env,
+            # Keep Unsloth's unsloth_compiled_cache/ and other scratch files under
+            # /tmp/qk_work instead of /kaggle/working (500-file output limit).
+            cwd=str(paths["scratch"]),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,

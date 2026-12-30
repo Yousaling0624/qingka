@@ -65,6 +65,23 @@ def qk(msg):
     print(f"[QK] {msg}", flush=True)
 
 
+def reset_torch_dynamo():
+    """Clear TorchDynamo/Unsloth compiled graphs before eval (batch_size 2 -> 1).
+
+    Training compiles with ``batch_size=2``; eval calls ``generate`` with a single
+    sample, which trips Unsloth's cached FX graph ("Expected 0 in dimension 0 but
+    got 1 ... apply_rotary_pos_emb"). Never let a reset failure abort the run.
+    """
+
+    try:
+        torch._dynamo.reset()
+        qk("TORCH_DYNAMO_RESET ok")
+        return True
+    except Exception as exc:
+        qk(f"WARNING torch._dynamo.reset failed: {type(exc).__name__}: {exc}")
+        return False
+
+
 def read_jsonl(path):
     return [
         json.loads(line)
@@ -756,6 +773,11 @@ def main():
                 dataset_text_field="",
                 dataset_kwargs={"skip_prepare_dataset": True},
                 max_length=MAX_SEQ_LENGTH,
+                # 3,343 rows / batch 2 = 1,671 full batches; drop the trailing
+                # odd sample so Epoch 1 never emits a batch_size=1 batch that
+                # breaks TorchDynamo's cached batch_size=2 FX graph (total steps
+                # stay 836, aligned with checkpoint-400).
+                dataloader_drop_last=True,
             ),
             callbacks=(
                 [callback, HFCheckpointCallback(repo_id=HF_CKPT_REPO, token=hf_token())]
@@ -921,6 +943,7 @@ def main():
         summary["local_library_match"] = _lib_hit_summary(samples, outputs)
         return scores, summary, outputs
 
+    reset_torch_dynamo()
     FastVisionModel.for_inference(model)
     # Stratified deterministic sample across vision and text val splits.
     rng_eval = random.Random(SEED)

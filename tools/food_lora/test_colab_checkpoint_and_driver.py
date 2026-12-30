@@ -148,6 +148,33 @@ class TrainerCallbackContractTests(unittest.TestCase):
         self.assertIn("class ProgressCallback(TrainerCallback)", src)
 
 
+class TorchDynamoBatchGuardTests(unittest.TestCase):
+    def test_sft_config_drops_odd_tail_batch(self):
+        src = Path(trv.__file__).read_text(encoding="utf-8")
+        sft = src[src.index("args=SFTConfig(") : src.index("callbacks=(")]
+        self.assertIn("dataloader_drop_last=True", sft)
+
+    def test_dynamo_reset_runs_before_inference_generate(self):
+        src = Path(trv.__file__).read_text(encoding="utf-8")
+        eval_idx = src.index("FastVisionModel.for_inference(model)")
+        self.assertLess(src.index("reset_torch_dynamo()"), eval_idx)
+        self.assertIn("torch._dynamo.reset()", src)
+
+    def test_reset_torch_dynamo_is_safe_when_torch_missing_or_raising(self):
+        fake_ok = SimpleNamespace(_dynamo=SimpleNamespace(reset=lambda: None))
+        with mock.patch.object(trv, "torch", fake_ok, create=True):
+            self.assertTrue(trv.reset_torch_dynamo())
+
+        def boom():
+            raise RuntimeError("dynamo broken")
+
+        fake_bad = SimpleNamespace(_dynamo=SimpleNamespace(reset=boom))
+        with mock.patch.object(trv, "torch", fake_bad, create=True):
+            self.assertFalse(trv.reset_torch_dynamo())
+        with mock.patch.object(trv, "torch", None, create=True):
+            self.assertFalse(trv.reset_torch_dynamo())
+
+
 class TrainRemoteVisionHFTests(unittest.TestCase):
     def setUp(self):
         self._td = tempfile.TemporaryDirectory(prefix="qk_trv_hf_test_")
