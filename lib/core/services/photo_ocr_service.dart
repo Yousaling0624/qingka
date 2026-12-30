@@ -12,10 +12,20 @@ typedef PhotoOcrScanner = Future<String> Function(String imagePath);
 
 /// One high-confidence food-library candidate derived from OCR packaging text.
 class OcrFoodCandidate {
-  const OcrFoodCandidate({required this.food, required this.score});
+  const OcrFoodCandidate({
+    required this.food,
+    required this.score,
+    this.kind = '',
+    this.query = '',
+  });
 
   final Food food;
   final double score;
+
+  /// Match kind from `FoodNameMatcher.matchTopK` (`exact` / `combo` / `loose`
+  /// / `score`) and the OCR-derived query that recalled it.
+  final String kind;
+  final String query;
 }
 
 /// Offline Chinese + English text recognition (ML Kit) with noise filtering
@@ -102,6 +112,43 @@ class PhotoOcrService {
     '打开即食',
   ];
 
+  /// E-commerce / order page metadata lines that never carry product identity
+  /// (order counts, specs, delivery/paid lines, dates and shelf life).
+  static final RegExp _commerceMetaLine = RegExp(
+    r'生产日期|保质期|上市日期|到期日期|贮存条件|储存条件|储存方法|食用方法|'
+    r'实付|应付|合计|小计|单价|总价|优惠|满减|运费|配送费|配送时间|预计送达|'
+    r'送达时间|已送达|商品已送达|订单号|下单时间|加入购物车|立即购买|领券|'
+    r'包邮|旗舰店|月销|已售|'
+    r'规格[:：]?\s*\d|数量[:：]?\s*\d|件数[:：]?\s*\d|份数[:：]?\s*\d',
+  );
+
+  static final RegExp _pricePattern = RegExp(
+    r'[¥￥]\s*\d+(?:\.\d+)?(?:\s*/\s*[^\s；;]+)?',
+  );
+
+  static final RegExp _barePriceLine = RegExp(
+    r'^\s*\d+(?:\.\d+)?\s*(?:元|/\s*[一-鿿a-zA-Z]+)\s*$',
+  );
+
+  /// Storage / serving-instruction fragments stripped from otherwise useful
+  /// product lines (e.g. `冷藏 开袋即食 奥尔良风味` -> `奥尔良风味`).
+  static const List<String> _softNoisePhrases = [
+    '冷藏',
+    '冷冻保存',
+    '开袋即食',
+    '加热即食',
+    '贮存条件',
+    '储存条件',
+    '储存方法',
+    '食用方法',
+  ];
+
+  static final RegExp _flavorOrSpec = RegExp(
+    r'辣|天椒|香辣|麻辣|微辣|特辣|芝士|干酪|起司|烟熏|培根|双层|三层|四层|'
+    r'单层|小皇堡|大皇堡|奥尔良|原味|烧烤|番茄|黑椒|照烧|藤椒|蒜香|香草|'
+    r'草莓|巧克力|抹茶|芒果',
+  );
+
   static final RegExp _cjk = RegExp(r'[一-鿿]');
 
   /// Runs OCR on [imagePath], returning cleaned text (at most [maxChars]).
@@ -121,7 +168,7 @@ class PhotoOcrService {
     if (raw.trim().isEmpty) return '';
     final lines = <String>[];
     final seen = <String>{};
-    for (final rawLine in raw.split(RegExp(r'[\r\n]+'))) {
+    for (final rawLine in raw.split(RegExp(r'[\r\n；;]+'))) {
       var line = rawLine.replaceAll(RegExp(r'\s+'), ' ').trim();
       if (line.isEmpty) continue;
 
@@ -131,6 +178,17 @@ class PhotoOcrService {
         ' ',
       );
       line = line.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+      // Drop e-commerce / order page metadata and price-only lines.
+      if (_commerceMetaLine.hasMatch(line) || _barePriceLine.hasMatch(line)) {
+        continue;
+      }
+      line = line.replaceAll(_pricePattern, ' ');
+      for (final phrase in _softNoisePhrases) {
+        line = line.replaceAll(phrase, ' ');
+      }
+      line = line.replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (line.isEmpty) continue;
 
       // Strip standalone noise phrases (keeping net weight info below).
       for (final phrase in _noisePhrases) {
@@ -197,10 +255,24 @@ class PhotoOcrService {
               c.kind == 'loose' ||
               c.score >= 95;
           if (!confident) continue;
+          // OCR auto-override is only for specific finished / branded products;
+          // raw ingredients (`生菜`, `金枪鱼`, `鸡蛋`) and bare categories
+          // (`三明治`, `汉堡`) must never overwrite the model's dish name.
+          if (!FoodNameMatcher.isSpecificOcrProduct(
+            c.food.name,
+            category: c.food.category,
+          )) {
+            continue;
+          }
           final score = c.score + bonus;
           final prev = byId[c.food.id];
           if (prev == null || score > prev.score) {
-            byId[c.food.id] = OcrFoodCandidate(food: c.food, score: score);
+            byId[c.food.id] = OcrFoodCandidate(
+              food: c.food,
+              score: score,
+              kind: c.kind,
+              query: query,
+            );
           }
         }
       }
@@ -247,11 +319,20 @@ class PhotoOcrService {
     }
 
     // Split cleaned segments and pull product phrases out of longer lines.
-    final segments = ocrText
-        .split(RegExp(r'[；;\n]+'))
-        .map((s) => s.trim())
-        .where((s) => s.length >= 2 && s.length <= 40)
-        .toList();
+    final segments = <String>[];
+    for (final raw in ocrText.split(RegExp(r'[\r\n；;]+'))) {
+      var seg = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (seg.isEmpty || seg.length > 60) continue;
+      if (_commerceMetaLine.hasMatch(seg) || _barePriceLine.hasMatch(seg)) {
+        continue;
+      }
+      seg = seg.replaceAll(_pricePattern, ' ');
+      for (final phrase in _softNoisePhrases) {
+        seg = seg.replaceAll(phrase, ' ');
+      }
+      seg = seg.replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (seg.length >= 2) segments.add(seg);
+    }
 
     // Remove net-weight units and noisy numbers before extracting CJK phrases.
     final cjkPhrases = <String>[];
@@ -264,7 +345,7 @@ class PhotoOcrService {
       final runs = seg
           .split(RegExp(r'[^一-鿿]+'))
           .map((r) => r.trim())
-          .where((r) => r.length >= 2 && r.length <= 12)
+          .where((r) => r.length >= 2 && r.length <= 24)
           .toList();
       cjkPhrases.addAll(runs);
     }
@@ -276,6 +357,12 @@ class PhotoOcrService {
       final prev = queries[key];
       if (prev == null || bonus > prev) queries[key] = bonus;
     }
+
+    bool productLike(String text) =>
+        FoodNameMatcher.hasBrandAlias(text) ||
+        FoodNameMatcher.isCompositeDishName(text) ||
+        FoodNameMatcher.containsPackagedProductKeyword(text);
+    bool flavorOrSpec(String text) => _flavorOrSpec.hasMatch(text);
 
     // Direct full cleaned text with brand stripped down to product core.
     if (brand != null) {
@@ -293,14 +380,18 @@ class PhotoOcrService {
             .replaceAll(RegExp(r'\d+(?:\.\d+)?'), ' ')
             .replaceAll(RegExp(r'\s+'), '')
             .replaceAll(RegExp(r'[^一-鿿]'), '');
-        if (cleaned.length >= 2 && cleaned.length <= 12) {
+        if (cleaned.length < 2 || cleaned.length > 24) continue;
+        if (productLike(cleaned) || flavorOrSpec(cleaned)) {
           put('${brand.canonical}$cleaned', 40);
-          put(cleaned, 5);
+          if (productLike(cleaned)) put(cleaned, 5);
         }
       }
     } else {
       for (final seg in cjkPhrases) {
-        put(seg, 10);
+        // Only product-like phrases become recall queries: raw ingredient
+        // words (`生菜`, `金枪鱼`) and UI fragments (`每份约`, `多种时蔬`)
+        // must never trigger an OCR override.
+        if (productLike(seg)) put(seg, 10);
       }
     }
 
@@ -312,9 +403,9 @@ class PhotoOcrService {
       }
       for (final seg in cjkPhrases) {
         if (seg.contains(hint)) continue;
-        // Combine modifier-bearing OCR segments with the English product core:
-        // e.g. `辣` + `皇堡` -> `皇堡 辣` which matches `天椒` synonym group.
-        if (seg.length <= 6 && seg != hint) {
+        // Combine flavor/spec OCR segments with the English product core:
+        // e.g. `辣` + `皇堡` -> `皇堡辣` which matches `天椒` synonym group.
+        if (seg.length <= 6 && seg != hint && flavorOrSpec(seg)) {
           put('$hint$seg', brand != null ? 20 : 8);
         }
       }
@@ -336,8 +427,8 @@ class PhotoOcrService {
     if (brand != null) {
       for (final seg in cjkPhrases) {
         if (seg.contains(brand.canonical)) {
-          put(seg, 30);
-        } else if (seg.length <= 8) {
+          if (productLike(seg)) put(seg, 30);
+        } else if (seg.length <= 8 && (productLike(seg) || flavorOrSpec(seg))) {
           put('${brand.canonical}$seg', 15);
         }
       }

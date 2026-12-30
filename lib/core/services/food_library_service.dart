@@ -119,6 +119,7 @@ class FoodLibraryService {
     if (item.grams <= 0) return null;
     final food = await findLocalMatch(item.name, brandHint: brandHint);
     if (food == null) return null;
+    if (!_compatibleFood(item, food)) return null;
 
     final portion = _resolvePortion(food, item);
     final grams = portion.grams;
@@ -156,17 +157,42 @@ class FoodLibraryService {
     final resolved = <AiFoodItem>[];
     for (final item in items) {
       var local = await matchRecognizedItem(item, brandHint: brandHint);
+      if (local != null &&
+          !_sameItemName(item.name, local.name) &&
+          (!_compatibleBoundItem(item, local) ||
+              !_nutritionPlausibleValues(
+                item,
+                calories: local.calories,
+                proteinG: local.proteinG,
+                carbsG: local.carbsG,
+                fatG: local.fatG,
+              ))) {
+        local = null;
+      }
       if (local == null && ocrCandidates.isNotEmpty && item.grams > 0) {
-        local = bindFood(ocrCandidates.first.food, item);
+        local = _bindOcrCandidate(item, ocrCandidates);
       }
       if (local == null) {
         for (final alt in item.alternatives) {
           if (alt.trim().isEmpty || alt.trim() == item.name) continue;
-          local = await matchRecognizedItem(
+          final candidate = await matchRecognizedItem(
             item.copyWith(name: alt.trim()),
             brandHint: brandHint,
           );
-          if (local != null) break;
+          if (candidate == null) continue;
+          if (!_compatibleBoundItem(item, candidate) ||
+              (!_sameItemName(item.name, candidate.name) &&
+                  !_nutritionPlausibleValues(
+                    item,
+                    calories: candidate.calories,
+                    proteinG: candidate.proteinG,
+                    carbsG: candidate.carbsG,
+                    fatG: candidate.fatG,
+                  ))) {
+            continue;
+          }
+          local = candidate;
+          break;
         }
       }
       resolved.add(local ?? item);
@@ -222,17 +248,17 @@ class FoodLibraryService {
         }
       }
 
-      final ocrBest = _strongestOcrCandidate(ocrCandidates, ocrText ?? '');
-      final effectiveHint = brandHint ?? ocrText;
-
       Food? chosen;
-      if (ocrBest != null &&
-          _ocrShouldLead(item.name, nameTop, ocrBest.food, effectiveHint)) {
-        chosen = ocrBest.food;
-      } else if (nameTop != null) {
-        chosen = nameTop;
-      } else if (ocrBest != null) {
-        chosen = ocrBest.food;
+      for (final c in ocrCandidates) {
+        if (c.score < 120) continue;
+        if (_ocrShouldLead(item.name, nameTop, c)) {
+          chosen = c.food;
+          break;
+        }
+      }
+      chosen ??= nameTop;
+      if (chosen != null && !_compatibleFood(item, chosen)) {
+        chosen = null;
       }
 
       if (chosen != null && item.grams > 0) {
@@ -271,26 +297,77 @@ class FoodLibraryService {
     return result;
   }
 
-  /// OCR candidate whose match is specific enough to override or fill in for
-  /// the VLM's primary label.
-  static OcrFoodCandidate? _strongestOcrCandidate(
+  static AiFoodItem? _bindOcrCandidate(
+    AiFoodItem item,
     List<OcrFoodCandidate> candidates,
-    String ocrText,
   ) {
     for (final c in candidates) {
-      // Strong OCR hits carry brand + product match (or high-scoring exact).
-      if (c.score >= 120) return c;
+      final food = c.food;
+      if (!FoodNameMatcher.isSpecificOcrProduct(
+        food.name,
+        category: food.category,
+      )) {
+        continue;
+      }
+      if (!_compatibleFood(item, food)) continue;
+      if (!_ocrMayOverrideItem(item, c)) continue;
+      if (!_nutritionPlausibleFood(item, food)) continue;
+      return bindFood(food, item);
     }
     return null;
+  }
+
+  static bool _isBrandedOrChain(Food food) =>
+      _brandOf(food.name) != null || food.source == 'chain';
+
+  /// A strong OCR hit comes from an exact product phrase, a brand-bearing
+  /// query, or the full candidate name — never merely a loose / partial
+  /// substring match from noisy OCR text.
+  static bool _isStrongOcrQuery(OcrFoodCandidate candidate) {
+    if (candidate.kind == 'exact' || candidate.kind == 'combo') return true;
+    final query = candidate.query.trim();
+    if (FoodNameMatcher.hasBrandAlias(query)) return true;
+    return query.toLowerCase() == candidate.food.name.trim().toLowerCase();
+  }
+
+  /// Whether an OCR product candidate may replace the model's primary label.
+  /// Raw single ingredients are never allowed to replace a composite dish;
+  /// a specific model dish is only overridden by a semantically overlapping
+  /// product or a strong branded / chain finished-product hit.
+  static bool _ocrMayOverrideItem(AiFoodItem item, OcrFoodCandidate candidate) {
+    final food = candidate.food;
+    if (FoodNameMatcher.isRawIngredient(food.name, category: food.category)) {
+      return !FoodNameMatcher.isCompositeDishName(item.name) &&
+          FoodNameMatcher.namesHighlyOverlap(item.name, food.name);
+    }
+    final modelBrand = _brandOf(item.name);
+    final foodBrand = _brandOf(food.name);
+    if (modelBrand != null && foodBrand != null && modelBrand != foodBrand) {
+      return false;
+    }
+    if (_isGenericLabel(item.name)) return true;
+    if (FoodNameMatcher.namesHighlyOverlap(item.name, food.name)) return true;
+    return _isBrandedOrChain(food) && _isStrongOcrQuery(candidate);
   }
 
   static bool _ocrShouldLead(
     String itemName,
     Food? nameTop,
-    Food ocrFood,
-    String? ocrText,
+    OcrFoodCandidate candidate,
   ) {
+    final ocrFood = candidate.food;
     if (nameTop != null && nameTop.id == ocrFood.id) return true;
+    final ocrRaw = FoodNameMatcher.isRawIngredient(
+      ocrFood.name,
+      category: ocrFood.category,
+    );
+    final overlap = FoodNameMatcher.namesHighlyOverlap(itemName, ocrFood.name);
+    if (ocrRaw) {
+      return !FoodNameMatcher.isCompositeDishName(itemName) && overlap;
+    }
+    if (FoodNameMatcher.hasCompositeCategoryConflict(itemName, ocrFood.name)) {
+      return false;
+    }
     // Never override an explicit conflicting brand recognized by the model.
     final modelBrand = _brandOf(itemName);
     final ocrFoodBrand = _brandOf(ocrFood.name);
@@ -299,15 +376,91 @@ class FoodLibraryService {
         modelBrand != ocrFoodBrand) {
       return false;
     }
-    if (nameTop == null) return true;
     // Model only gave a generic label ("汉堡", "米饭", "套餐") or dropped the
     // brand/flavour that packaging OCR explicitly printed.
     if (_isGenericLabel(itemName)) return true;
+    if (overlap) return true;
+    if (nameTop == null &&
+        _isBrandedOrChain(ocrFood) &&
+        _isStrongOcrQuery(candidate)) {
+      return true;
+    }
     final ocrFlavorSpecific = RegExp(r'天椒|辣|芝士|双层|三层|小皇堡|大皇堡')
         .hasMatch(ocrFood.name);
     final modelHasFlavor = RegExp(r'天椒|辣|芝士|双层|三层').hasMatch(itemName);
-    if (ocrFlavorSpecific && !modelHasFlavor && modelBrand == null) return true;
+    if (ocrFlavorSpecific && !modelHasFlavor && modelBrand == null && overlap) {
+      return true;
+    }
     return false;
+  }
+
+  static bool _sameItemName(String a, String b) =>
+      a.trim().toLowerCase() == b.trim().toLowerCase();
+
+  static bool _compatibleFood(AiFoodItem item, Food food) {
+    if (FoodNameMatcher.isRawIngredient(food.name, category: food.category) &&
+        FoodNameMatcher.isCompositeDishName(item.name)) {
+      return false;
+    }
+    if (FoodNameMatcher.hasCompositeCategoryConflict(item.name, food.name)) {
+      return false;
+    }
+    final modelBrand = _brandOf(item.name);
+    final foodBrand = _brandOf(food.name);
+    if (modelBrand != null && foodBrand != null && modelBrand != foodBrand) {
+      return false;
+    }
+    return true;
+  }
+
+  static bool _compatibleBoundItem(AiFoodItem original, AiFoodItem bound) {
+    if (FoodNameMatcher.isRawIngredient(bound.name, category: bound.category) &&
+        FoodNameMatcher.isCompositeDishName(original.name)) {
+      return false;
+    }
+    if (FoodNameMatcher.hasCompositeCategoryConflict(
+      original.name,
+      bound.name,
+    )) {
+      return false;
+    }
+    final a = _brandOf(original.name);
+    final b = _brandOf(bound.name);
+    if (a != null && b != null && a != b) return false;
+    return true;
+  }
+
+  static bool _nutritionPlausibleFood(AiFoodItem item, Food food) {
+    if (item.grams <= 0) return true;
+    final ratio = item.grams / 100;
+    return _nutritionPlausibleValues(
+      item,
+      calories: food.caloriesPer100g * ratio,
+      proteinG: food.proteinPer100g * ratio,
+      carbsG: food.carbsPer100g * ratio,
+      fatG: food.fatPer100g * ratio,
+    );
+  }
+
+  /// Rejects library replacements whose energy / macros are wildly different
+  /// from a reasonable model estimate (e.g. 443 kcal sandwich -> 18 kcal
+  /// lettuce, or a 40 g carb sandwich -> 0 g carb tuna). Items without an
+  /// energy estimate (local model output) are always accepted.
+  static bool _nutritionPlausibleValues(
+    AiFoodItem item, {
+    required double calories,
+    required double proteinG,
+    required double carbsG,
+    required double fatG,
+  }) {
+    if (item.grams <= 0 || item.calories <= 0) return true;
+    if (calories <= 0) return false;
+    final ratio = calories / item.calories;
+    if (ratio < 0.4 || ratio > 2.5) return false;
+    if (item.proteinG >= 15 && proteinG < item.proteinG * 0.3) return false;
+    if (item.carbsG >= 15 && carbsG < item.carbsG * 0.3) return false;
+    if (item.fatG >= 10 && fatG < item.fatG * 0.25) return false;
+    return true;
   }
 
   static String? _brandOf(String text) {

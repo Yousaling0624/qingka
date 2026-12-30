@@ -1,3 +1,4 @@
+import '../data/food_categories.dart';
 import '../data/meal_combos.dart';
 import '../db/app_database.dart';
 
@@ -163,6 +164,400 @@ class FoodNameMatcher {
 
   static final List<String> _brandAliasesSorted = _brandLookup.keys.toList()
     ..sort((a, b) => b.length.compareTo(a.length));
+
+  /// Composite / finished-dish category families. A query naming one of these
+  /// is a finished product and must never auto-bind to a raw single ingredient
+  /// (e.g. `金枪鱼三明治` -> `金枪鱼`, `鸡扒三明治` -> `生菜`).
+  static const Map<String, List<String>> _categoryFamilies = {
+    'burger': [
+      '中国汉堡',
+      '汉堡包',
+      '汉堡',
+      '巨无霸',
+      '鸡腿堡',
+      '鸡排堡',
+      '牛堡',
+      '鱼堡',
+      '麦香鱼',
+      '麦辣鸡翅',
+      '麦乐鸡',
+      '堡',
+    ],
+    'sandwich': ['三明治', '帕尼尼', '贝果', '麦芬', '可颂'],
+    'bread': ['面包', '吐司'],
+    'rice': [
+      '盖浇饭',
+      '盖饭',
+      '炒饭',
+      '拌饭',
+      '焖饭',
+      '烩饭',
+      '卤肉饭',
+      '咖喱饭',
+      '煲仔饭',
+      '饭团',
+      '饭',
+    ],
+    'riceball': ['饭团'],
+    'bento': ['便当', '套餐'],
+    'pizza': ['披萨', '比萨'],
+    'salad': ['沙拉', '色拉'],
+    'wrap': ['卷饼', '百味卷', '春卷', '鸡肉卷', '肉卷', '卷'],
+    'dumpling': ['小笼包', '汤包', '生煎包', '包子', '水饺', '煎饺', '蒸饺', '饺子', '馄饨', '云吞'],
+    'noodle': [
+      '方便面',
+      '意大利面',
+      '意面',
+      '拉面',
+      '拌面',
+      '汤面',
+      '炒面',
+      '面条',
+      '面',
+      '米线',
+      '河粉',
+      '米粉',
+      '粉丝',
+    ],
+    'porridge': ['粥'],
+    'soup': ['汤'],
+    'pie': ['蛋挞', '派'],
+    'cake': ['蛋糕'],
+    'milkTea': ['奶茶'],
+    'coffee': ['咖啡', '拿铁', '卡布奇诺', '澳白'],
+    'hotpot': ['麻辣烫', '麻辣香锅', '冒菜', '关东煮', '火锅', '串串'],
+    'stirfry': ['炒'],
+    'stew': ['炖', '烧', '焖', '卤'],
+    'dessert': ['粽子', '月饼', '布丁', '冰淇淋', '圣代', '奶昔'],
+    'sushi': ['寿司'],
+  };
+
+  /// Words that look like category keywords but are raw / staple ingredients
+  /// (masked before category detection).
+  static const List<String> _rawCompoundMasks = [
+    '卷心菜',
+    '面粉',
+    '粉条',
+    '粉皮',
+    '面筋',
+    '汤圆',
+    '米饭',
+    '白米饭',
+    '白饭',
+    '糙米饭',
+    '面条',
+  ];
+
+  static const Set<String> _rawCategories = {
+    FoodCategories.vegetable,
+    FoodCategories.fruit,
+    FoodCategories.protein,
+    FoodCategories.seafood,
+    FoodCategories.soyDairy,
+    FoodCategories.seasoning,
+  };
+
+  static const List<String> _rawStapleWords = [
+    '米饭',
+    '白米饭',
+    '白饭',
+    '糙米饭',
+    '面条',
+    '面粉',
+    '土豆',
+    '玉米',
+    '红薯',
+    '紫薯',
+    '燕麦',
+    '小米',
+    '大米',
+    '糯米',
+    '糙米',
+    '黑米',
+    '红豆',
+    '绿豆',
+    '薏米',
+    '藜麦',
+    '荞麦',
+    '淀粉',
+    '年糕',
+    '馒头',
+    '大饼',
+    '油条',
+    '粉丝',
+    '米粉',
+    '粉条',
+  ];
+
+  static const List<String> _rawIngredientNames = [
+    '生菜',
+    '金枪鱼',
+    '鸡蛋',
+    '鸡胸肉',
+    '鸡腿',
+    '鸡扒',
+    '鸡排',
+    '鸡肉',
+    '牛肉',
+    '猪肉',
+    '羊肉',
+    '鸭肉',
+    '鱼肉',
+    '虾仁',
+    '三文鱼',
+    '鳕鱼',
+    '番茄',
+    '西红柿',
+    '黄瓜',
+    '土豆',
+    '玉米',
+    '米饭',
+    '面粉',
+    '卷心菜',
+    '白菜',
+    '西兰花',
+    '菠菜',
+    '芹菜',
+    '茄子',
+    '青椒',
+    '辣椒',
+    '洋葱',
+    '胡萝卜',
+    '蘑菇',
+    '香菇',
+    '豆腐',
+    '牛奶',
+    '苹果',
+    '香蕉',
+    '橙子',
+    '草莓',
+    '蓝莓',
+    '葡萄',
+    '西瓜',
+    '燕麦',
+    '小米',
+    '大米',
+    '糯米',
+    '糙米',
+    '红薯',
+    '紫薯',
+    '山药',
+    '南瓜',
+    '豆芽',
+    '粉丝',
+    '米粉',
+    '粉条',
+    '年糕',
+    '馒头',
+    '油条',
+    '大饼',
+  ];
+
+  /// Packaged / processed product hints that override raw-ingredient status
+  /// (e.g. `金枪鱼罐头（水浸）` is a packaged product, not raw tuna).
+  static const List<String> _packagedProductKeywords = [
+    '罐头',
+    '薯片',
+    '饼干',
+    '巧克力',
+    '坚果',
+    '果干',
+    '肉干',
+    '纯牛奶',
+    '酸奶',
+    '奶粉',
+    '豆奶',
+    '果汁',
+    '汽水',
+    '矿泉水',
+    '饮用水',
+    '饮料',
+    '茶饮',
+    '方便面',
+    '速食',
+    '自热',
+    '麦片',
+    '燕麦片',
+    '即食',
+    '包装',
+    '袋装',
+    '盒装',
+    '瓶装',
+    '杯装',
+    '薯条',
+    '爆米花',
+    '辣条',
+    '果冻',
+  ];
+
+  static final List<(String keyword, String family)> _categoryKeywords = () {
+    final all = <(String, String)>[];
+    for (final entry in _categoryFamilies.entries) {
+      for (final kw in entry.value) {
+        all.add((_compact(kw), entry.key));
+      }
+    }
+    all.sort((a, b) => b.$1.length.compareTo(a.$1.length));
+    return all;
+  }();
+
+  static const Map<String, String> _overlapProtectedWords = {
+    '皇堡': 'A',
+    '巨无霸': 'B',
+    '麦香鱼': 'C',
+    '麦辣鸡翅': 'D',
+    '麦乐鸡': 'E',
+  };
+
+  static String _stripAllBrands(String text) {
+    var out = _compact(text);
+    for (final alias in _brandAliasesSorted) {
+      if (alias.isNotEmpty) out = out.replaceAll(alias, '');
+    }
+    return out;
+  }
+
+  /// Whether [text] contains a known chain brand alias.
+  static bool hasBrandAlias(String text) => _extractBrand(text) != null;
+
+  /// Whether [text] names a packaged / processed product.
+  static bool containsPackagedProductKeyword(String text) {
+    final core = _stripAllBrands(text);
+    if (core.isEmpty) return false;
+    return _packagedProductKeywords.any(core.contains);
+  }
+
+  static Set<String> _familiesIn(String name) {
+    var text = _stripAllBrands(name);
+    for (final mask in _rawCompoundMasks) {
+      text = text.replaceAll(_compact(mask), '□');
+    }
+    final families = <String>{};
+    for (final (keyword, family) in _categoryKeywords) {
+      if (keyword.isNotEmpty && text.contains(keyword)) {
+        families.add(family);
+        text = text.replaceAll(keyword, '□');
+      }
+    }
+    return families;
+  }
+
+  /// Whether [name] names a composite / finished dish or packaged product
+  /// (e.g. 三明治、汉堡、盖饭、沙拉、奶茶、番茄炒蛋).
+  static bool isCompositeDishName(String name) => _familiesIn(name).isNotEmpty;
+
+  /// Whether two names carry conflicting composite categories (e.g.
+  /// `金枪鱼三明治` vs `金枪鱼饭团`, `汉堡` vs `沙拉`).
+  static bool hasCompositeCategoryConflict(String a, String b) {
+    final fa = _familiesIn(a);
+    final fb = _familiesIn(b);
+    if (fa.isEmpty || fb.isEmpty) return false;
+    return fa.intersection(fb).isEmpty;
+  }
+
+  /// Whether [name] is a raw single ingredient / base staple that must never
+  /// replace a composite dish or product.
+  static bool isRawIngredient(String name, {String? category}) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return false;
+    final core = _stripAllBrands(trimmed);
+    if (core.isEmpty) return false;
+    if (isCompositeDishName(trimmed)) return false;
+    if (_packagedProductKeywords.any(core.contains)) return false;
+    final cat = category?.trim() ?? '';
+    if (_rawCategories.contains(cat)) return true;
+    if (_rawStapleWords.any(core.contains)) return true;
+    for (final raw in _rawIngredientNames) {
+      final key = _compact(raw);
+      if (key.isNotEmpty && core.contains(key)) return true;
+    }
+    return false;
+  }
+
+  /// Whether [name] is only a generic category / too short to identify a
+  /// specific product (e.g. `三明治`, `汉堡`, `米饭`, `薯片`).
+  static bool isBareCategoryName(String name) {
+    final compact = _compact(name);
+    if (compact.isEmpty) return false;
+    if (compact.length <= 2) return true;
+    if (_genericWords.any((w) => _compact(w) == compact)) return true;
+    for (final entry in _categoryFamilies.values) {
+      for (final kw in entry) {
+        if (_compact(kw) == compact) return true;
+      }
+    }
+    return false;
+  }
+
+  /// Whether a library row is safe to surface as an OCR auto-override
+  /// candidate: a specific finished product, never a raw ingredient or bare
+  /// category label.
+  static bool isSpecificOcrProduct(String name, {String? category}) {
+    if (isRawIngredient(name, category: category)) return false;
+    return !isBareCategoryName(name);
+  }
+
+  static String _longestCommonSubstring(String a, String b) {
+    if (a.isEmpty || b.isEmpty) return '';
+    var best = 0;
+    var bestEndA = 0;
+    final dp = List<int>.filled(b.length + 1, 0);
+    for (var i = 1; i <= a.length; i++) {
+      var prev = 0;
+      for (var j = 1; j <= b.length; j++) {
+        final temp = dp[j];
+        if (a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1)) {
+          dp[j] = prev + 1;
+          if (dp[j] > best) {
+            best = dp[j];
+            bestEndA = i;
+          }
+        } else {
+          dp[j] = 0;
+        }
+        prev = temp;
+      }
+    }
+    return best == 0 ? '' : a.substring(bestEndA - best, bestEndA);
+  }
+
+  /// Identity text used for OCR-vs-model semantic overlap: brands, generic
+  /// words, category words, modifiers, specs and punctuation are removed so
+  /// only the product-specific core remains.
+  static String _overlapIdentity(String raw) {
+    var text = _cleanComparisonText(_stripAllBrands(raw));
+    for (final entry in _overlapProtectedWords.entries) {
+      text = text.replaceAll(_compact(entry.key), entry.value);
+    }
+    for (final group in _modifierSynonymGroups) {
+      for (final word in group) {
+        final w = _compact(word);
+        if (w.isNotEmpty) text = text.replaceAll(w, '');
+      }
+    }
+    for (final (keyword, _) in _categoryKeywords) {
+      if (keyword.isNotEmpty) text = text.replaceAll(keyword, '');
+    }
+    for (final word in _genericWords) {
+      final w = _compact(word);
+      if (w.isNotEmpty) text = text.replaceAll(w, '');
+    }
+    for (final token in _compoundSpecTokens) {
+      text = text.replaceAll(token, '');
+    }
+    return text.replaceAll(RegExp(r'[^一-鿿a-zA-Z0-9]'), '');
+  }
+
+  /// Whether two dish names share a distinctive product identity (not merely
+  /// a category word such as `三明治` or `汉堡`).
+  static bool namesHighlyOverlap(String a, String b) {
+    final ia = _overlapIdentity(a);
+    final ib = _overlapIdentity(b);
+    if (ia.isEmpty || ib.isEmpty) return false;
+    if (ia == ib) return true;
+    if (ia.contains(ib) || ib.contains(ia)) return true;
+    return _longestCommonSubstring(ia, ib).length >= 2;
+  }
 
   static String _compact(String value) => MealComboLibrary.normalize(value);
 
@@ -405,6 +800,7 @@ class FoodNameMatcher {
     required String candidateName,
     required String candidateSource,
     bool allowCustom = false,
+    String? candidateCategory,
   }) {
     if (!allowCustom && !AppDatabase.isBundledFoodSource(candidateSource)) {
       return null;
@@ -423,11 +819,31 @@ class FoodNameMatcher {
     final cSpecs = _allSpecs(candidateName);
     if (_specsConflict(qSpecs, cSpecs)) return null;
 
+    // Never align a composite / finished dish to a conflicting category or a
+    // raw single ingredient (e.g. 金枪鱼三明治 -> 金枪鱼, 鸡扒三明治 -> 生菜).
+    if (hasCompositeCategoryConflict(query, candidateName)) return null;
+
     final qMods = _allModifiers(query);
     final cMods = _allModifiers(candidateName);
 
     final qClean = _cleanComparisonText(_stripBrand(splitQuery.base));
     final cClean = _cleanComparisonText(_stripBrand(splitCandidate.base));
+
+    if (isRawIngredient(candidateName, category: candidateCategory)) {
+      if (isCompositeDishName(query) || containsPackagedProductKeyword(query)) {
+        return null;
+      }
+      if (qClean != cClean) {
+        var remainder = qClean.replaceAll(cClean, '');
+        for (final token in _compoundSpecTokens) {
+          remainder = remainder.replaceAll(token, '');
+        }
+        for (final noise in _noiseWords) {
+          remainder = remainder.replaceAll(noise, '');
+        }
+        if (remainder.isNotEmpty) return null;
+      }
+    }
     // Include bracket flavour text in candidate core when query mentions
     // modifiers, so `大皇堡天椒` and `大皇堡（天椒）` both align.
     final cBracketText = splitCandidate.brackets.join();
@@ -543,6 +959,7 @@ class FoodNameMatcher {
         brandHint: brandHint,
         candidateName: food.name,
         candidateSource: food.source,
+        candidateCategory: food.category,
       );
       if (s != null) scored.add((food, s));
     }
@@ -625,6 +1042,7 @@ class FoodNameMatcher {
         candidateName: food.name,
         candidateSource: food.source,
         allowCustom: true,
+        candidateCategory: food.category,
       );
       if (s == null) return;
       seenIds.add(food.id);
@@ -669,6 +1087,7 @@ class FoodNameMatcher {
         candidateName: food.name,
         candidateSource: food.source,
         allowCustom: true,
+        candidateCategory: food.category,
       );
       if (s != null) {
         scored.add(FoodMatchCandidate(food: food, score: s, kind: 'score'));

@@ -3,7 +3,7 @@ import '../data/food_categories.dart';
 /// System prompts used by AI recognition and estimation flows.
 abstract final class AiPrompts {
   static const photoInstruction =
-      '请分析这张食物照片，优先按整餐识别；盖饭、便当、面食套餐请合并成一条记录；若拍到包装纸、托盘纸或餐盒，请读出品牌（如 BURGER KING/汉堡王）和标准品名（如 WHOPPER/大皇堡）及口味字样，再估算份量与营养。';
+      '请分析这张食物照片，优先按整餐识别；盖饭、便当、面食套餐请合并成一条记录；若拍到包装纸、托盘纸或餐盒，请读出品牌（如 BURGER KING/汉堡王）和标准品名（如 WHOPPER/大皇堡）及口味字样，再估算份量与营养；若图片是商品页/订单/包装截图，画面上印有热量标注（如「每份约443千卡」）或规格净含量（如 150g、120g(2枚)），请直接采纳该热量与规格克重，并保留页面/包装上的完整商品名。';
 
   /// Local 2B vision prompt: focuses the small model on recognition, unit
   /// and portion rather than hallucinating the 5 nutrition numbers (which
@@ -43,6 +43,7 @@ abstract final class AiPrompts {
 要求：
 - name 用中文；没有把握时给更宽的区间，并在 assumptions 说明。
 - 若包装纸、托盘纸、餐盒或外包装上印有品牌（中英文，如 BURGER KING / 汉堡王）和标准商品名（如 WHOPPER / 大皇堡）及口味字样（如 天椒 / 辣），name 用「品牌+标准品名」或「品牌+标准品名+口味」格式（如「汉堡王大皇堡」「汉堡王大皇堡天椒」），不要把口味和品类词重复拼成「大皇堡辣味汉堡」这类冗长名称。
+- 若图片是商品页、订单或包装截图：画面上印有明确热量标注（如「每份约443千卡」）或规格净含量（如 150g、120g(2枚)）时，优先直接采纳该热量与规格克重，并在 assumptions 说明来源；name 保留页面/包装上的完整商品名（如「胜记和塔里塔里鸡扒三明治」），不要简化或替换成单一食材（如生菜、金枪鱼）。
 - $categoryRule。
 - grams 是可食部分克数；钠是估算值。
 - portion_label 是这一份的常见描述（如 1份、1碗、1个）；units 列出常见份量单位及每单位克数（如 个=35g），没有把握时省略。
