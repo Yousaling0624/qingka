@@ -88,6 +88,66 @@ class FakeHfApi:
         self.files = keep
 
 
+class TrainerCallbackContractTests(unittest.TestCase):
+    def test_checkpoint_callback_has_full_trainer_callback_lifecycle(self):
+        cb = trv.HFCheckpointCallback(repo_id="ns/public-repo", token=FAKE_TOKEN, api=FakeHfApi())
+        for event in trv.TRAINER_CALLBACK_LIFECYCLE_EVENTS:
+            self.assertTrue(callable(getattr(cb, event, None)), f"missing {event}")
+        # Trainer.__init__ invokes on_init_end immediately; must not raise AttributeError.
+        with contextlib.redirect_stdout(io.StringIO()):
+            cb.on_init_end(SimpleNamespace(), SimpleNamespace(global_step=0), None)
+        self.assertIn("on_init_end", trv.TRAINER_CALLBACK_LIFECYCLE_EVENTS)
+        self.assertIn("on_train_begin", trv.TRAINER_CALLBACK_LIFECYCLE_EVENTS)
+        self.assertIn("on_step_end", trv.TRAINER_CALLBACK_LIFECYCLE_EVENTS)
+        self.assertIn("on_save", trv.TRAINER_CALLBACK_LIFECYCLE_EVENTS)
+        self.assertIn("on_log", trv.TRAINER_CALLBACK_LIFECYCLE_EVENTS)
+
+    def test_bind_trainer_callbacks_makes_real_subclass_and_preserves_on_save(self):
+        class FakeTrainerCallback:
+            pass
+
+        for event in trv.TRAINER_CALLBACK_LIFECYCLE_EVENTS:
+            setattr(FakeTrainerCallback, event, lambda self, *a, **k: None)
+
+        orig = trv.HFCheckpointCallback
+        self.addCleanup(setattr, trv, "HFCheckpointCallback", orig)
+        bound = trv.bind_trainer_callbacks(FakeTrainerCallback)
+        self.assertTrue(issubclass(bound, FakeTrainerCallback))
+        self.assertTrue(issubclass(trv.HFCheckpointCallback, FakeTrainerCallback))
+        cb = bound(repo_id="ns/public-repo", token=FAKE_TOKEN, api=FakeHfApi())
+        self.assertIsInstance(cb, FakeTrainerCallback)
+        result = cb.on_init_end(SimpleNamespace(), SimpleNamespace(global_step=0), None)
+        self.assertIsNone(result)
+        # Existing HF checkpoint behaviour still works on the rebound class.
+        with tempfile.TemporaryDirectory() as tmp:
+            ckpt = Path(tmp) / "checkpoint-50"
+            ckpt.mkdir()
+            (ckpt / "adapter_model.safetensors").write_bytes(b"w")
+            api = FakeHfApi()
+            cb = bound(repo_id="ns/public-repo", token=FAKE_TOKEN, api=api)
+            with contextlib.redirect_stdout(io.StringIO()):
+                cb.on_save(
+                    SimpleNamespace(output_dir=tmp),
+                    SimpleNamespace(global_step=50),
+                    None,
+                    checkpoint=str(ckpt),
+                )
+            self.assertEqual(len(api.upload_folder_calls), 1)
+            self.assertEqual(api.upload_folder_calls[0]["path_in_repo"], "checkpoint-50")
+
+    def test_main_imports_unsloth_before_transformers_and_binds_callbacks(self):
+        src = Path(trv.__file__).read_text(encoding="utf-8")
+        main_idx = src.index("def main():")
+        top = src[:main_idx]
+        self.assertNotIn("\nfrom transformers", top)
+        self.assertNotIn("\nimport transformers", top)
+        main_src = src[main_idx:]
+        self.assertLess(main_src.index("import unsloth"), main_src.index("load_trainer_callback_base()"))
+        self.assertLess(main_src.index("import unsloth"), main_src.index("from trl import"))
+        self.assertIn("bind_trainer_callbacks(TrainerCallback)", main_src)
+        self.assertIn("class ProgressCallback(TrainerCallback)", src)
+
+
 class TrainRemoteVisionHFTests(unittest.TestCase):
     def setUp(self):
         self._td = tempfile.TemporaryDirectory(prefix="qk_trv_hf_test_")

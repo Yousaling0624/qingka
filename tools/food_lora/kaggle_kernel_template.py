@@ -27,6 +27,72 @@ from pathlib import Path
 
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
 
+# Kaggle's /kaggle/working output is limited to 500 files and is slow to fetch, so
+# only the compact train.log + reports live there. All large intermediates (HF
+# assets, 2k+ extracted images, llama.cpp, merged/GGUF files, checkpoints) go to
+# fast scratch storage under /tmp/qk_work.
+KAGGLE_OUTPUT_DIR = Path("/kaggle/working")
+KAGGLE_SCRATCH_DIR = Path("/tmp/qk_work")
+TRAIN_CUDA_VISIBLE_DEVICES = "0"
+OUTPUT_REPORT_FILES = ("train.log", "eval_report.json", "export_summary.json", "run_status.json")
+
+
+def build_kaggle_paths(
+    cfg: dict | None = None,
+    *,
+    output_dir: Path | str | None = None,
+    scratch_dir: Path | str | None = None,
+) -> dict[str, Path]:
+    """Resolve Kaggle runtime paths, keeping heavy intermediates out of /kaggle/working."""
+
+    cfg = cfg or {}
+    work = Path(
+        output_dir
+        or os.environ.get("QK_KAGGLE_OUTPUT_DIR", str(KAGGLE_OUTPUT_DIR))
+    )
+    scratch = Path(
+        scratch_dir
+        or os.environ.get("QK_KAGGLE_SCRATCH_DIR", str(KAGGLE_SCRATCH_DIR))
+    )
+    cfg_run_dir = str(cfg.get("run_dir") or "").strip()
+    run_dir = Path(cfg_run_dir) if cfg_run_dir else scratch / "qingka_full_vision_run"
+    try:
+        run_dir.resolve().relative_to(work.resolve())
+        under_output = True
+    except ValueError:
+        under_output = False
+    if under_output:
+        # Legacy config pointed run_dir at /kaggle/working; relocate it to scratch.
+        run_dir = scratch / run_dir.name
+    return {
+        "work": work,
+        "scratch": scratch,
+        "repo": scratch / "qingka",
+        "images_root": scratch / "vision_images",
+        "data_dir": scratch / "vision_data",
+        "run_dir": run_dir,
+        "logs": scratch / "logs",
+        "hf_cache": scratch / "hf_cache",
+        "hf_assets": scratch / "hf_assets",
+        "training_pkg": scratch / "training_pkg",
+        "llama_cpp": scratch / "llama.cpp",
+        "gguf_work": scratch / "vision_gguf_route3",
+        "train_log": work / "train.log",
+        "reports": work,
+    }
+
+
+def copy_reports_to_output(report_paths: list[Path], output_dir: Path) -> list[str]:
+    """Copy only small report files into /kaggle/working (never large intermediates)."""
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    copied: list[str] = []
+    for src in report_paths:
+        if src.is_file():
+            shutil.copy2(src, output_dir / src.name)
+            copied.append(src.name)
+    return copied
+
 
 def redact_text(text: object, secrets: list[str] | tuple[str, ...] = ()) -> str:
     """Replace every non-empty secret occurrence with a placeholder."""
@@ -262,7 +328,7 @@ def locate_training_data(kinput: Path, data_slug: str = "", work_extract_dir: Pa
                     names = tf.getnames()
             if not any(Path(n).name == "train.jsonl" for n in names):
                 continue
-            dest = work_extract_dir or (Path("/kaggle/working") / "extracted_training_data")
+            dest = work_extract_dir or (KAGGLE_SCRATCH_DIR / "training_pkg")
             if dest.exists():
                 shutil.rmtree(dest)
             dest.mkdir(parents=True, exist_ok=True)
@@ -371,23 +437,26 @@ def run_kaggle_workflow(cfg: dict) -> None:
             raise RuntimeError(f"command failed rc={proc.returncode}: {safe_cmd[:160]}")
         return proc.returncode
 
-    WORK = Path("/kaggle/working")
+    paths = build_kaggle_paths(cfg)
+    WORK = paths["work"]
+    SCRATCH = paths["scratch"]
     KINPUT = Path("/kaggle/input")
-    REPO = WORK / "qingka"
-    IMAGES_ROOT = WORK / "vision_images"
-    DATA_DIR = WORK / "vision_data"
-    RUN_DIR = Path(cfg["run_dir"])
-    LOGS = WORK / "logs"
+    REPO = paths["repo"]
+    IMAGES_ROOT = paths["images_root"]
+    DATA_DIR = paths["data_dir"]
+    RUN_DIR = paths["run_dir"]
+    LOGS = paths["logs"]
     PY = sys.executable
 
     WORK.mkdir(parents=True, exist_ok=True)
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    qk(f"paths output={WORK} scratch={SCRATCH} run_dir={RUN_DIR}")
     os.environ.setdefault("PIP_BREAK_SYSTEM_PACKAGES", "1")
     os.environ.setdefault("UV_BREAK_SYSTEM_PACKAGES", "1")
     os.environ.setdefault("PYTHONIOENCODING", "utf-8")
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
     os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
-    os.environ.setdefault("HF_HOME", str(WORK / "hf_cache"))
-    # HF datasets inside /kaggle/working so quota cleanup is predictable.
+    os.environ["HF_HOME"] = str(paths["hf_cache"])
     os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
 
     def resolve_hf_token() -> str:
@@ -434,7 +503,9 @@ def run_kaggle_workflow(cfg: dict) -> None:
     # and may auto-extract uploaded zips into nested loose directories.
     qk("INPUT_SUMMARY " + summarize_input_tree(KINPUT, max_lines=80))
     data_slug = (cfg.get("dataset_ref") or "").split("/")[-1]
-    data_src, data_archive = locate_training_data(KINPUT, data_slug=data_slug, work_extract_dir=WORK / "training_pkg")
+    data_src, data_archive = locate_training_data(
+        KINPUT, data_slug=data_slug, work_extract_dir=paths["training_pkg"]
+    )
     if data_src is None:
         raise RuntimeError(f"training dataset input not found under {KINPUT}; summary={summarize_input_tree(KINPUT, max_lines=40)}")
     qk(
@@ -455,7 +526,7 @@ def run_kaggle_workflow(cfg: dict) -> None:
         repo_type="model",
         filename="dataset/vision_images.zip",
         token=hf_tok,
-        local_dir=str(WORK / "hf_assets"),
+        local_dir=str(paths["hf_assets"]),
     )
     qk(f"public images zip ready in {time.time() - t0:.0f}s size={Path(zip_path).stat().st_size}")
     n_pub = safe_extract_zip(Path(zip_path), IMAGES_ROOT)
@@ -529,8 +600,8 @@ def run_kaggle_workflow(cfg: dict) -> None:
     # ------------------------------------------------------------------
     # 3. Install Unsloth + Qwen3.5 proven stack (same as proven Kaggle recipe)
     # ------------------------------------------------------------------
-    usage = shutil.disk_usage(str(WORK))
-    qk(f"python={sys.version.split()[0]} disk free={usage.free / 1024**3:.1f}GB")
+    usage = shutil.disk_usage(str(SCRATCH))
+    qk(f"python={sys.version.split()[0]} scratch={SCRATCH} disk free={usage.free / 1024**3:.1f}GB")
     smi = shutil.which("nvidia-smi")
     if smi:
         r = subprocess.run([smi, "-L"], capture_output=True, text=True, timeout=30)
@@ -610,9 +681,12 @@ def run_kaggle_workflow(cfg: dict) -> None:
             "QK_MAX_SEQ_LENGTH": str(cfg.get("max_seq_length", 2048)),
             "QK_SAVE_STEPS": str(cfg.get("save_steps", 50)),
             "QK_RESUME": "1",
+            # Unsloth FastVisionModel does not support PyTorch DataParallel; Kaggle
+            # T4 x2 would otherwise trigger DataParallel and fail/OOM on step 1.
+            "CUDA_VISIBLE_DEVICES": TRAIN_CUDA_VISIBLE_DEVICES,
         }
     )
-    train_log = WORK / "train.log"
+    train_log = paths["train_log"]
     train_cmd = [PY, str(tools_dst / "train_remote_vision.py"), "--finetune-vision-layers"]
     qk("STEP train " + " ".join(train_cmd))
     t_start = time.time()
@@ -635,6 +709,10 @@ def run_kaggle_workflow(cfg: dict) -> None:
             logf.flush()
         rc = proc.wait()
     qk(f"TRAIN_RC={rc} train_minutes={(time.time() - t_start) / 60:.1f}")
+    copied = copy_reports_to_output(
+        [RUN_DIR / "eval_report.json", RUN_DIR / "run_status.json"], WORK
+    )
+    qk(f"OUTPUT_REPORTS copied={copied}")
     if rc != 0:
         raise RuntimeError(f"training failed rc={rc}; see {train_log} and HF checkpoint backups")
     qk("TRAIN_STAGE_DONE")
@@ -644,9 +722,10 @@ def run_kaggle_workflow(cfg: dict) -> None:
     # ------------------------------------------------------------------
     if cfg.get("do_export_gguf", True):
         try:
-            gguf_work = WORK / "vision_gguf_route3"
-            llama_dir = WORK / "llama.cpp"
+            gguf_work = paths["gguf_work"]
+            llama_dir = paths["llama_cpp"]
             run_gguf_stage(cfg, qk, WORK, RUN_DIR, LOGS, uv, PY, tools_dst, gguf_work, llama_dir)
+            copy_reports_to_output([gguf_work / "export_summary.json"], WORK)
             qk("KERNEL_ALL_DONE (training + GGUF export complete)")
         except BaseException:
             qk("GGUF_EXPORT_FAILED (training adapter is already safe on HF final/):\n" + redact_text(traceback.format_exc(), secrets))
@@ -723,7 +802,7 @@ def run_gguf_stage(cfg, qk, WORK: Path, RUN_DIR: Path, LOGS: Path, uv: str, PY: 
         "--mmproj-file-name", cfg["mmproj_file_name"],
         "--push-hf-repo", cfg["hf_gguf_repo"],
     ]
-    run_cwd(cmd, WORK / "gguf_export.log", timeout=5400)
+    run_cwd(cmd, LOGS / "gguf_export.log", timeout=5400)
     qk(f"GGUF_EXPORT_DONE summary={gguf_work / 'export_summary.json'}")
 
 

@@ -108,12 +108,49 @@ def image_path_from_sample(sample):
 # Hugging Face checkpoint mirror / resume helpers (never log the token).
 # ---------------------------------------------------------------------------
 
-try:
-    from transformers import TrainerCallback as _TrainerCallbackBase
-except Exception:  # Local unit tests do not have torch/transformers installed.
+# Never import `transformers` at module import time: `import unsloth` must run first
+# (in ``main``) so Unsloth's patches apply cleanly. Local unit tests have no
+# transformers/torch installed, so module-level callback classes use a lightweight
+# fallback base implementing the full TrainerCallback lifecycle; ``main`` rebinds
+# ``HFCheckpointCallback`` onto the real ``transformers.TrainerCallback`` after
+# importing unsloth/transformers (see ``bind_trainer_callbacks``).
+TRAINER_CALLBACK_LIFECYCLE_EVENTS = (
+    "on_init_end",
+    "on_train_begin",
+    "on_train_end",
+    "on_epoch_begin",
+    "on_epoch_end",
+    "on_step_begin",
+    "on_substep_end",
+    "on_step_end",
+    "on_evaluate",
+    "on_predict",
+    "on_prediction_step",
+    "on_save",
+    "on_log",
+)
 
-    class _TrainerCallbackBase:
-        pass
+
+def _make_fallback_trainer_callback_base():
+    namespace = {
+        event: (lambda self, *args, **kwargs: None)
+        for event in TRAINER_CALLBACK_LIFECYCLE_EVENTS
+    }
+    namespace["__doc__"] = "No-op stand-in for transformers.TrainerCallback (unit tests only)."
+    return type("_FallbackTrainerCallbackBase", (object,), namespace)
+
+
+_FallbackTrainerCallbackBase = _make_fallback_trainer_callback_base()
+
+
+def load_trainer_callback_base():
+    """Import the real ``TrainerCallback`` lazily (call only after ``import unsloth``)."""
+
+    try:
+        from transformers.trainer_callback import TrainerCallback
+    except Exception:
+        from transformers import TrainerCallback
+    return TrainerCallback
 
 
 def hf_token():
@@ -252,7 +289,7 @@ def download_hf_checkpoint(repo_id, ckpt_dir, token=None, api=None, snapshot_fn=
         return str(dest)
 
 
-class HFCheckpointCallback(_TrainerCallbackBase):
+class _HFCheckpointCallbackImpl:
     """Mirror each saved Trainer checkpoint to a PUBLIC HF repo, keeping the newest few."""
 
     def __init__(self, repo_id=None, token=None, keep_remote=2, api=None):
@@ -319,6 +356,41 @@ class HFCheckpointCallback(_TrainerCallbackBase):
                 f"WARNING HF_CKPT_UPLOAD_FAILED step={step}: "
                 f"{redact_secret(f'{type(exc).__name__}: {exc}', self.token)}"
             )
+
+
+def _make_hf_checkpoint_callback_class(base):
+    return type(
+        "HFCheckpointCallback",
+        (_HFCheckpointCallbackImpl, base),
+        {"__doc__": _HFCheckpointCallbackImpl.__doc__},
+    )
+
+
+HFCheckpointCallback = _make_hf_checkpoint_callback_class(_FallbackTrainerCallbackBase)
+
+
+def bind_trainer_callbacks(trainer_callback_cls):
+    """Rebind module-level callback classes onto the real ``TrainerCallback``.
+
+    The module is imported before ``unsloth``/``transformers`` in training, so the
+    initial class uses the fallback base. Calling this after ``import unsloth``
+    guarantees ``isinstance(cb, transformers.TrainerCallback)`` and the full
+    lifecycle event surface required by ``Trainer.__init__`` / ``call_event``.
+    """
+
+    global HFCheckpointCallback
+    if not issubclass(HFCheckpointCallback, trainer_callback_cls):
+        HFCheckpointCallback = _make_hf_checkpoint_callback_class(trainer_callback_cls)
+    if not issubclass(HFCheckpointCallback, trainer_callback_cls):
+        raise RuntimeError("HFCheckpointCallback must subclass transformers.TrainerCallback")
+    missing = [
+        event
+        for event in TRAINER_CALLBACK_LIFECYCLE_EVENTS
+        if not callable(getattr(HFCheckpointCallback, event, None))
+    ]
+    if missing:
+        raise RuntimeError(f"HFCheckpointCallback missing lifecycle events: {missing}")
+    return HFCheckpointCallback
 
 
 def upload_final_artifacts(run_dir=RUN_DIR, repo_id=None, token=None, api=None):
@@ -408,6 +480,7 @@ def parse_args(argv=None):
 
 
 def main():
+    global HFCheckpointCallback
     t_start = time.time()
     args = parse_args()
     language_only = resolve_language_only(args)
@@ -431,7 +504,10 @@ def main():
     props = torch.cuda.get_device_properties(0)
     qk(f"gpu={props.name} vram={props.total_memory / 1024**3:.1f}GB")
 
-    from transformers import TrainerCallback
+    # Resolve TrainerCallback only after unsloth patched transformers, then bind the
+    # module-level checkpoint callback onto the real class (fixes missing on_init_end).
+    TrainerCallback = load_trainer_callback_base()
+    HFCheckpointCallback = bind_trainer_callbacks(TrainerCallback)
     from trl import SFTConfig, SFTTrainer
     from unsloth import FastVisionModel
     from unsloth.trainer import UnslothVisionDataCollator

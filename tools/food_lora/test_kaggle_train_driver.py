@@ -285,5 +285,60 @@ class NotebookExecAndRetryTest(unittest.TestCase):
         self.assertEqual(rc, 0)
 
 
+class KaggleScratchLayoutAndSingleGpuTest(unittest.TestCase):
+    def test_heavy_paths_live_under_tmp_qk_work_not_kaggle_working(self):
+        paths = kt.build_kaggle_paths({"run_dir": "/kaggle/working/qingka_full_vision_run"})
+        self.assertEqual(paths["work"], Path("/kaggle/working"))
+        self.assertEqual(paths["scratch"], Path("/tmp/qk_work"))
+        for key in (
+            "repo",
+            "images_root",
+            "data_dir",
+            "run_dir",
+            "logs",
+            "hf_cache",
+            "hf_assets",
+            "training_pkg",
+            "llama_cpp",
+            "gguf_work",
+        ):
+            self.assertTrue(
+                paths[key].as_posix().startswith("/tmp/qk_work/"),
+                f"{key} must live in /tmp/qk_work, got {paths[key]}",
+            )
+        # Only compact logs/reports remain in /kaggle/working.
+        self.assertEqual(paths["train_log"], Path("/kaggle/working/train.log"))
+        self.assertEqual(paths["reports"], Path("/kaggle/working"))
+
+    def test_driver_run_dir_and_single_gpu_cuda_visible_devices(self):
+        paths = kt.build_kaggle_paths({"run_dir": "/tmp/qk_work/qingka_full_vision_run"})
+        self.assertEqual(paths["run_dir"], Path("/tmp/qk_work/qingka_full_vision_run"))
+        self.assertEqual(kt.TRAIN_CUDA_VISIBLE_DEVICES, "0")
+        tpl_src = Path(kt.__file__).read_text(encoding="utf-8")
+        self.assertIn('"CUDA_VISIBLE_DEVICES": TRAIN_CUDA_VISIBLE_DEVICES', tpl_src)
+        # Training env must explicitly force GPU 0 to avoid DataParallel on T4 x2.
+        train_section = tpl_src[tpl_src.index("env = os.environ.copy()") : tpl_src.index("subprocess.Popen")]
+        self.assertIn('"CUDA_VISIBLE_DEVICES": TRAIN_CUDA_VISIBLE_DEVICES', train_section)
+        drv_src = Path(drv.__file__).read_text(encoding="utf-8")
+        self.assertIn('"run_dir": "/tmp/qk_work/qingka_full_vision_run"', drv_src)
+        self.assertNotIn('"run_dir": "/kaggle/working/', drv_src)
+
+    def test_copy_reports_to_output_skips_large_intermediates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_dir = root / "run"
+            run_dir.mkdir()
+            (run_dir / "eval_report.json").write_text("{}", encoding="utf-8")
+            (run_dir / "run_status.json").write_text("{}", encoding="utf-8")
+            (run_dir / "artifacts.zip").write_bytes(b"x" * 1024)
+            out = root / "working"
+            copied = kt.copy_reports_to_output(
+                [run_dir / "eval_report.json", run_dir / "run_status.json", run_dir / "missing.json"],
+                out,
+            )
+            self.assertEqual(copied, ["eval_report.json", "run_status.json"])
+            self.assertEqual(sorted(p.name for p in out.iterdir()), ["eval_report.json", "run_status.json"])
+
+
 if __name__ == "__main__":
     unittest.main()

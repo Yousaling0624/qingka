@@ -360,7 +360,7 @@ def prepare_local_bundle(
         "base_revision": DEFAULT_BASE_REVISION,
         "main_file_name": main_file_name,
         "mmproj_file_name": mmproj_file_name,
-        "run_dir": "/kaggle/working/qingka_full_vision_run",
+        "run_dir": "/tmp/qk_work/qingka_full_vision_run",
     }
     nb_text = render_kernel_notebook(kernel_cfg)
     (kern_dir / "qingka_full_vision.ipynb").write_text(nb_text, encoding="utf-8")
