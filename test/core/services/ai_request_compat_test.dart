@@ -44,5 +44,31 @@ void main() {
         isFalse,
       );
     });
+
+    test('detects OpenCode Go gateway hosts', () {
+      expect(
+        AiRequestCompatibility.isOpenCodeHost('https://opencode.ai/zen/go/v1'),
+        isTrue,
+      );
+      expect(
+        AiRequestCompatibility.isOpenCodeHost(
+          'https://opencode.ai/inference/go/openai/v1',
+        ),
+        isTrue,
+      );
+      expect(
+        AiRequestCompatibility.isOpenCodeHost('https://api.opencode.ai/v1'),
+        isTrue,
+      );
+      expect(
+        AiRequestCompatibility.isOpenCodeHost('https://notopencode.ai/v1'),
+        isFalse,
+      );
+      expect(
+        AiRequestCompatibility.isOpenCodeHost('https://example.com/v1'),
+        isFalse,
+      );
+      expect(AiRequestCompatibility.isOpenCodeHost(''), isFalse);
+    });
   });
 }

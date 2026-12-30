@@ -1390,6 +1390,51 @@ void main() {
     );
 
     test(
+      'adds OpenCode Go session headers only for opencode.ai hosts',
+      () async {
+        Future<List<RequestOptions>> run(String baseUrl) async {
+          final adapter = _FakeHttpAdapter((options) async {
+            if (options.path.endsWith('/models')) {
+              return _jsonBody({
+                'data': [
+                  {'id': 'deepseek-v4.1-flash'},
+                ],
+              }, 200);
+            }
+            return _chatBody('OK');
+          });
+          final ai = AiService(dio: _fakeDio(adapter));
+          await ai.testConnection(
+            AiConfig(
+              baseUrl: baseUrl,
+              model: 'deepseek-v4.1-flash',
+              apiKey: 'sk-test',
+              enabled: true,
+            ),
+          );
+          return adapter.requests;
+        }
+
+        final opencode = await run('https://opencode.ai/zen/go/v1');
+        expect(opencode, hasLength(2));
+        final session = opencode.first.headers['x-opencode-session'];
+        expect(session, isA<String>());
+        expect(session as String, startsWith('qingka-'));
+        expect(opencode.last.headers['x-opencode-session'], session);
+        for (final request in opencode) {
+          expect(request.headers['User-Agent'], 'qingka/1.0.0');
+        }
+
+        final other = await run('https://api.example.com/v1');
+        expect(other, hasLength(2));
+        for (final request in other) {
+          expect(request.headers.containsKey('x-opencode-session'), isFalse);
+          expect(request.headers.containsKey('User-Agent'), isFalse);
+        }
+      },
+    );
+
+    test(
       'salvages a JSON object from reasoning_content when content is empty',
       () async {
         final adapter = _FakeHttpAdapter(

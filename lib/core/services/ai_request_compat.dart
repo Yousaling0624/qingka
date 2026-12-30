@@ -32,4 +32,13 @@ class AiRequestCompatibility {
         text.contains('reasoning tokens') ||
         text.contains('reasoning budget');
   }
+
+  /// Whether [baseUrl] points at OpenCode Go (`opencode.ai` or a subdomain).
+  ///
+  /// Its gateway rejects chat requests without a stable `x-opencode-session`
+  /// header and a custom `User-Agent` (`400 MissingSessionID`).
+  static bool isOpenCodeHost(String baseUrl) {
+    final host = Uri.tryParse(baseUrl)?.host.toLowerCase() ?? '';
+    return host == 'opencode.ai' || host.endsWith('.opencode.ai');
+  }
 }

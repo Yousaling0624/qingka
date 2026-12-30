@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -80,6 +81,33 @@ class AiService {
   final PhotoOcrService _photoOcr;
   static const _keyStorageKey = 'ai.apiKey';
   static const _modelsTimeout = Duration(seconds: 15);
+
+  /// Stable per-service session id sent to OpenCode Go, whose gateway rejects
+  /// chat requests missing `x-opencode-session` with `400 MissingSessionID`.
+  final String _openCodeSessionId = _newOpenCodeSessionId();
+
+  static String _newOpenCodeSessionId() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return 'qingka-$hex';
+  }
+
+  Map<String, String> _requestHeaders(
+    AiConfig config,
+    String baseUrl, {
+    bool json = false,
+  }) {
+    final headers = <String, String>{
+      'Authorization': 'Bearer ${config.apiKey.trim()}',
+    };
+    if (json) headers['Content-Type'] = 'application/json';
+    if (AiRequestCompatibility.isOpenCodeHost(baseUrl)) {
+      headers['x-opencode-session'] = _openCodeSessionId;
+      headers['User-Agent'] = 'qingka/1.0.0';
+    }
+    return headers;
+  }
 
   // Reasoning models count chain-of-thought tokens against max_tokens. Small
   // budgets (e.g. 8 for a ping or 1200 for vision JSON) get spent entirely on
@@ -334,7 +362,7 @@ class AiService {
           .get<dynamic>(
             '$baseUrl/models',
             options: Options(
-              headers: {'Authorization': 'Bearer ${config.apiKey.trim()}'},
+              headers: _requestHeaders(config, baseUrl),
               sendTimeout: _modelsTimeout,
               receiveTimeout: _modelsTimeout,
             ),
@@ -1216,10 +1244,7 @@ class AiService {
             '$baseUrl/chat/completions',
             data: body,
             options: Options(
-              headers: {
-                'Authorization': 'Bearer ${config.apiKey.trim()}',
-                'Content-Type': 'application/json',
-              },
+              headers: _requestHeaders(config, baseUrl, json: true),
               sendTimeout: timeout,
               receiveTimeout: timeout,
             ),
